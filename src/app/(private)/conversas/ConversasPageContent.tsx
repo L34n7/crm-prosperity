@@ -6749,7 +6749,7 @@ async function baixarConversaPDF() {
     conversaEhMinha &&
     !conversaNaFila;
 
-  const podeEnviarMidia = podeEnviarMensagem && podeEnviarMidiaPermissao && conversaSelecionada?.canal !== "instagram";
+  const podeEnviarMidia = podeEnviarMensagem && podeEnviarMidiaPermissao;
 
   const setoresDisponiveisParaTransferencia = useMemo(() => {
     if (ehAdministrador) {

@@ -35,3 +35,28 @@
 .modal h2{font-size:18px;margin:0 0 12px}.modal p{font-size:14px;line-height:1.6;color:var(--crm-text-muted)}.modalActions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}
 @media(max-width:980px){.contentGrid{grid-template-columns:1fr}.header{align-items:flex-start;flex-direction:column}}
 @media(max-width:600px){.page{padding:20px 14px 45px}.heading h1{font-size:24px}.heading p{font-size:12px}.panel{padding:16px}.account{flex-wrap:wrap}.accountActions{flex-direction:row;width:100%}.actions{width:100%}.actions>*{flex:1}.sectionHeader{align-items:center}}
+
+.automationPanel{margin-top:28px}
+.automationHeader{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:0 0 18px}
+.automationHeader h2{margin:4px 0 6px;font-size:22px;font-weight:800}
+.automationHeader p{font-size:13px;line-height:1.6;color:var(--crm-text-muted);margin:0;max-width:700px}
+.automationGrid{display:grid;grid-template-columns:minmax(310px,1fr) minmax(0,1.4fr);gap:20px;align-items:start}
+.automationGrid .panel h3{font-size:17px;font-weight:800;margin:0 0 18px}
+.automationForm{display:flex;flex-direction:column;gap:16px}
+.automationForm label{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:700;color:var(--crm-text-strong)}
+.automationForm input,.automationForm select,.automationForm textarea{width:100%;min-height:42px;border-radius:9px;border:1px solid var(--crm-border);background:var(--crm-surface);color:var(--crm-text-strong);font-family:inherit;font-size:13px;padding:10px 12px}
+.automationForm textarea{resize:vertical;line-height:1.55;min-height:105px}
+.automationForm small{font-size:11px;color:var(--crm-text-muted);font-weight:400;text-align:right}
+.automationForm .primaryButton{align-self:flex-start}
+.automationHelp{font-size:12px;line-height:1.65;color:var(--crm-text-muted);padding:12px;border-radius:9px;background:var(--crm-surface-soft);margin:0}
+.automationList{display:flex;flex-direction:column;gap:12px}
+.automationItem{border:1px solid var(--crm-border);border-radius:12px;padding:16px}
+.automationTitle{display:flex;align-items:center;gap:10px}
+.automationTitle>svg{color:var(--crm-primary);flex-shrink:0}
+.automationTitle>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.automationTitle strong{font-size:13px;word-break:break-word}
+.automationTitle small{font-size:11px;color:var(--crm-text-muted);line-height:1.5}
+.automationItem>p{white-space:pre-wrap;font-size:12px;line-height:1.6;color:var(--crm-text-muted);margin:12px 0}
+.automationActions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+@media(max-width:950px){.automationGrid{grid-template-columns:1fr}}
+@media(max-width:600px){.automationHeader{flex-wrap:wrap}.automationHeader h2{font-size:19px}.automationTitle{flex-wrap:wrap}.automationTitle .activeStatus,.automationTitle .inactiveStatus{margin-left:28px}}

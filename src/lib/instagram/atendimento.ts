@@ -1,23 +1,31 @@
 import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
+import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
 
 type InstagramWebhookEvent = {
   sender?: { id?: string };
   recipient?: { id?: string };
   timestamp?: number;
   message?: {
-    mid?: string;
-    text?: string;
-    is_echo?: boolean;
+    mid?: string; text?: string; is_echo?: boolean; is_unsupported?: boolean;
+    reply_to?: { story?: { id?: string; url?: string } };
     attachments?: Array<{ type?: string; payload?: { url?: string } }>;
+  };
+};
+type InstagramWebhookChange = {
+  field?: string;
+  value?: {
+    id?: string; text?: string;
+    from?: { id?: string; username?: string };
+    media?: { id?: string; media_product_type?: string };
   };
 };
 type InstagramWebhookEntry = {
   id?: string;
   messaging?: InstagramWebhookEvent[];
+  changes?: InstagramWebhookChange[];
 };
-
 export type InstagramWebhookPayload = {
   object?: string;
   entry?: InstagramWebhookEntry[];
@@ -27,16 +35,16 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
   const db = getSupabaseAdmin();
   let recebidas = 0;
   let ignoradas = 0;
+  let comentarios = 0;
   const entries = Array.isArray(payload.entry) ? payload.entry : [];
 
   for (const entry of entries) {
     if (!entry.id) continue;
-    const { data: integracao, error } = await db
-      .from("integracoes_instagram")
+    const { data: integracao, error } = await db.from("integracoes_instagram")
       .select("id,empresa_id,status")
-      .eq("instagram_user_id", entry.id)
-      .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
-      .eq("status", "ativa")
+      .eq("instagram_user_id",entry.id)
+      .eq("empresa_id",EMPRESA_PILOTO_INSTAGRAM_ID)
+      .eq("status","ativa")
       .maybeSingle();
     if (error) throw error;
     if (!integracao) continue;
@@ -48,16 +56,22 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
         ignoradas++;
         continue;
       }
-      const tipoAnexo = message.attachments?.[0]?.type;
-      const tipo = ["image", "video", "audio", "file"].includes(tipoAnexo || "")
-        ? ({ image: "imagem", video: "video", audio: "audio", file: "documento" } as Record<string,string>)[tipoAnexo!]
-        : message.text ? "texto" : "unsupported";
-      const conteudo = message.text || message.attachments?.[0]?.payload?.url || "[Mensagem do Instagram]";
-      const rawTimestamp = Number(item.timestamp);
-      const timestampMs = Number.isFinite(rawTimestamp) && rawTimestamp > 0
-        ? (rawTimestamp < 100_000_000_000 ? rawTimestamp * 1000 : rawTimestamp)
+      const anexo = message.attachments?.[0];
+      const tipoAnexo = anexo?.type || "";
+      const ephemeral = tipoAnexo === "ephemeral" || message.is_unsupported === true;
+      const tipos: Record<string,string> = {
+        image: "imagem", video: "video", audio: "audio", file: "documento",
+      };
+      const tipo = ephemeral ? "unsupported" :
+        tipos[tipoAnexo] || (message.text ? "texto" : "unsupported");
+      const conteudo = ephemeral
+        ? "[Mídia temporária indisponível pela API do Instagram]"
+        : message.text || anexo?.payload?.url || "[Mensagem não compatível com a API do Instagram]";
+      const valorTimestamp = Number(item.timestamp);
+      const timestampMs = Number.isFinite(valorTimestamp) && valorTimestamp > 0
+        ? (valorTimestamp < 100_000_000_000 ? valorTimestamp * 1000 : valorTimestamp)
         : Date.now();
-      const ts = new Date(timestampMs).toISOString();
+
       const { error: registrarError } = await db.rpc("instagram_registrar_mensagem", {
         p_integracao_id: integracao.id,
         p_sender_id: item.sender.id,
@@ -65,26 +79,42 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
         p_conteudo: conteudo,
         p_tipo: tipo,
         p_username: null,
-        p_ocorrido_em: ts,
+        p_ocorrido_em: new Date(timestampMs).toISOString(),
       });
       if (registrarError) throw registrarError;
       recebidas++;
+
+      // Regras não recebem mídias privadas nem eventos sem texto.
+      if (!ephemeral && message.text?.trim()) {
+        await executarAutomacaoInstagram({
+          integracaoId: integracao.id,
+          evento: message.reply_to?.story ? "story_reply" : "direct",
+          chaveEvento: "dm:" + message.mid,
+          texto: message.text,
+          senderId: item.sender.id,
+        });
+      }
     }
 
-    // Só confirma o webhook após registrar uma mensagem real no banco.
-    // A verificação do endpoint pela Meta não confirma o recebimento de Directs.
+    for (const change of entry.changes || []) {
+      if (change.field !== "comments" || !change.value?.id || !change.value.text?.trim()) continue;
+      if (change.value.from?.id === entry.id) continue;
+      comentarios++;
+      await executarAutomacaoInstagram({
+        integracaoId: integracao.id,
+        evento: "comment",
+        chaveEvento: "comment:" + change.value.id,
+        texto: change.value.text,
+        commentId: change.value.id,
+      });
+    }
+
     if (recebidas > recebidasNoInicio) {
-      const { error: atualizarError } = await db.from("integracoes_instagram")
-        .update({
-          webhook_verificado: true,
-          ultimo_webhook_em: new Date().toISOString(),
-          ultimo_erro: null,
-        })
-        .eq("id", integracao.id)
-        .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
-        .eq("status", "ativa");
-      if (atualizarError) throw atualizarError;
+      const { error: updateError } = await db.from("integracoes_instagram")
+        .update({ webhook_verificado: true, ultimo_webhook_em: new Date().toISOString(), ultimo_erro: null })
+        .eq("id", integracao.id).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID).eq("status", "ativa");
+      if (updateError) throw updateError;
     }
   }
-  return { recebidas, ignoradas };
+  return { recebidas, ignoradas, comentarios };
 }

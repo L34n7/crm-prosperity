@@ -236,6 +236,7 @@ export type Mensagem = {
       tipo?: string | null;
     }> | null;
     media_id?: string | null;
+    instagram?: { integracao_id?: string; sender_id?: string; storage_path?: string; evento?: string; regra_id?: string } | null;
     mime_type?: string | null;
     sha256?: string | null;
     caption?: string | null;
@@ -1561,6 +1562,15 @@ export function montarUrlMidiaMensagem(msg: Mensagem) {
 
   if (mediaId) {
     return `/api/whatsapp/media/${encodeURIComponent(mediaId)}`;
+  }
+
+  // O webhook Instagram pode entregar URL do CDN sem o campo metadata_json.url.
+  // Aceitar fallback apenas de uma CDN oficial da Meta, não de links arbitrários.
+  const urlInstagram = String(msg.conteudo || "");
+  if (msg.metadata_json?.instagram &&
+      /^https:\/\/lookaside[.]fbsbx[.]com\//i.test(urlInstagram) &&
+      ["imagem","video","audio","documento"].includes(msg.tipo_mensagem)) {
+    return msg.metadata_json?.url || urlInstagram;
   }
 
   return (

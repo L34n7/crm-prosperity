@@ -1,0 +1,234 @@
+"use client";
+import { useEffect, useState } from "react";
+import { MessageCircle, MessageSquareText, Image as ImageIcon, Plus, Trash2, Power, Loader2 } from "lucide-react";
+import styles from "./page.module.css";
+
+type Integracao = { id: string; username: string; status: string };
+type Regra = {
+  id: string; nome: string; integracao_instagram_id: string;
+  evento: "direct" | "story_reply" | "comment";
+  condicao: "contem" | "exata" | "qualquer";
+  termo: string; resposta: string; ativo: boolean; created_at: string;
+};
+type Evento = Regra["evento"];
+const EVENTOS: Record<Evento, string> = {
+  direct: "Mensagem no Direct", story_reply: "Resposta a Story",
+  comment: "Comentário em post ou Reel",
+};
+
+export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
+  integracoes: Integracao[]; podeGerenciar: boolean;
+}) {
+  const ativas = integracoes.filter((item) => item.status === "ativa");
+  const [integracaoId, setIntegracaoId] = useState("");
+  const [regras, setRegras] = useState<Regra[]>([]);
+  const [nome, setNome] = useState("");
+  const [evento, setEvento] = useState<Evento>("direct");
+  const [condicao, setCondicao] = useState<Regra["condicao"]>("contem");
+  const [termo, setTermo] = useState("");
+  const [resposta, setResposta] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+  const [alterandoId, setAlterandoId] = useState("");
+  const [excluirId, setExcluirId] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [erro, setErro] = useState("");
+
+  useEffect(() => {
+    if (!ativas.some((item) => item.id === integracaoId)) {
+      setIntegracaoId(ativas[0]?.id || "");
+    }
+  }, [integracoes, integracaoId]);
+
+  async function carregar() {
+    setCarregando(true);
+    try {
+      const res = await fetch("/api/integracoes-instagram/automacoes", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Erro ao carregar regras.");
+      setRegras(json.regras || []);
+      setErro("");
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Falha de comunicação.");
+    } finally {
+      setCarregando(false);
+    }
+  }
+  useEffect(() => { void carregar(); }, []);
+
+  async function criar(event: React.FormEvent) {
+    event.preventDefault();
+    if (!integracaoId || salvando || !podeGerenciar) return;
+    setSalvando(true); setErro(""); setFeedback("");
+    try {
+      const res = await fetch("/api/integracoes-instagram/automacoes", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ integracao_instagram_id: integracaoId, nome, evento, condicao, termo, resposta }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Falha ao salvar automação.");
+      setNome(""); setTermo(""); setResposta("");
+      setFeedback("Regra cadastrada em modo pausado. Ative-a quando quiser iniciar os testes.");
+      await carregar();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao criar.");
+    } finally { setSalvando(false); }
+  }
+
+  async function alternar(regra: Regra) {
+    if (!podeGerenciar) return;
+    setAlterandoId(regra.id); setErro(""); setFeedback("");
+    try {
+      const res = await fetch("/api/integracoes-instagram/automacoes", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: regra.id, ativo: !regra.ativo }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Não foi possível alterar a regra.");
+      setRegras((lista) => lista.map((item) =>
+        item.id === regra.id ? { ...item, ativo: !item.ativo } : item
+      ));
+      setFeedback(!regra.ativo ? "Regra ativada." : "Regra pausada.");
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar.");
+    } finally { setAlterandoId(""); }
+  }
+
+  async function excluir() {
+    if (!podeGerenciar || !excluirId) return;
+    const id = excluirId;
+    setAlterandoId(id); setErro("");
+    try {
+      const res = await fetch("/api/integracoes-instagram/automacoes?id=" + encodeURIComponent(id), {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Não foi possível excluir a regra.");
+      setExcluirId("");
+      setFeedback("Regra excluída.");
+      await carregar();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao excluir.");
+    } finally { setAlterandoId(""); }
+  }
+
+  return (
+    <section className={styles.automationPanel}>
+      <header className={styles.automationHeader}>
+        <div>
+          <span className={styles.kicker}>Instagram · Fase 2</span>
+          <h2>Automações do Instagram</h2>
+          <p>Crie respostas automáticas por palavras-chave, comentários e interações com Stories, sem interferir nos fluxos do WhatsApp.</p>
+        </div>
+        <span className={styles.counter}>{regras.filter((item) => item.ativo).length} ativa(s)</span>
+      </header>
+      {erro && <div className={styles.error} role="alert">{erro}</div>}
+      {feedback && <div className={styles.success} role="status">{feedback}</div>}
+      <div className={styles.automationGrid}>
+        <div className={styles.panel}>
+          <h3>Nova regra</h3>
+          <form onSubmit={criar} className={styles.automationForm}>
+            <label>Conta Instagram
+              <select value={integracaoId} onChange={(e) => setIntegracaoId(e.target.value)} disabled={!podeGerenciar}>
+                {!ativas.length && <option value="">Conecte uma conta para começar</option>}
+                {ativas.map((item) => <option key={item.id} value={item.id}>@{item.username}</option>)}
+              </select>
+            </label>
+            <label>Nome da automação
+              <input value={nome} onChange={(e) => setNome(e.target.value)} maxLength={100}
+                placeholder="Ex.: Enviar catálogo pelo Direct" required minLength={3} disabled={!podeGerenciar}/>
+            </label>
+            <label>Quando executar
+              <select value={evento} onChange={(e) => setEvento(e.target.value as Evento)} disabled={!podeGerenciar}>
+                <option value="direct">Nova mensagem no Direct</option>
+                <option value="story_reply">Resposta a um Story</option>
+                <option value="comment">Comentário em post ou Reel</option>
+              </select>
+            </label>
+            <label>Condição
+              <select value={condicao} onChange={(e) => setCondicao(e.target.value as Regra["condicao"])} disabled={!podeGerenciar}>
+                <option value="contem">Contém a palavra ou frase</option>
+                <option value="exata">É exatamente a palavra ou frase</option>
+                <option value="qualquer">Qualquer mensagem ou comentário</option>
+              </select>
+            </label>
+            {condicao !== "qualquer" && <label>Palavra-chave ou frase
+              <input value={termo} onChange={(e) => setTermo(e.target.value)} maxLength={180}
+                placeholder="Ex.: catálogo" required disabled={!podeGerenciar}/>
+            </label>}
+            <label>Mensagem de resposta
+              <textarea value={resposta} onChange={(e) => setResposta(e.target.value)}
+                maxLength={1000} rows={4} placeholder="Digite a resposta que o Instagram enviará..." required
+                disabled={!podeGerenciar}/>
+              <small>{resposta.length}/1000 caracteres</small>
+            </label>
+            <p className={styles.automationHelp}>
+              Comentários recebem uma única resposta privada conforme as regras da Meta.
+              Direct e respostas aos Stories respeitam a janela de atendimento.
+              Contatos com automações desabilitadas não recebem respostas automáticas;
+              conversas já assumidas por um atendente são preservadas.
+            </p>
+            {podeGerenciar && <button className={styles.primaryButton}
+              disabled={salvando || !integracaoId} type="submit">
+              {salvando ? <Loader2 size={16}/> : <Plus size={16}/>}
+              {salvando ? "Salvando..." : "Criar automação pausada"}
+            </button>}
+          </form>
+        </div>
+        <div className={styles.panel}>
+          <div className={styles.sectionHeader}>
+            <div><h3>Regras cadastradas</h3><p>Ative somente após conferir gatilho e resposta.</p></div>
+            <button type="button" className={styles.outlineButton} onClick={() => void carregar()}>Atualizar</button>
+          </div>
+          {carregando ? <div className={styles.empty}>Carregando automações...</div>
+          : !regras.length ? <div className={styles.emptyState}>
+            <MessageSquareText size={28}/>
+            <h3>Nenhuma regra configurada</h3>
+            <p>Cadastre a primeira automação para responder interações do Instagram.</p>
+          </div> : (
+            <div className={styles.automationList}>
+              {regras.map((regra) => (
+                <article className={styles.automationItem} key={regra.id}>
+                  <div className={styles.automationTitle}>
+                    {regra.evento === "direct" ? <MessageCircle size={18}/> :
+                     regra.evento === "story_reply" ? <ImageIcon size={18}/> : <MessageSquareText size={18}/>}
+                    <div>
+                      <strong>{regra.nome}</strong>
+                      <small>{EVENTOS[regra.evento]} · {regra.condicao === "qualquer" ? "Qualquer mensagem" :
+                        (regra.condicao === "exata" ? "Exatamente: " : "Contém: ") + regra.termo}</small>
+                    </div>
+                    <span className={regra.ativo ? styles.activeStatus : styles.inactiveStatus}>
+                      {regra.ativo ? "Ativa" : "Pausada"}
+                    </span>
+                  </div>
+                  <p>{regra.resposta}</p>
+                  {podeGerenciar && <div className={styles.automationActions}>
+                    <button type="button" className={styles.outlineButton}
+                      disabled={alterandoId === regra.id} onClick={() => void alternar(regra)}>
+                      <Power size={15}/>{regra.ativo ? "Pausar" : "Ativar"}
+                    </button>
+                    <button type="button" className={styles.dangerButton}
+                      disabled={alterandoId === regra.id} onClick={() => setExcluirId(regra.id)}>
+                      <Trash2 size={15}/> Excluir
+                    </button>
+                  </div>}
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {excluirId && <div className={styles.modalOverlay} onClick={() => setExcluirId("")}>
+        <div className={styles.modal} role="dialog" aria-modal="true" aria-label="Excluir automação"
+          onClick={(e) => e.stopPropagation()}>
+          <h2>Excluir automação?</h2>
+          <p>Essa regra deixará de executar. O histórico de conversas será preservado.</p>
+          <div className={styles.modalActions}>
+            <button type="button" className={styles.outlineButton} onClick={() => setExcluirId("")}>Cancelar</button>
+            <button type="button" className={styles.dangerSolid} disabled={!!alterandoId} onClick={() => void excluir()}>Excluir regra</button>
+          </div>
+        </div>
+      </div>}
+    </section>
+  );
+}

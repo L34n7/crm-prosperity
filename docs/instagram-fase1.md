@@ -53,3 +53,14 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - O contexto popup é indicado por prefixo no `state` (validado pelo cookie HttpOnly existente), sem alterar a `redirect_uri` aprovada pela Meta.
 - Após o callback do servidor, a janela de retorno envia um resultado sem segredos à aba original via `postMessage` da mesma origem e `BroadcastChannel`; a lista de contas atualiza automaticamente.
 - Mantém o Facebook Login for Business exigido pelo Unified Login. A tela inicial (Facebook ou Instagram) é controlada pela Meta, não substituída por endpoints não documentados.
+
+## Fase 2 — primeiro lote (piloto Instagram)
+
+- Criar regras independentes por conta em `instagram_regras_automacao`, sempre pausadas por padrão, ativadas por administrador.
+- Gatilhos: mensagem de Direct com palavra-chave, resposta a Story identificada no webhook `message.reply_to.story`, comentário em post/Reel no webhook `changes.field=comments`.
+- Resposta: texto simples. Comentários recebem um único Direct privado por comentário, dentro das regras da Meta. A assinatura `comments` é solicitada à Meta ao criar uma regra desse tipo.
+- Execuções idempotentes por evento em `instagram_automacao_eventos`; não responder novamente em webhook duplicado.
+- Respeitar o campo do contato `automacoes_desabilitadas` e não competir com atendente humano nas conversas assumidas.
+- Suporte a envio manual de JPG, PNG, MP4, áudio compatível e PDF até 4,2 MB pelo módulo Conversas; arquivo armazenado no bucket público `midias` com nome aleatório. Por ora, legendas devem ser enviadas como mensagem de texto separada.
+- Exibição de imagens recebidas diretamente no balão de mensagem e indicação específica para mídia temporária/não suportada; fotos de visualização única não têm bytes disponíveis pela API.
+- A aplicação ainda NÃO integra agente de IA aos eventos Instagram, nem executa nós do fluxograma WhatsApp para Instagram. São etapas futuras; a base atual são respostas simples.

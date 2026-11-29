@@ -20,9 +20,15 @@ function normalizarMensagemParaExibicao(mensagem: MensagemApi): MensagemApi {
     return mensagem;
   }
 
+  const instagram = Boolean(
+    mensagem.metadata_json && typeof mensagem.metadata_json === "object" &&
+    "instagram" in mensagem.metadata_json
+  );
   return {
     ...mensagem,
-    conteudo: TEXTO_MENSAGEM_UNSUPPORTED,
+    conteudo: instagram
+      ? "📷 Mídia temporária ou conteúdo não disponibilizado pela API do Instagram"
+      : TEXTO_MENSAGEM_UNSUPPORTED,
     tipo_mensagem: "unsupported_compacto",
   };
 }

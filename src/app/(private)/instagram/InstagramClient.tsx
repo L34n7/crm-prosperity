@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Camera as Instagram, CheckCircle2, AlertCircle, RefreshCw, MessagesSquare, PlugZap, ExternalLink, ShieldCheck } from "lucide-react";
 import styles from "./page.module.css";
+import InstagramAutomacoes from "./InstagramAutomacoes";
 
 const INSTAGRAM_OAUTH_CHANNEL = "crm-prosperity-instagram-oauth";
 
@@ -253,9 +254,10 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
             <div><span className={styles.stepNumber}>3</span><p><strong>Atenda no CRM</strong><span>Assuma o atendimento e responda pela mesma caixa de entrada do WhatsApp.</span></p></div>
           </div>
           <Link href="/conversas?canal=instagram" className={styles.inlineLink}>Abrir conversas do Instagram <ExternalLink size={15}/></Link>
-          <p className={styles.footnote}>Fase 1: conexão e atendimento humano. Fluxos, respostas por comentários e agente de IA serão habilitados nas próximas fases.</p>
+          <p className={styles.footnote}>Fase 2: respostas automáticas por gatilhos do Instagram. Integração com o editor de fluxos e agente de IA será adicionada posteriormente.</p>
         </aside>
       </div>
+      <InstagramAutomacoes integracoes={integracoes} podeGerenciar={podeGerenciar}/>
       {confirmar && <div className={styles.modalOverlay} role="presentation" onClick={() => !removendo && setConfirmar(null)}>
         <div className={styles.modal} role="dialog" aria-modal="true" aria-label="Confirmar desconexão" onClick={(event) => event.stopPropagation()}>
           <h2>Desconectar Instagram?</h2>

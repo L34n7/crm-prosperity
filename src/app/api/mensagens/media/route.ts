@@ -12,6 +12,7 @@ import { canSendFreeformWhatsAppMessage } from "@/lib/whatsapp/can-send-message"
 import { uploadWhatsAppMedia } from "@/lib/whatsapp/upload-media";
 import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
 import { sendWhatsAppMediaMessage } from "@/lib/whatsapp/send-media-message";
+import { enviarMidiaAtendimentoInstagram } from "@/lib/instagram/enviar-midia";
 import {
   aplicarAssinaturaWhatsapp,
   normalizarAssinaturaWhatsapp,
@@ -407,6 +408,18 @@ export async function POST(request: Request) {
         { ok: false, error: "Arquivo é obrigatório" },
         { status: 400 }
       );
+    }
+
+    // Roteamento por canal antes do pipeline de upload do WhatsApp.
+    // Permissões globais de mensagens e mídias já foram verificadas.
+    const { data: canalConversa } = await supabaseAdmin.from("conversas")
+      .select("canal").eq("id", conversaId).eq("empresa_id", usuario.empresa_id).maybeSingle();
+    if (canalConversa?.canal === "instagram") {
+      const resultado = await enviarMidiaAtendimentoInstagram({
+        empresaId: usuario.empresa_id!,
+        conversaId, remetenteId: usuario.id, arquivo: file, legenda,
+      });
+      return NextResponse.json(resultado, { status: resultado.ok ? 200 : resultado.status });
     }
 
     if (
