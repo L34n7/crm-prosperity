@@ -12,9 +12,9 @@ const MIME_MAP: Record<string, { tipo: "imagem"|"video"|"audio"|"documento"; tip
   "image/jpeg": { tipo: "imagem", tipoMeta: "image" },
   "image/png": { tipo: "imagem", tipoMeta: "image" },
   "video/mp4": { tipo: "video", tipoMeta: "video" },
-  "audio/mpeg": { tipo: "audio", tipoMeta: "audio" },
+  // A API do Instagram não aceita MP3 nem OGG/Opus como anexos de áudio.
+  // O endpoint de upload converte esses formatos e gravações WebM para AAC/M4A.
   "audio/mp4": { tipo: "audio", tipoMeta: "audio" },
-  "audio/ogg": { tipo: "audio", tipoMeta: "audio" },
   "application/pdf": { tipo: "documento", tipoMeta: "file" },
 };
 
@@ -27,9 +27,11 @@ export async function enviarMidiaAtendimentoInstagram(params: {
 }) {
   const erro = (message: string, status = 400) => ({ ok: false as const, error: message, status });
   if (params.empresaId !== EMPRESA_PILOTO_INSTAGRAM_ID) return erro("Instagram indisponível.", 403);
-  const mime = params.arquivo.type.toLowerCase();
+  const mime = params.arquivo.type.split(";")[0].trim().toLowerCase();
   const tipo = MIME_MAP[mime];
-  if (!tipo) return erro("Instagram: envie JPG, PNG, MP4, áudio compatível ou PDF.");
+  if (!tipo) return erro(mime.startsWith("audio/")
+    ? "O áudio precisa estar no formato M4A/AAC para o Instagram."
+    : "Instagram: envie JPG, PNG, MP4, áudio M4A/AAC ou PDF.");
   if (!params.arquivo.size || params.arquivo.size > 4_200_000) {
     return erro("Arquivo do Instagram deve ter até 4,2 MB.");
   }

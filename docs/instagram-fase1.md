@@ -74,3 +74,11 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - O sistema não permite ligar fluxo visual à resposta privada por comentário porque Meta restringe a primeira resposta privada a uma mensagem. Automação simples por comentário continua disponível.
 - Regra com fluxo é validada ao criar/ativar e novamente na execução. A tabela `instagram_automacao_eventos` impede execuções duplicadas de webhook.
 - **A integração com agente de IA completo ainda é futura**, para manter o consumo de tokens, ferramentas, histórico e permissões alinhados com os recursos existentes.
+
+## Áudio Instagram (correção de envio)
+
+- O envio de áudios pelo Direct aceita M4A com codec AAC no container MP4 (`audio/mp4`).
+- MP3 anexado e gravações realizadas pelo navegador (WebM/Opus) são convertidos pelo backend nativo Next.js/FFmpeg para M4A/AAC antes do upload; outros áudios enviados pelo formulário também são normalizados.
+- A conversão é isolada do canal Instagram. A rota WhatsApp mantém o processamento de mensagens de voz com OGG/Opus.
+- O FFmpeg está incluído no empacotamento da rota `/api/mensagens/media` para o ambiente Vercel.
+- Limite atual do piloto: 4,2 MB de entrada e saída. Mídias rejeitadas pela Meta não são salvas como enviadas.

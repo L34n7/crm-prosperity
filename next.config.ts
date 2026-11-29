@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
     "/api/whatsapp/disparos/relatorio": [
       "./public/android-chrome-192x192.png",
     ],
+    "/api/mensagens/media": [
+      "./node_modules/ffmpeg-static/ffmpeg",
+    ],
   },
   async redirects() {
     return [

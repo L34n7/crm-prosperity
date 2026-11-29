@@ -113,76 +113,59 @@ async function getFfmpegBinaryPath() {
   }
 }
 
-async function converterAudioWebmParaM4a(file: File): Promise<File> {
+async function converterAudioParaM4a(file: File): Promise<File> {
+  // Formato AAC dentro do container MP4 (extensão .m4a).
+  // Reutilizado pelo Instagram para MP3, WebM gravado, OGG e demais áudios.
   const buffer = Buffer.from(await file.arrayBuffer());
-
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "crm-audio-"));
-  const inputPath = path.join(tmpDir, "input.webm");
+  const extensao = path.extname(file.name || "").toLowerCase();
+  const extensaoSegura = /^\.[a-z0-9]{1,8}$/.test(extensao) ? extensao : ".bin";
+  const inputPath = path.join(tmpDir, "input" + extensaoSegura);
   const outputPath = path.join(tmpDir, "output.m4a");
 
-  await fs.writeFile(inputPath, buffer);
+  try {
+    await fs.writeFile(inputPath, buffer);
+    const ffmpegBinaryPath = await getFfmpegBinaryPath();
 
-  await new Promise<void>(async (resolve, reject) => {
-    let ffmpegBinaryPath = "";
+    await new Promise<void>((resolve, reject) => {
+      const ffmpeg = spawn(ffmpegBinaryPath, [
+        "-hide_banner",
+        "-loglevel", "error",
+        "-i", inputPath,
+        "-vn",
+        "-map", "0:a:0",
+        "-ac", "1",
+        "-ar", "44100",
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-movflags", "+faststart",
+        "-f", "mp4",
+        "-y", outputPath,
+      ]);
 
-    try {
-      ffmpegBinaryPath = await getFfmpegBinaryPath();
-      console.log("[FFMPEG] Caminho resolvido:", ffmpegBinaryPath);
-    } catch (error) {
-      reject(error);
-      return;
+      let stderr = "";
+      ffmpeg.stderr.on("data", (chunk) => {
+        stderr += chunk.toString();
+      });
+      ffmpeg.on("error", reject);
+      ffmpeg.on("close", (code) => {
+        if (code === 0) return resolve();
+        reject(new Error(
+          `Falha ao converter áudio para M4A. Código: ${code}. ${stderr.slice(-1000)}`
+        ));
+      });
+    });
+
+    const convertidoBuffer = await fs.readFile(outputPath);
+    if (!convertidoBuffer.length) {
+      throw new Error("O arquivo M4A convertido está vazio.");
     }
-
-    const ffmpeg = spawn(ffmpegBinaryPath, [
-      "-i",
-      inputPath,
-      "-vn",
-      "-ac",
-      "1",
-      "-ar",
-      "44100",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "128k",
-      "-movflags",
-      "+faststart",
-      "-f",
-      "mp4",
-      "-y",
-      outputPath,
-    ]);
-
-    let stderr = "";
-
-    ffmpeg.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
+    return new File([convertidoBuffer], `audio-${Date.now()}.m4a`, {
+      type: "audio/mp4",
     });
-
-    ffmpeg.on("error", (error) => {
-      reject(error);
-    });
-
-    ffmpeg.on("close", (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-
-      reject(
-        new Error(
-          `Falha ao converter áudio com FFmpeg. Código: ${code}. Detalhes: ${stderr}`
-        )
-      );
-    });
-  });
-
-  const convertidoBuffer = await fs.readFile(outputPath);
-  await fs.rm(tmpDir, { recursive: true, force: true });
-
-  return new File([convertidoBuffer], `audio-${Date.now()}.m4a`, {
-    type: "audio/mp4",
-  });
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 async function validarAudioOggOpus(
@@ -355,7 +338,7 @@ async function prepararArquivoParaUpload(
   }
 
   if (file.type === "audio/webm" || file.name.toLowerCase().endsWith(".webm")) {
-    return await converterAudioWebmParaM4a(file);
+    return await converterAudioParaM4a(file);
   }
 
   return file;
@@ -415,9 +398,40 @@ export async function POST(request: Request) {
     const { data: canalConversa } = await supabaseAdmin.from("conversas")
       .select("canal").eq("id", conversaId).eq("empresa_id", usuario.empresa_id).maybeSingle();
     if (canalConversa?.canal === "instagram") {
+      // MP3 e gravações do navegador (.webm/Opus) não são anexos de áudio
+      // aceitos pelo Instagram; converter somente neste canal para M4A/AAC.
+      const tipoOriginal = file.type.split(";")[0].trim().toLowerCase();
+      const ehAudioInstagram = tipoOriginal.startsWith("audio/") ||
+        (!tipoOriginal && /\.(mp3|webm|ogg|oga|opus|wav|aac|m4a)$/i.test(file.name));
+      if (enviarComoMensagemVoz && !ehAudioInstagram) {
+        return NextResponse.json(
+          { ok: false, error: "A gravação deve conter um arquivo de áudio." },
+          { status: 400 }
+        );
+      }
+
+      let arquivoInstagram = file;
+      if (ehAudioInstagram) {
+        if (!file.size || file.size > 4_200_000) {
+          return NextResponse.json(
+            { ok: false, error: "Áudios do Instagram devem ter até 4,2 MB antes da conversão." },
+            { status: 413 }
+          );
+        }
+        try {
+          arquivoInstagram = await converterAudioParaM4a(file);
+        } catch (error) {
+          console.error("[INSTAGRAM AUDIO] Conversão para M4A/AAC falhou:", error);
+          return NextResponse.json(
+            { ok: false, error: "Não foi possível converter este áudio para M4A/AAC. Verifique se o arquivo está íntegro." },
+            { status: 422 }
+          );
+        }
+      }
+
       const resultado = await enviarMidiaAtendimentoInstagram({
         empresaId: usuario.empresa_id!,
-        conversaId, remetenteId: usuario.id, arquivo: file, legenda,
+        conversaId, remetenteId: usuario.id, arquivo: arquivoInstagram, legenda,
       });
       return NextResponse.json(resultado, { status: resultado.ok ? 200 : resultado.status });
     }
