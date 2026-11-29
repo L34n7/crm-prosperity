@@ -7,6 +7,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
 import {
   normalizarHorarioAtendimentoFluxo,
   validarHorarioAtendimentoFluxo,
@@ -22,6 +23,7 @@ import type {
   Fluxo,
   GatilhoFluxo,
   IntegracaoWhatsappOpcao,
+  IntegracaoInstagramOpcao,
 } from "../types";
 
 type GatilhoNovoFluxo = {
@@ -37,6 +39,7 @@ type UseFluxoFormOptions = {
   fluxoSelecionado: Fluxo | null;
   setFluxoSelecionado: Dispatch<SetStateAction<Fluxo | null>>;
   integracoesWhatsapp: IntegracaoWhatsappOpcao[];
+  integracoesInstagram: IntegracaoInstagramOpcao[];
   limiteIntegracoesWhatsappFluxos: number;
   carregarFluxos: () => Promise<void>;
   gatilhosNovoFluxo: GatilhoNovoFluxo[];
@@ -60,6 +63,7 @@ export default function useFluxoForm({
   fluxoSelecionado,
   setFluxoSelecionado,
   integracoesWhatsapp,
+  integracoesInstagram,
   limiteIntegracoesWhatsappFluxos,
   carregarFluxos,
   gatilhosNovoFluxo,
@@ -120,7 +124,35 @@ export default function useFluxoForm({
   ] = useState(MENSAGEM_INATIVIDADE_PADRAO);
 
   const deveMostrarEscopoIntegracoesFluxo =
-    limiteIntegracoesWhatsappFluxos > 1 || integracoesWhatsapp.length > 1;
+    limiteIntegracoesWhatsappFluxos > 1 ||
+    integracoesWhatsapp.length > 1 ||
+    integracoesInstagram.length > 0;
+
+  const idsInstagramDisponiveis = useMemo(
+    () => new Set(integracoesInstagram.map((integracao) => integracao.id)),
+    [integracoesInstagram]
+  );
+  const separarEscopo = useCallback((ids: string[]) => ({
+    whatsappIds: ids.filter((id) => !idsInstagramDisponiveis.has(id)),
+    instagramIds: ids.filter((id) => idsInstagramDisponiveis.has(id)),
+  }), [idsInstagramDisponiveis]);
+
+  const conflitoFluxoPadrao = useCallback(
+    (fluxo: Fluxo, modo: EscopoIntegracoesModo, ids: string[]) => {
+      if (!fluxo.fluxo_padrao || fluxo.status === "arquivado") return false;
+      const { whatsappIds, instagramIds } = separarEscopo(ids);
+      const temWhatsapp = modo === "todas" || whatsappIds.length > 0;
+      const conflitoWhatsapp = temWhatsapp && fluxo.canal === "whatsapp" &&
+        escoposIntegracaoConflitam(
+          montarEscopoIntegracoesFluxo(modo, whatsappIds),
+          normalizarEscopoIntegracoesFluxo(fluxo.configuracao_json)
+        );
+      const idsInstagramFluxo = escopoInstagramDoFluxo(fluxo.configuracao_json);
+      const conflitoInstagram = instagramIds.some((id) => idsInstagramFluxo.includes(id));
+      return conflitoWhatsapp || conflitoInstagram;
+    },
+    [separarEscopo]
+  );
 
   const resetarEncerramentoInatividadePadrao = useCallback(() => {
     setEncerrarInatividadeQuantidade("23");
@@ -150,28 +182,16 @@ export default function useFluxoForm({
     []
   );
 
-  const jaExisteFluxoPadrao = useMemo(() => {
-    const escopoNovo = montarEscopoIntegracoesFluxo(
-      deveMostrarEscopoIntegracoesFluxo
-        ? novoFluxoEscopoIntegracoesModo
-        : "todas",
-      deveMostrarEscopoIntegracoesFluxo ? novoFluxoIntegracoesIds : []
-    );
-
-    return fluxos.some(
-      (fluxo) =>
-        fluxo.fluxo_padrao &&
-        fluxo.status !== "arquivado" &&
-        escoposIntegracaoConflitam(
-          escopoNovo,
-          normalizarEscopoIntegracoesFluxo(fluxo.configuracao_json)
-        )
-    );
-  }, [
-    deveMostrarEscopoIntegracoesFluxo,
-    fluxos,
-    novoFluxoEscopoIntegracoesModo,
-    novoFluxoIntegracoesIds,
+  const jaExisteFluxoPadrao = useMemo(() =>
+    fluxos.some((fluxo) =>
+      conflitoFluxoPadrao(
+        fluxo,
+        deveMostrarEscopoIntegracoesFluxo ? novoFluxoEscopoIntegracoesModo : "todas",
+        deveMostrarEscopoIntegracoesFluxo ? novoFluxoIntegracoesIds : []
+      )
+    ), [
+    conflitoFluxoPadrao, deveMostrarEscopoIntegracoesFluxo,
+    fluxos, novoFluxoEscopoIntegracoesModo, novoFluxoIntegracoesIds,
   ]);
 
   const obterFluxoAlvoEdicao = useCallback(
@@ -181,34 +201,18 @@ export default function useFluxoForm({
 
   const existeOutroFluxoPadraoNaEmpresa = useCallback(() => {
     const fluxoParaEditar = obterFluxoAlvoEdicao();
-
     if (!fluxoParaEditar) return false;
-
-    const escopoEdicao = montarEscopoIntegracoesFluxo(
-      deveMostrarEscopoIntegracoesFluxo
-        ? fluxoEscopoIntegracoesModoEdicao
-        : "todas",
-      deveMostrarEscopoIntegracoesFluxo
-        ? fluxoIntegracoesIdsEdicao
-        : []
-    );
-
-    return fluxos.some(
-      (fluxo) =>
-        fluxo.fluxo_padrao &&
-        fluxo.status !== "arquivado" &&
-        fluxo.id !== fluxoParaEditar.id &&
-        escoposIntegracaoConflitam(
-          escopoEdicao,
-          normalizarEscopoIntegracoesFluxo(fluxo.configuracao_json)
-        )
+    return fluxos.some((fluxo) => fluxo.id !== fluxoParaEditar.id &&
+      conflitoFluxoPadrao(
+        fluxo,
+        deveMostrarEscopoIntegracoesFluxo ? fluxoEscopoIntegracoesModoEdicao : "todas",
+        deveMostrarEscopoIntegracoesFluxo ? fluxoIntegracoesIdsEdicao : []
+      )
     );
   }, [
-    deveMostrarEscopoIntegracoesFluxo,
-    fluxoEscopoIntegracoesModoEdicao,
-    fluxoIntegracoesIdsEdicao,
-    fluxos,
-    obterFluxoAlvoEdicao,
+    conflitoFluxoPadrao, deveMostrarEscopoIntegracoesFluxo,
+    fluxoEscopoIntegracoesModoEdicao, fluxoIntegracoesIdsEdicao,
+    fluxos, obterFluxoAlvoEdicao,
   ]);
 
   const abrirCriacaoFluxo = useCallback(() => {
@@ -304,19 +308,21 @@ export default function useFluxoForm({
         return;
       }
 
+      const { whatsappIds, instagramIds } = separarEscopo(
+        deveMostrarEscopoIntegracoesFluxo && novoFluxoEscopoIntegracoesModo === "selecionadas"
+          ? novoFluxoIntegracoesIds : []
+      );
       const escopoIntegracoes = montarEscopoIntegracoesFluxo(
-        deveMostrarEscopoIntegracoesFluxo
-          ? novoFluxoEscopoIntegracoesModo
-          : "todas",
-        deveMostrarEscopoIntegracoesFluxo ? novoFluxoIntegracoesIds : []
+        deveMostrarEscopoIntegracoesFluxo ? novoFluxoEscopoIntegracoesModo : "todas",
+        whatsappIds
       );
 
       if (
         deveMostrarEscopoIntegracoesFluxo &&
         novoFluxoEscopoIntegracoesModo === "selecionadas" &&
-        escopoIntegracoes.ids.length === 0
+        whatsappIds.length + instagramIds.length === 0
       ) {
-        onErroCriacao("Selecione pelo menos uma integração WhatsApp.");
+        onErroCriacao("Selecione pelo menos uma integração WhatsApp ou Instagram.");
         return;
       }
 
@@ -326,7 +332,7 @@ export default function useFluxoForm({
         body: JSON.stringify({
           nome,
           descricao: descricaoNovoFluxo,
-          canal: "whatsapp",
+          canal: novoFluxoEscopoIntegracoesModo === "selecionadas" && whatsappIds.length === 0 && instagramIds.length > 0 ? "instagram" : "whatsapp",
           status: "rascunho",
           fluxo_padrao: fluxoPadraoFinal,
           gatilhos: fluxoPadraoFinal
@@ -341,6 +347,7 @@ export default function useFluxoForm({
             executar_apenas_uma_vez_por_conversa:
               novoFluxoUmaVezPorConversa,
             integracoes_whatsapp: escopoIntegracoes,
+            integracoes_instagram: { ids: instagramIds },
             horario_atendimento: horarioNormalizado,
             encerramento_inatividade: {
               ativo: true,
@@ -394,6 +401,7 @@ export default function useFluxoForm({
     novoFluxoNome,
     novoFluxoPadrao,
     novoFluxoUmaVezPorConversa,
+    separarEscopo,
     onClearError,
     onClearSuccess,
     onErroCriacao,
@@ -425,8 +433,14 @@ export default function useFluxoForm({
         config.executar_apenas_uma_vez_por_conversa === true
       );
       const escopoIntegracoes = normalizarEscopoIntegracoesFluxo(config);
-      setFluxoEscopoIntegracoesModoEdicao(escopoIntegracoes.modo);
-      setFluxoIntegracoesIdsEdicao(escopoIntegracoes.ids);
+      const idsInstagram = escopoInstagramDoFluxo(config);
+      const idsLegadosInstagram = fluxoParaEditar.canal === "instagram" && !idsInstagram.length
+        ? integracoesInstagram.slice(0, 1).map((integracao) => integracao.id)
+        : idsInstagram;
+      setFluxoEscopoIntegracoesModoEdicao(
+        idsLegadosInstagram.length ? "selecionadas" : escopoIntegracoes.modo
+      );
+      setFluxoIntegracoesIdsEdicao([...escopoIntegracoes.ids, ...idsLegadosInstagram]);
 
       const encerramento = config.encerramento_inatividade || {};
       const unidadeEncerramento: UnidadeInatividade =
@@ -452,6 +466,7 @@ export default function useFluxoForm({
     },
     [
       carregarGatilhosFluxo,
+      integracoesInstagram,
       fluxoSelecionado,
       navegarParaFluxo,
       onClearError,
@@ -508,21 +523,21 @@ export default function useFluxoForm({
       return;
     }
 
+    const { whatsappIds, instagramIds } = separarEscopo(
+      deveMostrarEscopoIntegracoesFluxo && fluxoEscopoIntegracoesModoEdicao === "selecionadas"
+        ? fluxoIntegracoesIdsEdicao : []
+    );
     const escopoIntegracoes = montarEscopoIntegracoesFluxo(
-      deveMostrarEscopoIntegracoesFluxo
-        ? fluxoEscopoIntegracoesModoEdicao
-        : "todas",
-      deveMostrarEscopoIntegracoesFluxo
-        ? fluxoIntegracoesIdsEdicao
-        : []
+      deveMostrarEscopoIntegracoesFluxo ? fluxoEscopoIntegracoesModoEdicao : "todas",
+      whatsappIds
     );
 
     if (
       deveMostrarEscopoIntegracoesFluxo &&
       fluxoEscopoIntegracoesModoEdicao === "selecionadas" &&
-      escopoIntegracoes.ids.length === 0
+      whatsappIds.length + instagramIds.length === 0
     ) {
-      onErroEdicao("Selecione pelo menos uma integração WhatsApp.");
+      onErroEdicao("Selecione pelo menos uma integração WhatsApp ou Instagram.");
       return;
     }
 
@@ -543,6 +558,7 @@ export default function useFluxoForm({
         body: JSON.stringify({
           id: fluxoParaEditar.id,
           nome: nomeFluxoEdicao,
+          canal: fluxoEscopoIntegracoesModoEdicao === "selecionadas" && whatsappIds.length === 0 && instagramIds.length > 0 ? "instagram" : "whatsapp",
           descricao: descricaoFluxoEdicao,
           fluxo_padrao: fluxoPadraoEdicao,
           configuracao_json: {
@@ -550,6 +566,7 @@ export default function useFluxoForm({
             executar_apenas_uma_vez_por_conversa:
               fluxoUmaVezPorConversaEdicao,
             integracoes_whatsapp: escopoIntegracoes,
+            integracoes_instagram: { ids: instagramIds },
             horario_atendimento: horarioNormalizado,
             encerramento_inatividade: {
               ativo: true,
@@ -588,6 +605,7 @@ export default function useFluxoForm({
     fluxoIntegracoesIdsEdicao,
     fluxoPadraoEdicao,
     fluxoUmaVezPorConversaEdicao,
+    separarEscopo,
     existeOutroFluxoPadraoNaEmpresa,
     nomeFluxoEdicao,
     obterFluxoAlvoEdicao,

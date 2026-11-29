@@ -1,6 +1,7 @@
 "use client";
 
 import { Handle, Position } from "@xyflow/react";
+import InstagramIncompativelIcon from "./InstagramIncompativelIcon";
 import styles from "../fluxos.module.css";
 import {
   AVISO_BLOCO_CONEXAO_ERRO_ARQUIVO_IA,
@@ -50,6 +51,7 @@ function corTipoNo(tipo: string) {
 
 export default function NodeCustom({ data, dragging }: any) {
   const temAlertaConexaoErro = data?.arquivo_ia_sem_conexao_erro === true;
+  const avisoInstagram = typeof data?.instagram_incompativel === "string" ? data.instagram_incompativel : null;
   const temAlertaTemplateWaba =
     data?.agendar_disparo_template_waba_alerta === true;
   const consultaEstoque = data?.tipo_no === TIPO_NO_CONSULTAR_ESTOQUE;
@@ -68,7 +70,7 @@ export default function NodeCustom({ data, dragging }: any) {
     <div
       className={`${styles.nodeBox} ${corTipoNo(data.tipo_no)} ${
         !dragging && data.isSelecionado ? styles.nodeSelecionado : ""
-      } ${data?.destaqueNovoPendente ? styles.nodeNovoPendente : ""}`}
+      } ${data?.destaqueNovoPendente ? styles.nodeNovoPendente : ""} ${avisoInstagram ? styles.nodeInstagramExtended : ""}`}
     >
       <Handle
         type="target"
@@ -104,6 +106,10 @@ export default function NodeCustom({ data, dragging }: any) {
             </span>
           )}
 
+          {avisoInstagram && (
+            <InstagramIncompativelIcon titulo={avisoInstagram}/>
+          )}
+
           {temAlertaConexaoErro && (
             <span
               className={`${styles.infoAlertIcon} ${styles.infoAlertIconNode}`}
@@ -129,6 +135,12 @@ export default function NodeCustom({ data, dragging }: any) {
           )}
         </div>
       </div>
+
+      {avisoInstagram && (
+        <p className={styles.nodeInstagramWarning}>
+          Não funciona no Instagram. Este bloco interrompe o fluxo nesse canal.
+        </p>
+      )}
 
       {saidasFixas ? (
         <>

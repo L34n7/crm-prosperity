@@ -6,6 +6,7 @@ import type {
   AgendaOpcao,
   AtendenteOpcao,
   IntegracaoWhatsappOpcao,
+  IntegracaoInstagramOpcao,
   SetorOpcao,
   TemplateWhatsappOpcao,
 } from "../types";
@@ -30,6 +31,8 @@ export default function useFluxoResources({
   const [integracoesWhatsapp, setIntegracoesWhatsapp] = useState<
     IntegracaoWhatsappOpcao[]
   >([]);
+  const [integracoesInstagram, setIntegracoesInstagram] = useState<IntegracaoInstagramOpcao[]>([]);
+  const [carregandoIntegracoesInstagram, setCarregandoIntegracoesInstagram] = useState(false);
   const [limiteIntegracoesWhatsappFluxos, setLimiteIntegracoesWhatsappFluxos] =
     useState(1);
   const [carregandoIntegracoesWhatsapp, setCarregandoIntegracoesWhatsapp] =
@@ -118,6 +121,30 @@ export default function useFluxoResources({
     }
   }, [onError]);
 
+  const carregarIntegracoesInstagram = useCallback(async () => {
+    setCarregandoIntegracoesInstagram(true);
+    try {
+      const resposta = await fetch("/api/integracoes-instagram", { cache: "no-store" });
+      // O recurso Instagram permanece restrito à empresa piloto.
+      if (resposta.status === 403 || resposta.status === 404) {
+        setIntegracoesInstagram([]);
+        return;
+      }
+      const json = await resposta.json();
+      if (!resposta.ok || !json.ok) {
+        throw new Error(json.error || "Não foi possível carregar as integrações Instagram.");
+      }
+      setIntegracoesInstagram(
+        (Array.isArray(json.integracoes) ? json.integracoes : [])
+          .filter((item: IntegracaoInstagramOpcao) => item.status === "ativa")
+      );
+    } catch (error) {
+      onError(error instanceof Error ? error.message : "Falha ao carregar Instagram.");
+    } finally {
+      setCarregandoIntegracoesInstagram(false);
+    }
+  }, [onError]);
+
   const carregarAgendasOpcoes = useCallback(async () => {
     try {
       setCarregandoAgendasOpcoes(true);
@@ -194,6 +221,9 @@ export default function useFluxoResources({
     carregandoTemplatesWhatsapp,
     carregarTemplatesWhatsapp,
     integracoesWhatsapp,
+    integracoesInstagram,
+    carregandoIntegracoesInstagram,
+    carregarIntegracoesInstagram,
     limiteIntegracoesWhatsappFluxos,
     carregandoIntegracoesWhatsapp,
     carregarIntegracoesWhatsapp,

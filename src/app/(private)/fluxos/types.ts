@@ -118,6 +118,18 @@ export type IntegracaoWhatsappOpcao = {
   waba_id?: string | null;
 };
 
+export type IntegracaoInstagramOpcao = {
+  id: string;
+  username: string;
+  nome_conexao?: string | null;
+  status: string;
+};
+
+export type IntegracaoCanalOpcao = IntegracaoWhatsappOpcao & {
+  canal?: "whatsapp" | "instagram";
+  username?: string | null;
+};
+
 export type EscopoIntegracoesModo = "todas" | "selecionadas";
 
 export type EscopoIntegracoesFluxo = {

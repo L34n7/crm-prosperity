@@ -136,8 +136,8 @@ export function validarFluxoAntesDeAtivar({
   // Canal Instagram utiliza um executor específico, sem templates/integrações WhatsApp.
   // Nesta fase o fluxo deve ser linear: Início -> Texto(s) -> Encerrar.
   if (fluxo.canal === "instagram") {
-    if (nodes.length < 3 || nodes.length > 12) {
-      return "Use de 3 a 12 blocos no fluxo Instagram.";
+    if (nodes.length < 3 || nodes.length > 40) {
+      return "Use de 3 a 40 blocos no fluxo Instagram.";
     }
     const map = new Map(nodes.map((node) => [node.id, node]));
     const inicios = nodes.filter((node) => node.data?.tipo_no === "inicio");
@@ -159,8 +159,8 @@ export function validarFluxoAntesDeAtivar({
       visitados.add(atual);
       const no = map.get(atual)!;
       const tipo = String(no.data?.tipo_no || "");
-      if (!["inicio", "enviar_texto", "encerrar"].includes(tipo)) {
-        return `O bloco "${String(no.data?.titulo || tipo)}" ainda não é suportado no Instagram. Use Início, Texto e Encerrar.`;
+      if (!["inicio", "enviar_texto", "enviar_imagem", "enviar_video", "enviar_audio", "encerrar"].includes(tipo)) {
+        return `O bloco "${String(no.data?.titulo || tipo)}" não funciona no Instagram. Confira o aviso com X no card.`;
       }
       const next = saidas.get(atual) || [];
       const config = (no.data?.configuracao_json || {}) as Record<string, unknown>;
@@ -170,9 +170,9 @@ export function validarFluxoAntesDeAtivar({
         const final = String(config.mensagem || "").trim();
         if (final.length > 1000) return "A mensagem final deve ter até 1.000 caracteres.";
         if (final) mensagens++;
-        return mensagens >= 1 && mensagens <= 5
+        return mensagens >= 1 && mensagens <= 12
           ? ""
-          : "Use entre uma e cinco mensagens de texto no fluxo Instagram.";
+          : "Use entre uma e doze mensagens no fluxo Instagram.";
       }
       if (next.length !== 1) return "Conecte cada bloco a apenas um próximo bloco.";
       if (tipo === "enviar_texto") {
@@ -181,7 +181,17 @@ export function validarFluxoAntesDeAtivar({
           return "Preencha os textos do Instagram com no máximo 1.000 caracteres.";
         }
         mensagens++;
-        if (mensagens > 5) return "O Instagram aceita no máximo cinco mensagens por execução nesta fase.";
+        if (mensagens > 12) return "O Instagram aceita no máximo doze mensagens por execução nesta fase.";
+      }
+      if (["enviar_imagem","enviar_video","enviar_audio"].includes(tipo)) {
+        const url = String(config.midia_url || "").trim();
+        if (!url.startsWith("https://")) {
+          return "Selecione uma mídia HTTPS para o bloco Instagram.";
+        }
+        if (tipo === "enviar_audio" && !/\\.(m4a|mp4)(?:\\?|$)/i.test(url)) {
+          return "O áudio do Instagram precisa estar em M4A/AAC.";
+        }
+        mensagens += 1;
       }
       atual = next[0];
     }

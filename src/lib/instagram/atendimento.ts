@@ -2,6 +2,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
+import { executarFluxoCompartilhadoInstagram } from "@/lib/instagram/fluxos-multicanal";
 
 type InstagramWebhookEvent = {
   sender?: { id?: string };
@@ -86,13 +87,23 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
 
       // Regras não recebem mídias privadas nem eventos sem texto.
       if (!ephemeral && message.text?.trim()) {
-        await executarAutomacaoInstagram({
+        const tratadaPorRegra = await executarAutomacaoInstagram({
           integracaoId: integracao.id,
           evento: message.reply_to?.story ? "story_reply" : "direct",
           chaveEvento: "dm:" + message.mid,
           texto: message.text,
           senderId: item.sender.id,
         });
+        // Fluxos do construtor visual só executam nas contas Instagram
+        // explicitamente selecionadas no escopo, preservando regras antigas.
+        if (!tratadaPorRegra) {
+          await executarFluxoCompartilhadoInstagram({
+            integracaoId: integracao.id,
+            senderId: item.sender.id,
+            mid: message.mid,
+            mensagem: message.text,
+          });
+        }
       }
     }
 

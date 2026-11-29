@@ -4431,3 +4431,29 @@
     overflow-y: auto;
   }
 }
+
+/* Indicadores multicanal no editor de fluxos */
+.integrationSubtitle{display:inline-block;margin-left:8px;font-size:11px;font-weight:400;color:var(--crm-text-muted);letter-spacing:0}
+.integrationGroup{display:flex;flex-direction:column;gap:7px;width:100%}
+.integrationGroupTitle{font-size:11px;font-weight:750;color:var(--crm-text-muted);text-transform:uppercase;letter-spacing:.05em;margin:5px 0}
+.integrationChannelTag{margin-left:auto;font-size:10px;font-weight:700;opacity:.55}
+.instagramUnsupportedIcon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;color:#d34d5d;flex-shrink:0;background:#fff1f2;border:1px solid #ffd0d4;border-radius:6px}
+.instagramUnsupportedX{position:absolute;right:-4px;bottom:-3px;color:#fff;background:#d34d5d;border-radius:50%;padding:1px}
+.nodeInstagramWarning{font-size:10px;line-height:1.35;color:#a83c49;margin:8px 10px 7px;padding-top:7px;border-top:1px solid #e7aab0}
+.instagramNodeNotice{display:flex;align-items:flex-start;gap:10px;margin-top:14px;padding:12px;border:1px solid #f2bbc2;background:#fff5f5;border-radius:10px;color:#922e3a}
+.instagramNodeNotice strong{font-size:12px}
+.instagramNodeNotice p{font-size:12px;margin:5px 0 0;line-height:1.55}
+
+/* Cards sinalizados crescem dentro da própria borda; nós sem aviso mantêm a geometria original. */
+.nodeInstagramExtended{
+  height:auto;
+  min-height:146px;
+  padding-bottom:5px;
+}
+.nodeInstagramExtended .nodeContent{
+  padding-bottom:8px;
+}
+.nodeInstagramExtended .nodeInstagramWarning{
+  margin-top:2px;
+  margin-bottom:2px;
+}

@@ -82,3 +82,17 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - A conversão é isolada do canal Instagram. A rota WhatsApp mantém o processamento de mensagens de voz com OGG/Opus.
 - O FFmpeg está incluído no empacotamento da rota `/api/mensagens/media` para o ambiente Vercel.
 - Limite atual do piloto: 4,2 MB de entrada e saída. Mídias rejeitadas pela Meta não são salvas como enviadas.
+
+## Fluxos multicanal WhatsApp + Instagram (piloto)
+
+- Em **Fluxos > Criar/Editar**, o campo **Integrações** exibe **WhatsApp e Instagram**. É possível selecionar uma ou mais integrações de cada canal no mesmo fluxo.
+- O campo legado `configuracao_json.integracoes_whatsapp` continua intacto e determina o escopo no motor WhatsApp. As contas Instagram ficam em `configuracao_json.integracoes_instagram.ids`, **opcional e vazio por padrão**: nenhum fluxo existente passa a executar no Instagram sem seleção explícita.
+- Fluxos com WhatsApp + Instagram continuam com `canal=whatsapp`; o engine WhatsApp e os metadados existentes permanecem isolados. Fluxos só do Instagram usam `canal=instagram`.
+- Gatilhos de palavras-chave definidos no próprio fluxo (com condições "contém", "exata", "inicia com") e padrão podem ser usados em ambas as integrações. Regex permanece exclusivo do WhatsApp. Gatilhos Instagram extras (comentários e Story) seguem o módulo Instagram.
+- O runtime Instagram próprio é chamado pelo webhook **após** regras explícitas do módulo Instagram. Antes de iniciar, confirma empresa piloto, conta selecionada, horário, atendimento humano, contato com automações desabilitadas e opção executar uma vez. Idempotência por `integracao_instagram_id,mensagem_externa_id`.
+- Nós automatizados compatíveis: **Início**, **Enviar texto**, **Imagem** (JPG/PNG publicado em HTTPS), **Vídeo** (MP4 HTTPS), **Áudio** (M4A/AAC HTTPS), **Encerrar**. Mídias são enviadas via API oficial e legendas como mensagens de texto separadas.
+- Outros tipos (perguntas/botões com ramificação, IA, transferência, agenda, disparos e PDF) aparecem com **ícone de Instagram com X** no React Flow e aviso no final do card e do painel de propriedades. O executor Instagram para no primeiro bloco incompatível e registra o motivo, **sem impactar a execução do mesmo fluxo no WhatsApp**.
+- Nesta fase a execução IG segue somente caminhos com uma conexão de saída por nó e sem ciclos; múltiplas saídas, delay prolongado e nós avançados exigem evolução específica. O runtime limita 12 mensagens por interação e registra as execuções em `instagram_fluxo_execucoes` com RLS.
+- A verificação de fluxo padrão no banco passou a avaliar conflitos do WhatsApp somente entre fluxos do canal WhatsApp, além da interseção explícita das contas Instagram entre quaisquer fluxos.
+- **Fora do escopo atual:** automações Instagram de agentes IA, nós de ramificação, botões interativos, transferências e execução durável de longas sequências. Os nós WhatsApp originais não foram modificados.
+- **Testes recomendados:** salvar fluxo compartilhado com um número WhatsApp e a conta @crmprosperity; verificar aviso IG em nó de botões; executar gatilho texto do mesmo fluxo nas duas contas; confirmar idempotência no webhook; testar mídia HTTPS e limite da janela Meta.

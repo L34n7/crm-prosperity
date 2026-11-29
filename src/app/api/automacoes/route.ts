@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
 import {
   getUsuarioContexto,
   type UsuarioContexto,
@@ -170,31 +171,46 @@ async function validarEscopoIntegracoesWhatsappFluxo(params: {
 async function buscarFluxoPadraoConflitante(params: {
   empresaId: string;
   escopo: EscopoIntegracoesWhatsappFluxo;
+  canal?: string;
+  configuracao?: unknown;
   excluirFluxoId?: string;
 }) {
-  let query = supabaseAdmin
-    .from("automacao_fluxos")
-    .select("id, nome, configuracao_json")
+  let query = supabaseAdmin.from("automacao_fluxos")
+    .select("id, nome, canal, configuracao_json")
     .eq("empresa_id", params.empresaId)
-    .eq("fluxo_padrao", true)
-    .neq("status", "arquivado");
-
-  if (params.excluirFluxoId) {
-    query = query.neq("id", params.excluirFluxoId);
-  }
-
+    .eq("fluxo_padrao", true).neq("status", "arquivado");
+  if (params.excluirFluxoId) query = query.neq("id", params.excluirFluxoId);
   const { data, error } = await query;
+  if (error) throw new Error(`Erro ao validar fluxo padrão: ${error.message}`);
+  const igIds = escopoInstagramDoFluxo(params.configuracao);
+  return (data || []).find((fluxo) => {
+    const conflitoWhatsapp = (params.canal || "whatsapp") === "whatsapp" &&
+      fluxo.canal === "whatsapp" &&
+      escoposIntegracaoConflitam(
+        params.escopo,
+        normalizarEscopoIntegracoesWhatsappFluxo(fluxo.configuracao_json)
+      );
+    const existentesIg = escopoInstagramDoFluxo(fluxo.configuracao_json);
+    const conflitoInstagram = igIds.some((id) => existentesIg.includes(id));
+    return conflitoWhatsapp || conflitoInstagram;
+  });
+}
 
-  if (error) {
-    throw new Error(`Erro ao validar fluxo padrão: ${error.message}`);
+async function validarContasInstagramFluxo(empresaId: string, config: unknown) {
+  const ids = escopoInstagramDoFluxo(config);
+  if (!ids.length) return null;
+  if (empresaId !== "4fc69d8c-52e3-4756-aaa1-d86db217c376") {
+    return "Instagram ainda não está liberado para esta empresa.";
   }
-
-  return (data || []).find((fluxo) =>
-    escoposIntegracaoConflitam(
-      params.escopo,
-      normalizarEscopoIntegracoesWhatsappFluxo(fluxo.configuracao_json)
-    )
-  );
+  const { data, error } = await supabaseAdmin.from("integracoes_instagram")
+    .select("id")
+    .eq("empresa_id", empresaId)
+    .eq("status", "ativa")
+    .in("id", ids);
+  if (error || (data || []).length !== ids.length) {
+    return "Uma ou mais integrações Instagram não pertencem à empresa ou estão desconectadas.";
+  }
+  return null;
 }
 
 async function buscarConflitoPalavraChave(params: {
@@ -914,6 +930,9 @@ export async function POST(req: NextRequest) {
       configuracao: configuracaoFluxo,
     });
 
+    const erroInstagram = await validarContasInstagramFluxo(usuario.empresa_id, configuracaoFluxo);
+    if (erroInstagram) return NextResponse.json({ ok: false, error: erroInstagram }, { status: 400 });
+
     if (!validacaoEscopo.ok) {
       return NextResponse.json(
         { ok: false, error: validacaoEscopo.error },
@@ -992,6 +1011,8 @@ export async function POST(req: NextRequest) {
       const fluxoPadraoExistente = await buscarFluxoPadraoConflitante({
         empresaId: usuario.empresa_id,
         escopo: validacaoEscopo.escopo,
+        canal,
+        configuracao: configuracaoFluxo,
       });
 
       if (fluxoPadraoExistente) {
@@ -1330,6 +1351,13 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
+    const erroInstagramEdicao = await validarContasInstagramFluxo(
+      usuario.empresa_id, configuracaoFinal
+    );
+    if (erroInstagramEdicao) {
+      return NextResponse.json({ ok: false, error: erroInstagramEdicao }, { status: 400 });
+    }
+
     const statusFinal = String(atualizacao.status || fluxoAntes.status || "");
     const fluxoPadraoFinal =
       atualizacao.fluxo_padrao !== undefined
@@ -1340,6 +1368,8 @@ export async function PATCH(req: NextRequest) {
       const fluxoPadraoExistente = await buscarFluxoPadraoConflitante({
         empresaId: usuario.empresa_id,
         escopo: validacaoEscopo.escopo,
+        canal: String(atualizacao.canal || fluxoAntes.canal || "whatsapp"),
+        configuracao: configuracaoFinal,
         excluirFluxoId: id,
       });
 

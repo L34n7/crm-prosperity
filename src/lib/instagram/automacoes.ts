@@ -30,7 +30,7 @@ export async function executarAutomacaoInstagram(input: {
   senderId?: string;
   commentId?: string;
 }) {
-  if (!input.texto.trim() || !input.chaveEvento) return;
+  if (!input.texto.trim() || !input.chaveEvento) return false;
   const db = getSupabaseAdmin();
   const { data: regras, error } = await db.from("instagram_regras_automacao")
     .select("id,condicao,termo,resposta,fluxo_id")
@@ -42,7 +42,7 @@ export async function executarAutomacaoInstagram(input: {
     .limit(100);
   if (error) throw error;
   const regra = (regras || []).find((r) => corresponde(r, input.texto));
-  if (!regra) return;
+  if (!regra) return false;
 
   let conversaId: string | null = null;
   let protocoloId: string | null = null;
@@ -85,7 +85,7 @@ export async function executarAutomacaoInstagram(input: {
     evento: input.evento,
     status: "processando",
   }).select("id").single();
-  if (claimError?.code === "23505") return;
+  if (claimError?.code === "23505") return true;
   if (claimError || !claim) throw claimError || new Error("Falha ao reservar evento Instagram.");
 
   let mensagemExternaId = "";
@@ -142,4 +142,5 @@ export async function executarAutomacaoInstagram(input: {
     console.error("[INSTAGRAM AUTOMACAO] Falha:", err instanceof Error ? err.message : err);
     // A mensagem original deve permanecer processada mesmo se a automação falhar.
   }
+  return true;
 }

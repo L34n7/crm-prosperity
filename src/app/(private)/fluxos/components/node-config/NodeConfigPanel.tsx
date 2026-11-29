@@ -12,11 +12,14 @@ import {
   limparDraftCheckoutPagamento,
 } from "../../checkout-pagamento-draft";
 import { PropertiesPanelNodeContext } from "../PropertiesPanel";
+import { motivoNoInstagramIncompativel } from "@/lib/instagram/compatibilidade-fluxo";
+import InstagramIncompativelIcon from "../InstagramIncompativelIcon";
 import CheckoutPagamentoConfig from "./CheckoutPagamentoConfig";
 import styles from "../../fluxos.module.css";
 
 type NodeConfigPanelProps = {
   tipoNode: string;
+  instagramSelecionado?: boolean;
   titulo: string;
   mensagem: string;
   children: ReactNode;
@@ -81,6 +84,7 @@ function labelMensagem(tipoNode: string) {
 
 export default function NodeConfigPanel({
   tipoNode,
+  instagramSelecionado = false,
   titulo,
   mensagem,
   children,
@@ -213,6 +217,17 @@ export default function NodeConfigPanel({
       )}
 
       {children}
+      {instagramSelecionado && motivoNoInstagramIncompativel(
+        tipoNode, nodeEditado?.data?.configuracao_json, Number(nodeEditado?.data?.delay_segundos || 0)
+      ) && (
+        <div className={styles.instagramNodeNotice} role="note">
+          <InstagramIncompativelIcon titulo="Bloco incompatível com Instagram"/>
+          <div>
+            <strong>Indisponível para Instagram</strong>
+            <p>{motivoNoInstagramIncompativel(tipoNode, nodeEditado?.data?.configuracao_json, Number(nodeEditado?.data?.delay_segundos || 0))}</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

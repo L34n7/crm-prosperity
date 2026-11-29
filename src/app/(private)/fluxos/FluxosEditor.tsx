@@ -148,6 +148,7 @@ import {
   tituloVisivelCard,
 } from "./utils";
 import { obterConfiguracaoEncerramentoInatividade } from "@/lib/automacoes/normalizar-configuracao-fluxo";
+import { escopoInstagramDoFluxo, motivoNoInstagramIncompativel } from "@/lib/instagram/compatibilidade-fluxo";
 import { gerarSugestaoDescricaoIAComContexto } from "@/lib/ia/sugestoes-descricao-ia";
 import { Sparkles } from "lucide-react";
 
@@ -792,6 +793,9 @@ function FluxosPageContent() {
     carregandoTemplatesWhatsapp,
     carregarTemplatesWhatsapp,
     integracoesWhatsapp,
+    integracoesInstagram,
+    carregandoIntegracoesInstagram,
+    carregarIntegracoesInstagram,
     limiteIntegracoesWhatsappFluxos,
     carregandoIntegracoesWhatsapp,
     carregarIntegracoesWhatsapp,
@@ -809,6 +813,21 @@ function FluxosPageContent() {
   });
 
   const empresaPossuiSetores = setores.length > 0;
+  const integracoesParaSeletor = useMemo(() => [
+    ...integracoesWhatsapp.map((integracao) => ({
+      ...integracao, canal: "whatsapp" as const,
+    })),
+    ...integracoesInstagram.map((integracao) => ({
+      id: integracao.id, nome_conexao: "@" + integracao.username,
+      username: integracao.username, canal: "instagram" as const,
+    })),
+  ], [integracoesWhatsapp, integracoesInstagram]);
+  const rotuloIntegracaoMulticanal = useCallback((integracao: {
+    id: string; canal?: string; nome_conexao?: string | null; username?: string | null;
+  }) => integracao.canal === "instagram"
+    ? "@" + String(integracao.username || "").replace(/^@/, "")
+    : rotuloIntegracaoWhatsapp(integracao), []);
+
 
   const [erroCriacaoFluxo, setErroCriacaoFluxo] = useState("");
   const {
@@ -1081,6 +1100,7 @@ function FluxosPageContent() {
     fluxoSelecionado,
     setFluxoSelecionado,
     integracoesWhatsapp,
+    integracoesInstagram,
     limiteIntegracoesWhatsappFluxos,
     carregarFluxos,
 
@@ -2078,6 +2098,7 @@ function FluxosPageContent() {
     carregarSetores();
     carregarMidias();
     carregarIntegracoesWhatsapp();
+    carregarIntegracoesInstagram();
     carregarTemplatesWhatsapp();
     carregarAgendasOpcoes();
     carregarVariaveisPersonalizadas();
@@ -4504,6 +4525,11 @@ useEffect(() => {
   templateAgendaLembreteSelecionado,
 ]);
 
+const instagramAtivoNoFluxo = Boolean(fluxoSelecionado && (
+  fluxoSelecionado.canal === "instagram" ||
+  escopoInstagramDoFluxo(fluxoSelecionado.configuracao_json).length > 0
+));
+
 const nodesRenderizados = useMemo(
   () =>
     nodes.map((node) => ({
@@ -4511,6 +4537,13 @@ const nodesRenderizados = useMemo(
       data: {
         ...node.data,
         arquivo_ia_sem_conexao_erro: nodeArquivoIaSemConexaoErro(node, edges),
+        instagram_incompativel: instagramAtivoNoFluxo
+          ? motivoNoInstagramIncompativel(
+              String(node.data?.tipo_no || ""),
+              node.data?.configuracao_json,
+              Number(node.data?.delay_segundos || 0)
+            )
+          : null,
         agendar_disparo_template_waba_alerta:
           nodeAgendarDisparoPrecisaTemplatePorWaba(
             node,
@@ -4519,7 +4552,7 @@ const nodesRenderizados = useMemo(
           ),
       },
     })),
-  [nodes, edges, integracoesEscopoFluxoSelecionado, templatesWhatsapp]
+  [nodes, edges, integracoesEscopoFluxoSelecionado, templatesWhatsapp, instagramAtivoNoFluxo]
 );
 
 const nodesParaPreviaWhatsapp = useMemo(() => {
@@ -5036,6 +5069,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           >
             {nodeEditado ? (
                 <NodeConfigPanel
+        instagramSelecionado={instagramAtivoNoFluxo}
         tipoNode={tipoNodeEdicao}
         titulo={tituloNode}
         mensagem={mensagemNode}
@@ -5928,8 +5962,8 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           mostrarEscopoIntegracoes={deveMostrarEscopoIntegracoesFluxo}
           escopoModo={fluxoEscopoIntegracoesModoEdicao}
           integracoesIds={fluxoIntegracoesIdsEdicao}
-          integracoes={integracoesWhatsapp}
-          carregandoIntegracoes={carregandoIntegracoesWhatsapp}
+          integracoes={integracoesParaSeletor}
+          carregandoIntegracoes={carregandoIntegracoesWhatsapp || carregandoIntegracoesInstagram}
           quantidadeInatividade={encerrarInatividadeQuantidade}
           unidadeInatividade={encerrarInatividadeUnidade}
           mensagemInatividade={encerrarInatividadeMensagem}
@@ -5939,7 +5973,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           podeGerenciarGatilhos={podeGerenciarGatilhos}
           podeEditar={podeEditarFluxos}
           erro={erroEdicaoFluxo}
-          rotuloIntegracao={rotuloIntegracaoWhatsapp}
+          rotuloIntegracao={rotuloIntegracaoMulticanal}
           onNomeChange={(valor) => {
             setErroEdicaoFluxo("");
             setNomeFluxoEdicao(valor);
@@ -6071,8 +6105,8 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           mostrarEscopoIntegracoes={deveMostrarEscopoIntegracoesFluxo}
           escopoModo={novoFluxoEscopoIntegracoesModo}
           integracoesIds={novoFluxoIntegracoesIds}
-          integracoes={integracoesWhatsapp}
-          carregandoIntegracoes={carregandoIntegracoesWhatsapp}
+          integracoes={integracoesParaSeletor}
+          carregandoIntegracoes={carregandoIntegracoesWhatsapp || carregandoIntegracoesInstagram}
           quantidadeInatividade={encerrarInatividadeQuantidade}
           unidadeInatividade={encerrarInatividadeUnidade}
           mensagemInatividade={encerrarInatividadeMensagem}
@@ -6080,7 +6114,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           novoGatilhoValor={novoGatilhoValor}
           novoGatilhoCondicao={novoGatilhoCondicao}
           erro={erroCriacaoFluxo}
-          rotuloIntegracao={rotuloIntegracaoWhatsapp}
+          rotuloIntegracao={rotuloIntegracaoMulticanal}
           onNomeChange={setNovoFluxoNome}
           onDescricaoChange={setDescricaoNovoFluxo}
           onFluxoPadraoChange={(marcado) => {
