@@ -40,6 +40,7 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       .maybeSingle();
     if (error) throw error;
     if (!integracao) continue;
+    const recebidasNoInicio = recebidas;
 
     for (const item of entry.messaging || []) {
       const message = item.message;
@@ -68,6 +69,21 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       });
       if (registrarError) throw registrarError;
       recebidas++;
+    }
+
+    // Só confirma o webhook após registrar uma mensagem real no banco.
+    // A verificação do endpoint pela Meta não confirma o recebimento de Directs.
+    if (recebidas > recebidasNoInicio) {
+      const { error: atualizarError } = await db.from("integracoes_instagram")
+        .update({
+          webhook_verificado: true,
+          ultimo_webhook_em: new Date().toISOString(),
+          ultimo_erro: null,
+        })
+        .eq("id", integracao.id)
+        .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+        .eq("status", "ativa");
+      if (atualizarError) throw atualizarError;
     }
   }
   return { recebidas, ignoradas };
