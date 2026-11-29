@@ -1,8 +1,22 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera as Instagram, CheckCircle2, AlertCircle, RefreshCw, MessagesSquare, PlugZap, ExternalLink, ShieldCheck } from "lucide-react";
 import styles from "./page.module.css";
+
+const INSTAGRAM_OAUTH_CHANNEL = "crm-prosperity-instagram-oauth";
+
+type InstagramOAuthResult = {
+  source: typeof INSTAGRAM_OAUTH_CHANNEL;
+  ok: boolean;
+  erro?: string;
+};
+
+function isInstagramOAuthResult(value: unknown): value is InstagramOAuthResult {
+  if (!value || typeof value !== "object") return false;
+  const data = value as Partial<InstagramOAuthResult>;
+  return data.source === INSTAGRAM_OAUTH_CHANNEL && typeof data.ok === "boolean";
+}
 
 type Integracao = {
   id: string;
@@ -23,6 +37,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
   const [confirmar, setConfirmar] = useState<string | null>(null);
   const [removendo, setRemovendo] = useState(false);
   const [conectando, setConectando] = useState(false);
+  const popupRef = useRef<Window | null>(null);
   const [feedback, setFeedback] = useState("");
 
   async function carregar() {
@@ -41,12 +56,114 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
   }
 
   useEffect(() => {
-    void carregar();
     const query = new URLSearchParams(window.location.search);
-    if (query.get("conexao") === "sucesso") setFeedback("Conta conectada com sucesso. Faça um teste enviando Direct para confirmar o webhook.");
-    if (query.get("erro")) setErro("Não foi possível concluir a conexão. Revise as configurações da Meta e tente novamente.");
-    if (query.has("conexao") || query.has("erro")) window.history.replaceState(null, "", "/instagram");
+    const sucesso = query.get("conexao") === "sucesso";
+    const erroOAuth = query.get("erro");
+
+    // Retorno da autenticação quando foi iniciada na janela menor.
+    // BroadcastChannel também funciona caso a Meta isole o window.opener (COOP).
+    if (query.get("popup") === "1" && (sucesso || erroOAuth)) {
+      const resultado: InstagramOAuthResult = {
+        source: INSTAGRAM_OAUTH_CHANNEL,
+        ok: sucesso,
+        erro: erroOAuth || undefined,
+      };
+      try {
+        window.opener?.postMessage(resultado, window.location.origin);
+      } catch {
+        // Meta pode restringir a referência ao opener na volta do OAuth.
+      }
+      if ("BroadcastChannel" in window) {
+        const channel = new BroadcastChannel(INSTAGRAM_OAUTH_CHANNEL);
+        channel.postMessage(resultado);
+        channel.close();
+      }
+      window.setTimeout(() => window.close(), 350);
+      return;
+    }
+
+    void carregar();
+    if (sucesso) {
+      setFeedback("Conta conectada com sucesso. Faça um teste enviando Direct para confirmar o webhook.");
+    }
+    if (erroOAuth) {
+      setErro(erroOAuth === "cancelada"
+        ? "A autorização do Instagram foi cancelada."
+        : "Não foi possível concluir a conexão. Revise as configurações da Meta e tente novamente.");
+    }
+    if (sucesso || erroOAuth) window.history.replaceState(null, "", "/instagram");
   }, []);
+
+  useEffect(() => {
+    function concluirOAuth(resultado: InstagramOAuthResult) {
+      setConectando(false);
+      popupRef.current = null;
+      if (resultado.ok) {
+        setErro("");
+        setFeedback("Conta conectada com sucesso. Faça um teste enviando Direct para confirmar o webhook.");
+      } else {
+        setErro(resultado.erro === "cancelada"
+          ? "A autorização do Instagram foi cancelada."
+          : "A conexão não foi concluída. Verifique as permissões e tente novamente.");
+      }
+      void carregar();
+    }
+
+    function onWindowMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin ||
+          !popupRef.current || event.source !== popupRef.current ||
+          !isInstagramOAuthResult(event.data)) return;
+      concluirOAuth(event.data);
+    }
+
+    let channel: BroadcastChannel | null = null;
+    if ("BroadcastChannel" in window) {
+      channel = new BroadcastChannel(INSTAGRAM_OAUTH_CHANNEL);
+      channel.onmessage = (event: MessageEvent) => {
+        if (popupRef.current && isInstagramOAuthResult(event.data)) {
+          concluirOAuth(event.data);
+        }
+      };
+    }
+    window.addEventListener("message", onWindowMessage);
+    return () => {
+      window.removeEventListener("message", onWindowMessage);
+      channel?.close();
+    };
+  }, []);
+
+  function iniciarConexao() {
+    setErro("");
+    setFeedback("");
+    const urlPopup = "/api/integracoes-instagram/conectar?popup=1";
+    const urlPagina = "/api/integracoes-instagram/conectar";
+
+    // Browsers mobile normalmente ignoram as dimensões de uma janela popup.
+    if (window.innerWidth < 700) {
+      window.location.assign(urlPagina);
+      return;
+    }
+
+    const width = Math.min(680, window.screen.availWidth - 40);
+    const height = Math.min(780, window.screen.availHeight - 60);
+    const left = Math.max(0, window.screenX + Math.round((window.outerWidth - width) / 2));
+    const top = Math.max(0, window.screenY + Math.round((window.outerHeight - height) / 2));
+    const popup = window.open(
+      urlPopup,
+      "crm_prosperity_instagram_oauth",
+      `popup=yes,width=${width},height=${height},left=${left},top=${top},scrollbars=yes,resizable=yes`
+    );
+
+    if (!popup) {
+      // Bloqueador de popups: manter a autorização funcional na própria aba.
+      window.location.assign(urlPagina);
+      return;
+    }
+
+    popupRef.current = popup;
+    setConectando(true);
+    popup.focus();
+  }
 
   async function desconectar() {
     if (!confirmar || removendo) return;
@@ -81,10 +198,9 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
         </div>
         <div className={styles.actions}>
           <button className={styles.outlineButton} disabled={carregando} onClick={() => void carregar()}><RefreshCw size={16}/> Atualizar</button>
-          {podeGerenciar && <a className={styles.primaryButton} href="/api/integracoes-instagram/conectar"
-            onClick={() => setConectando(true)}>
-            <PlugZap size={17}/>{conectando ? "Redirecionando..." : "Conectar Instagram"}
-          </a>}
+          {podeGerenciar && <button type="button" className={styles.primaryButton} onClick={iniciarConexao}>
+            <PlugZap size={17}/>{conectando ? "Abrir autorização" : "Conectar Instagram"}
+          </button>}
         </div>
       </header>
 
@@ -103,7 +219,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
                 <div className={styles.emptyIcon}><Instagram size={30}/></div>
                 <h3>Nenhum Instagram conectado</h3>
                 <p>Conecte uma conta comercial ou de criador para receber mensagens pelo Direct dentro do CRM.</p>
-                {podeGerenciar && <a className={styles.primaryButton} href="/api/integracoes-instagram/conectar">Conectar conta</a>}
+                {podeGerenciar && <button type="button" className={styles.primaryButton} onClick={iniciarConexao}>Conectar conta</button>}
               </div> :
               <div className={styles.accounts}>
                 {integracoes.map((item) => (
@@ -132,7 +248,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
         <aside className={styles.panel}>
           <div className={styles.asideTitle}><ShieldCheck size={20}/><h2>Como funciona</h2></div>
           <div className={styles.steps}>
-            <div><span className={styles.stepNumber}>1</span><p><strong>Autorize a conta</strong><span>Entre com seu Instagram profissional pelo login oficial da Meta.</span></p></div>
+            <div><span className={styles.stepNumber}>1</span><p><strong>Autorize a conta</strong><span>A Meta pode solicitar login pelo Facebook ou Instagram para autorizar a conta profissional.</span></p></div>
             <div><span className={styles.stepNumber}>2</span><p><strong>Receba mensagens</strong><span>Novos Directs aparecem no módulo Conversas, identificados como Instagram.</span></p></div>
             <div><span className={styles.stepNumber}>3</span><p><strong>Atenda no CRM</strong><span>Assuma o atendimento e responda pela mesma caixa de entrada do WhatsApp.</span></p></div>
           </div>

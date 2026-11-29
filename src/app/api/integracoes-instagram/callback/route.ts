@@ -16,7 +16,8 @@ function safeEqual(a: string, b: string) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 function redirectResult(request: NextRequest, status: string) {
-  const response = NextResponse.redirect(new URL(`/instagram?${status}`, request.url));
+  const emPopup = request.nextUrl.searchParams.get("state")?.startsWith("p_") === true;
+  const response = NextResponse.redirect(new URL(`/instagram?${status}${emPopup ? "&popup=1" : ""}`, request.url));
   response.cookies.set(INSTAGRAM_OAUTH_COOKIE, "", { path: "/api/integracoes-instagram", maxAge: 0 });
   return response;
 }
@@ -25,6 +26,9 @@ export async function GET(request: NextRequest) {
   const auth = await getUsuarioContexto();
   if (!auth.ok || !podeAcessarInstagram(auth.usuario.empresa_id) || !isAdministrador(auth.usuario)) {
     return redirectResult(request, "erro=permissao");
+  }
+  if (request.nextUrl.searchParams.get("error")) {
+    return redirectResult(request, "erro=cancelada");
   }
   const code = request.nextUrl.searchParams.get("code");
   const state = request.nextUrl.searchParams.get("state") || "";

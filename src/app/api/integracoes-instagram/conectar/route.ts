@@ -8,15 +8,17 @@ export async function GET(request: NextRequest) {
   const auth = await getUsuarioContexto();
   if (!auth.ok) return NextResponse.redirect(new URL("/login", request.url));
   if (!podeAcessarInstagram(auth.usuario.empresa_id) || !isAdministrador(auth.usuario)) {
-    return NextResponse.redirect(new URL("/instagram?erro=permissao", request.url));
+    return NextResponse.redirect(new URL(`/instagram?erro=permissao${request.nextUrl.searchParams.get("popup") === "1" ? "&popup=1" : ""}`, request.url));
   }
   let config: ReturnType<typeof instagramOAuthConfig>;
   try {
     config = instagramOAuthConfig();
   } catch {
-    return NextResponse.redirect(new URL("/instagram?erro=configuracao", request.url));
+    return NextResponse.redirect(new URL(`/instagram?erro=configuracao${request.nextUrl.searchParams.get("popup") === "1" ? "&popup=1" : ""}`, request.url));
   }
-  const state = randomBytes(24).toString("base64url");
+  // O prefixo p_ preserva o retorno para a janela menor sem alterar a redirect_uri da Meta.
+  const popup = request.nextUrl.searchParams.get("popup") === "1";
+  const state = `${popup ? "p_" : ""}${randomBytes(24).toString("base64url")}`;
   // Facebook Login for Business: config_id substitui scope no Unified Login.
   const authorize = new URL(`https://www.facebook.com/${INSTAGRAM_GRAPH_VERSION}/dialog/oauth`);
   authorize.searchParams.set("client_id", config.id);

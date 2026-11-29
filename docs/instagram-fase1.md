@@ -46,3 +46,10 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - Usar o ID Instagram autorizado para mensagens e subscrição de webhook no `graph.facebook.com/v27.0`.
 - Assinatura por conta da Fase 1: somente `messages`. Comentários, Stories e outros eventos dependem de novos handlers antes de liberar automações.
 - Se Meta não retornar a conta de teste nos ativos, conexão é rejeitada com segurança (nunca inventar conta ou salvar um token sem vínculo).
+
+## Autorização em janela menor
+
+- Os botões "Conectar Instagram" abrem o Unified Login em uma janela de até 680 × 780 px (centrada e redimensionável); browsers mobile e bloqueadores de popup continuam com navegação na aba.
+- O contexto popup é indicado por prefixo no `state` (validado pelo cookie HttpOnly existente), sem alterar a `redirect_uri` aprovada pela Meta.
+- Após o callback do servidor, a janela de retorno envia um resultado sem segredos à aba original via `postMessage` da mesma origem e `BroadcastChannel`; a lista de contas atualiza automaticamente.
+- Mantém o Facebook Login for Business exigido pelo Unified Login. A tela inicial (Facebook ou Instagram) é controlada pela Meta, não substituída por endpoints não documentados.
