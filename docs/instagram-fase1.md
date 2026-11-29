@@ -15,15 +15,18 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 
 ## Meta / produção
 
-1. No app Meta Developers, adicionar Instagram API with Instagram Login e solicitar `instagram_business_basic`, `instagram_business_manage_messages`.
+1. No app Meta Developers, adicionar Instagram API with Unified Login; configurar `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`, `instagram_content_publish` e `instagram_manage_insights`.
 2. Registrar a URL HTTPS de callback `https://SEU_DOMINIO/api/integracoes-instagram/callback` no produto Instagram.
 3. Configurar o objeto de webhook **Instagram**, campo `messages`, callback `https://SEU_DOMINIO/api/webhooks/instagram` e verificar token. Aprovação de acesso avançado é necessária conforme o modo e público do app.
 4. Definir **na Vercel (ambiente servidor)**:
-   - `INSTAGRAM_APP_ID`: Instagram App ID (do produto de login);
-   - `INSTAGRAM_APP_SECRET`: App Secret correspondente (assinatura e OAuth);
+   - `INSTAGRAM_CONFIG_ID`: ID da configuração Meta (login unificado);
+   - `INSTAGRAM_APP_ID`: Meta App ID; se ausente, usa `META_APP_ID` já existente;
+   - `INSTAGRAM_APP_SECRET`: Meta App Secret; se ausente, usa `META_APP_SECRET` já existente;
+   - `INSTAGRAM_PILOT_ACCOUNT_ID`: ID da conta Instagram de testes, obrigatório para distinguir contas quando a Meta retornar múltiplos ativos;
    - `INSTAGRAM_REDIRECT_URI`: callback HTTPS exatamente igual ao cadastrado na Meta;
    - `INSTAGRAM_WEBHOOK_VERIFY_TOKEN`: segredo para o desafio GET do webhook;
    - `INSTAGRAM_TOKEN_ENCRYPTION_KEY`: chave aleatória de 32 bytes em base64 ou hex, mantida constante entre deploys.
+   - O token SUAT do Unified Login tem validade determinada pela configuração (sem expiração no modelo selecionado) e não usa ig_refresh_token.
 5. Acessar `/instagram` como Administrador da empresa piloto, conectar uma conta profissional e enviar mensagem de outra conta IG.
 6. Aguardar um Direct na caixa `/conversas?canal=instagram`; assumir e responder dentro da janela de 24h.
 
@@ -34,3 +37,12 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - Mensagens enviadas fora do CRM, diretamente no app Instagram, não são importadas (webhook echo ignorado).
 - Não há sincronização retroativa de Directs anteriores à integração.
 - O webhook e token dependem de configuração/ativação real no app Meta; módulo instalado **não equivale** a autorização Meta concluída.
+
+## Atualização para Unified Login
+
+- OAuth: `facebook.com/v27.0/dialog/oauth` com `config_id`, `state`, `response_type=code` e `override_default_response_type=true`; sem scopes no link.
+- Token: troca de código no `graph.facebook.com/v27.0/oauth/access_token` usando credenciais do App Meta.
+- Descoberta da conta: `GET /me/assigned_instagram_accounts` com token SUAT; **não** tratar `/me` como conta Instagram.
+- Usar o ID Instagram autorizado para mensagens e subscrição de webhook no `graph.facebook.com/v27.0`.
+- Assinatura por conta da Fase 1: somente `messages`. Comentários, Stories e outros eventos dependem de novos handlers antes de liberar automações.
+- Se Meta não retornar a conta de teste nos ativos, conexão é rejeitada com segurança (nunca inventar conta ou salvar um token sem vínculo).

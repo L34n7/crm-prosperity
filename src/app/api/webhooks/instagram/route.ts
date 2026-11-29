@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const secret = process.env.INSTAGRAM_APP_SECRET?.trim();
+  const secret = (process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET)?.trim();
   if (!secret) return NextResponse.json({ ok: false }, { status: 503 });
   const raw = await request.text();
   const signature = request.headers.get("x-hub-signature-256") || "";

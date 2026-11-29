@@ -34,42 +34,63 @@ export async function GET(request: NextRequest) {
   }
   try {
     const config = instagramOAuthConfig();
-    const body = new URLSearchParams({
-      client_id: config.id, client_secret: config.secret,
-      grant_type: "authorization_code", redirect_uri: config.redirect, code
-    });
-    const exchange = await fetch("https://api.instagram.com/oauth/access_token", {
-      method: "POST", body, cache: "no-store"
-    });
-    const shortToken = (await exchange.json()) as MetaToken;
-    if (!exchange.ok || !shortToken.access_token) throw new Error("Troca do código de autorização falhou.");
+    // Unified Login: trocar código no Facebook Graph; token é do usuário de sistema.
+    const codeUrl = new URL(`${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/oauth/access_token`);
+    codeUrl.searchParams.set("client_id", config.id);
+    codeUrl.searchParams.set("client_secret", config.secret);
+    codeUrl.searchParams.set("redirect_uri", config.redirect);
+    codeUrl.searchParams.set("code", code);
+    const exchange = await fetch(codeUrl, { cache: "no-store" });
+    const token = (await exchange.json().catch(() => ({}))) as MetaToken;
+    if (!exchange.ok || !token.access_token) throw new Error("Meta não autorizou o código do Unified Login.");
 
-    const longUrl = new URL("/access_token", INSTAGRAM_GRAPH_URL);
-    longUrl.searchParams.set("grant_type", "ig_exchange_token");
-    longUrl.searchParams.set("client_secret", config.secret);
-    longUrl.searchParams.set("access_token", shortToken.access_token);
-    const longRes = await fetch(longUrl, { cache: "no-store" });
-    const longToken = (await longRes.json()) as MetaToken;
-    if (!longRes.ok || !longToken.access_token) throw new Error("Não foi possível obter o token de longa duração.");
-
-    const profileUrl = `${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/me`;
-    const profileHeaders = { Authorization: `Bearer ${longToken.access_token}` };
-    let profileRes = await fetch(`${profileUrl}?fields=id,username,profile_picture_url`, {
-      headers: profileHeaders, cache: "no-store"
-    });
-    let profile = (await profileRes.json()) as MetaProfile;
-    if (!profileRes.ok || !profile.id || !profile.username) {
-      // Foto é opcional; não deve bloquear a conexão.
-      profileRes = await fetch(`${profileUrl}?fields=id,username`, {
-        headers: profileHeaders, cache: "no-store"
-      });
-      profile = (await profileRes.json()) as MetaProfile;
+    // /me identifica um system user; NÃO a conta Instagram. Consultar os ativos.
+    const apiUrl = new URL(`${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/me/assigned_instagram_accounts`);
+    apiUrl.searchParams.set("fields", "id,username,profile_picture_url");
+    apiUrl.searchParams.set("limit", "100");
+    const accounts: Array<{id: string; username?: string; profile_picture_url?: string}> = [];
+    let cursor: URL | null = apiUrl;
+    const visited = new Set<string>();
+    for (let page = 0; cursor && page < 10; page++) {
+      if (cursor.protocol !== "https:" || cursor.hostname !== "graph.facebook.com" || visited.has(cursor.href)) {
+        throw new Error("Paginação inválida de contas Instagram da Meta.");
+      }
+      visited.add(cursor.href);
+      const listRes = await fetch(cursor, { headers: { Authorization: `Bearer ${token.access_token}` }, cache: "no-store" });
+      const list = (await listRes.json().catch(() => ({}))) as {
+        data?: Array<{id?: string;username?: string;profile_picture_url?: string}>;
+        paging?: {next?: string}; error?: {message?: string}
+      };
+      if (!listRes.ok) throw new Error(list.error?.message || "Falha ao consultar as contas Instagram autorizadas.");
+      accounts.push(...(list.data || []).filter((item): item is {id:string;username?:string;profile_picture_url?:string} => !!item.id));
+      cursor = list.paging?.next ? new URL(list.paging.next) : null;
     }
-    if (!profileRes.ok || !profile.id || !profile.username) throw new Error("Não foi possível identificar o perfil profissional.");
+    const unique = Array.from(new Map(accounts.map(item => [item.id, item])).values());
+    const expectedId = process.env.INSTAGRAM_PILOT_ACCOUNT_ID?.trim();
+    const selected = expectedId ? unique.find(item => item.id === expectedId) :
+      unique.length === 1 ? unique[0] : undefined;
+    if (!selected) {
+      throw new Error(expectedId
+        ? "O login não concedeu acesso ao Instagram piloto. Selecione esta conta entre os ativos."
+        : "É necessário selecionar uma conta ou configurar INSTAGRAM_PILOT_ACCOUNT_ID.");
+    }
+    let profile: MetaProfile = selected;
+    if (!profile.username) {
+      const profileUrl = new URL(`${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(selected.id)}`);
+      profileUrl.searchParams.set("fields", "id,username,profile_picture_url");
+      const profileRes = await fetch(profileUrl, {
+        headers: { Authorization: `Bearer ${token.access_token}` }, cache: "no-store"
+      });
+      profile = (await profileRes.json().catch(() => ({}))) as MetaProfile;
+      if (!profileRes.ok) throw new Error(profile.error?.message || "Falha ao identificar o perfil Instagram.");
+    }
+    if (!profile.username) throw new Error("A conta selecionada não retornou username.");
+    // O ID fica vinculado ao ativo efetivamente autorizado, não ao usuário de sistema.
+    profile.id = selected.id;
 
     const subscribed = await fetch(`${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(profile.id)}/subscribed_apps`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${longToken.access_token}`, "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { Authorization: `Bearer ${token.access_token}`, "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ subscribed_fields: "messages" }), cache: "no-store"
     });
     if (!subscribed.ok) throw new Error("Assinatura do webhook messages não foi aceita pela Meta.");
@@ -89,8 +110,8 @@ export async function GET(request: NextRequest) {
       username: profile.username,
       foto_perfil_url: profile.profile_picture_url || null,
       status: "ativa",
-      access_token_encrypted: criptografarTokenInstagram(longToken.access_token),
-      token_expires_at: new Date(Date.now() + (longToken.expires_in || 5184000) * 1000).toISOString(),
+      access_token_encrypted: criptografarTokenInstagram(token.access_token),
+      token_expires_at: token.expires_in ? new Date(Date.now() + token.expires_in * 1000).toISOString() : null,
       webhook_verificado: false,
       ultimo_erro: null,
       conectado_por: auth.usuario.id,
@@ -99,7 +120,7 @@ export async function GET(request: NextRequest) {
     if (error) throw error;
     return redirectResult(request, "conexao=sucesso");
   } catch (error) {
-    console.error("[INSTAGRAM] OAuth callback falhou:", error instanceof Error ? error.message : "erro desconhecido");
+    console.error("[INSTAGRAM] Unified Login falhou:", error instanceof Error ? error.message : "erro desconhecido");
     return redirectResult(request, "erro=conexao");
   }
 }

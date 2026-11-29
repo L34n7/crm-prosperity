@@ -3,8 +3,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 export const EMPRESA_PILOTO_INSTAGRAM_ID = "4fc69d8c-52e3-4756-aaa1-d86db217c376";
-export const INSTAGRAM_GRAPH_VERSION = "v26.0";
-export const INSTAGRAM_GRAPH_URL = "https://graph.instagram.com";
+export const INSTAGRAM_GRAPH_VERSION = "v27.0";
+export const INSTAGRAM_GRAPH_URL = "https://graph.facebook.com";
 export const INSTAGRAM_OAUTH_COOKIE = "crm_instagram_oauth_state";
 
 export function podeAcessarInstagram(empresaId: string | null | undefined) {
@@ -12,13 +12,16 @@ export function podeAcessarInstagram(empresaId: string | null | undefined) {
 }
 
 export function instagramOAuthConfig() {
-  const id = process.env.INSTAGRAM_APP_ID?.trim();
-  const secret = process.env.INSTAGRAM_APP_SECRET?.trim();
+  // Unified Login usa o App ID e Secret do mesmo aplicativo Meta do WhatsApp.
+  // As variáveis INSTAGRAM_APP_* podem substituir esses valores sem mudar o WhatsApp.
+  const id = (process.env.INSTAGRAM_APP_ID || process.env.META_APP_ID)?.trim();
+  const secret = (process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET)?.trim();
   const redirect = process.env.INSTAGRAM_REDIRECT_URI?.trim();
-  if (!id || !secret || !redirect || !redirect.startsWith("https://")) {
-    throw new Error("Configure INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET e INSTAGRAM_REDIRECT_URI (HTTPS) na Vercel.");
+  const configId = process.env.INSTAGRAM_CONFIG_ID?.trim();
+  if (!id || !secret || !redirect?.startsWith("https://") || !/^\d+$/.test(configId || "")) {
+    throw new Error("Configure Meta App ID/Secret, INSTAGRAM_REDIRECT_URI e INSTAGRAM_CONFIG_ID.");
   }
-  return { id, secret, redirect };
+  return { id, secret, redirect, configId: configId! };
 }
 
 function encryptionKey() {
@@ -63,24 +66,13 @@ export async function buscarIntegracaoInstagram(id: string, empresaId = EMPRESA_
 
 export async function tokenInstagramAtivo(integracao: IntegracaoInstagram) {
   const tokenAtual = descriptografarTokenInstagram(integracao.access_token_encrypted);
+  // Unified Login concede SUAT (System User Access Token), não um Instagram User Token.
+  // Não chamar ig_refresh_token, que pertence exclusivamente ao Instagram Login.
   if (!integracao.token_expires_at) return tokenAtual;
-  const restanteMs = new Date(integracao.token_expires_at).getTime() - Date.now();
-  if (restanteMs > 7 * 86400_000) return tokenAtual;
-  if (restanteMs <= 0) throw new Error("Token Instagram expirado. Reconecte sua conta.");
-  const url = new URL("/refresh_access_token", INSTAGRAM_GRAPH_URL);
-  url.searchParams.set("grant_type", "ig_refresh_token");
-  url.searchParams.set("access_token", tokenAtual);
-  const response = await fetch(url, { method: "GET", cache: "no-store" });
-  if (!response.ok) return tokenAtual; // Meta can temporarily refuse early refresh; do not invalidate a usable token.
-  const data = (await response.json()) as { access_token?: string; expires_in?: number };
-  if (!data.access_token) return tokenAtual;
-  const expiresAt = new Date(Date.now() + (data.expires_in || 5184000) * 1000).toISOString();
-  const encrypted = criptografarTokenInstagram(data.access_token);
-  const { error } = await getSupabaseAdmin().from("integracoes_instagram")
-    .update({ access_token_encrypted: encrypted, token_expires_at: expiresAt, updated_at: new Date().toISOString() })
-    .eq("id", integracao.id).eq("empresa_id", integracao.empresa_id);
-  if (error) throw new Error("Não foi possível armazenar a renovação segura do Instagram.");
-  return data.access_token;
+  if (Date.now() >= new Date(integracao.token_expires_at).getTime()) {
+    throw new Error("Token Instagram expirado ou revogado. Reconecte sua conta.");
+  }
+  return tokenAtual;
 }
 
 export async function enviarMensagemInstagram(params: {

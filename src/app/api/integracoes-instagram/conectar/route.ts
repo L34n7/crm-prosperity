@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { isAdministrador } from "@/lib/auth/authorization";
-import { INSTAGRAM_OAUTH_COOKIE, instagramOAuthConfig, podeAcessarInstagram } from "@/lib/instagram/config";
+import { INSTAGRAM_GRAPH_VERSION, INSTAGRAM_OAUTH_COOKIE, instagramOAuthConfig, podeAcessarInstagram } from "@/lib/instagram/config";
 
 export async function GET(request: NextRequest) {
   const auth = await getUsuarioContexto();
@@ -17,11 +17,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/instagram?erro=configuracao", request.url));
   }
   const state = randomBytes(24).toString("base64url");
-  const authorize = new URL("https://www.instagram.com/oauth/authorize");
+  // Facebook Login for Business: config_id substitui scope no Unified Login.
+  const authorize = new URL(`https://www.facebook.com/${INSTAGRAM_GRAPH_VERSION}/dialog/oauth`);
   authorize.searchParams.set("client_id", config.id);
+  authorize.searchParams.set("config_id", config.configId);
   authorize.searchParams.set("redirect_uri", config.redirect);
   authorize.searchParams.set("response_type", "code");
-  authorize.searchParams.set("scope", "instagram_business_basic,instagram_business_manage_messages");
+  authorize.searchParams.set("override_default_response_type", "true");
   authorize.searchParams.set("state", state);
   const res = NextResponse.redirect(authorize);
   res.cookies.set(INSTAGRAM_OAUTH_COOKIE, `${auth.usuario.id}:${state}`, {
