@@ -1,5 +1,6 @@
 import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { carregarFluxoInstagram } from "@/lib/instagram/fluxos";
 import {
   buscarIntegracaoInstagram, enviarMensagemInstagram, tokenInstagramAtivo,
   INSTAGRAM_GRAPH_URL, INSTAGRAM_GRAPH_VERSION, EMPRESA_PILOTO_INSTAGRAM_ID,
@@ -32,7 +33,7 @@ export async function executarAutomacaoInstagram(input: {
   if (!input.texto.trim() || !input.chaveEvento) return;
   const db = getSupabaseAdmin();
   const { data: regras, error } = await db.from("instagram_regras_automacao")
-    .select("id,condicao,termo,resposta")
+    .select("id,condicao,termo,resposta,fluxo_id")
     .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
     .eq("integracao_instagram_id", input.integracaoId)
     .eq("evento", input.evento)
@@ -104,18 +105,29 @@ export async function executarAutomacaoInstagram(input: {
       if (!response.ok || !result.message_id) throw new Error(result.error?.message || "Falha na resposta privada ao comentário");
       mensagemExternaId = result.message_id;
     } else {
-      mensagemExternaId = await enviarMensagemInstagram({
-        integracao, destinatario: input.senderId!, texto: regra.resposta,
-      });
-      const { error: mensagemError } = await db.from("mensagens").insert({
-        empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID, conversa_id: conversaId,
-        conversa_protocolo_id: protocoloId, remetente_tipo: "bot",
-        conteudo: regra.resposta, tipo_mensagem: "texto", origem: "automatica",
-        status_envio: "enviada", mensagem_externa_id: mensagemExternaId,
-        metadata_json: { instagram: { integracao_id: input.integracaoId, evento: input.evento, regra_id: regra.id } },
-      });
-      if (mensagemError) throw mensagemError;
-      await db.from("conversas").update({ last_message_at: new Date().toISOString() })
+      // Executa nós do editor visual em um runtime isolado do WhatsApp.
+      const passos = regra.fluxo_id
+        ? (await carregarFluxoInstagram(regra.fluxo_id)).passos
+        : [{ id: null, tipo: "enviar_texto" as const, mensagem: regra.resposta }];
+      for (const passo of passos) {
+        if (!passo.mensagem) continue;
+        mensagemExternaId = await enviarMensagemInstagram({
+          integracao, destinatario: input.senderId!, texto: passo.mensagem,
+        });
+        const { error: mensagemError } = await db.from("mensagens").insert({
+          empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID, conversa_id: conversaId,
+          conversa_protocolo_id: protocoloId, remetente_tipo: "bot",
+          conteudo: passo.mensagem, tipo_mensagem: "texto", origem: "automatica",
+          status_envio: "enviada", mensagem_externa_id: mensagemExternaId,
+          metadata_json: { instagram: {
+            integracao_id: input.integracaoId, evento: input.evento,
+            regra_id: regra.id, fluxo_id: regra.fluxo_id || null, no_id: passo.id,
+          } },
+        });
+        if (mensagemError) throw mensagemError;
+      }
+      if (mensagemExternaId) await db.from("conversas")
+        .update({ last_message_at: new Date().toISOString() })
         .eq("id", conversaId).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID);
     }
     await db.from("instagram_automacao_eventos")

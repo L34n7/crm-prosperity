@@ -60,3 +60,8 @@
 .automationActions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 @media(max-width:950px){.automationGrid{grid-template-columns:1fr}}
 @media(max-width:600px){.automationHeader{flex-wrap:wrap}.automationHeader h2{font-size:19px}.automationTitle{flex-wrap:wrap}.automationTitle .activeStatus,.automationTitle .inactiveStatus{margin-left:28px}}
+
+.automationFlowSelect{display:flex;flex-direction:column;gap:12px;padding:12px;border-radius:10px;border:1px solid var(--crm-border);background:var(--crm-surface-soft)}
+.automationFlowSelect .outlineButton{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-size:12px}
+.automationFlowInfo{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.automationFlowInfo a{font-weight:700;color:var(--crm-primary);text-decoration:underline;text-underline-offset:3px}

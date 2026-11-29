@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { isAdministrador } from "@/lib/auth/authorization";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { carregarFluxoInstagram } from "@/lib/instagram/fluxos";
 import {
   EMPRESA_PILOTO_INSTAGRAM_ID, buscarIntegracaoInstagram, tokenInstagramAtivo,
   INSTAGRAM_GRAPH_URL, INSTAGRAM_GRAPH_VERSION,
@@ -25,11 +26,18 @@ export async function GET() {
   if ("error" in auth) return auth.error;
   const db = getSupabaseAdmin();
   const { data, error } = await db.from("instagram_regras_automacao")
-    .select("id,nome,integracao_instagram_id,evento,condicao,termo,resposta,ativo,created_at")
+    .select("id,nome,integracao_instagram_id,evento,condicao,termo,resposta,fluxo_id,ativo,created_at")
     .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
     .order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: "Não foi possível carregar as automações." }, { status: 500 });
-  return NextResponse.json({ ok: true, regras: data || [] });
+  const { data: fluxos, error: erroFluxos } = await db.from("automacao_fluxos")
+    .select("id,nome,status,canal")
+    .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("canal", "instagram")
+    .neq("status", "arquivado")
+    .order("updated_at", { ascending: false }).limit(100);
+  if (erroFluxos) return NextResponse.json({ error: "Não foi possível carregar os fluxos do Instagram." }, { status: 500 });
+  return NextResponse.json({ ok: true, regras: data || [], fluxos: fluxos || [] });
 }
 
 export async function POST(request: NextRequest) {
@@ -42,14 +50,25 @@ export async function POST(request: NextRequest) {
   const condicao = String(body.condicao || "contem");
   const termo = String(body.termo || "").trim();
   const resposta = String(body.resposta || "").trim();
+  const fluxoId = typeof body.fluxo_id === "string" ? body.fluxo_id.trim() : "";
   if (!EVENTOS.has(evento) || !CONDICOES.has(condicao) || nome.length < 3 || nome.length > 100 ||
-    resposta.length < 1 || resposta.length > 1000 || termo.length > 180 ||
+    (!fluxoId && resposta.length < 1) || resposta.length > 1000 || termo.length > 180 ||
+    (fluxoId && (evento === "comment" || !/^[0-9a-f-]{36}$/i.test(fluxoId))) ||
     (condicao !== "qualquer" && !termo)) {
     return NextResponse.json({ error: "Preencha o nome, gatilho e resposta (até 1000 caracteres)." }, { status: 400 });
   }
   const integracao = await buscarIntegracaoInstagram(idIntegracao);
   if (!integracao || integracao.status !== "ativa") {
     return NextResponse.json({ error: "Integração Instagram indisponível." }, { status: 400 });
+  }
+  if (fluxoId) {
+    try {
+      await carregarFluxoInstagram(fluxoId);
+    } catch (err) {
+      return NextResponse.json({
+        error: err instanceof Error ? err.message : "Fluxo Instagram inválido.",
+      }, { status: 400 });
+    }
   }
   const db = getSupabaseAdmin();
   const { count } = await db.from("instagram_regras_automacao")
@@ -75,7 +94,8 @@ export async function POST(request: NextRequest) {
   const { data, error } = await db.from("instagram_regras_automacao").insert({
     empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID, integracao_instagram_id: idIntegracao,
     nome, evento, condicao, termo: condicao === "qualquer" ? "" : termo,
-    resposta, ativo: false, criado_por: auth.usuario!.id,
+    resposta: fluxoId ? "" : resposta, fluxo_id: fluxoId || null,
+    ativo: false, criado_por: auth.usuario!.id,
   }).select("id").single();
   if (error) return NextResponse.json({ error: "Falha ao cadastrar regra Instagram." }, { status: 500 });
   return NextResponse.json({ ok: true, id: data.id }, { status: 201 });
@@ -87,6 +107,24 @@ export async function PATCH(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   if (typeof body.id !== "string" || typeof body.ativo !== "boolean") {
     return NextResponse.json({ error: "Informe a regra e o estado desejado." }, { status: 400 });
+  }
+  if (body.ativo) {
+    const { data: regra, error: erroRegra } = await getSupabaseAdmin()
+      .from("instagram_regras_automacao")
+      .select("fluxo_id").eq("id", body.id)
+      .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID).maybeSingle();
+    if (erroRegra || !regra) {
+      return NextResponse.json({ error: "Regra não encontrada." }, { status: 404 });
+    }
+    if (regra.fluxo_id) {
+      try {
+        await carregarFluxoInstagram(regra.fluxo_id);
+      } catch (err) {
+        return NextResponse.json({
+          error: err instanceof Error ? err.message : "Fluxo Instagram inválido.",
+        }, { status: 400 });
+      }
+    }
   }
   const { data, error } = await getSupabaseAdmin().from("instagram_regras_automacao")
     .update({ ativo: body.ativo, updated_at: new Date().toISOString() })

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { MessageCircle, MessageSquareText, Image as ImageIcon, Plus, Trash2, Power, Loader2 } from "lucide-react";
 import styles from "./page.module.css";
 
@@ -8,9 +9,10 @@ type Regra = {
   id: string; nome: string; integracao_instagram_id: string;
   evento: "direct" | "story_reply" | "comment";
   condicao: "contem" | "exata" | "qualquer";
-  termo: string; resposta: string; ativo: boolean; created_at: string;
+  termo: string; resposta: string; fluxo_id?: string | null; ativo: boolean; created_at: string;
 };
 type Evento = Regra["evento"];
+type FluxoInstagram = { id: string; nome: string; status: string; canal: string };
 const EVENTOS: Record<Evento, string> = {
   direct: "Mensagem no Direct", story_reply: "Resposta a Story",
   comment: "Comentário em post ou Reel",
@@ -22,6 +24,10 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
   const ativas = integracoes.filter((item) => item.status === "ativa");
   const [integracaoId, setIntegracaoId] = useState("");
   const [regras, setRegras] = useState<Regra[]>([]);
+  const [fluxos, setFluxos] = useState<FluxoInstagram[]>([]);
+  const [modoResposta, setModoResposta] = useState<"texto" | "fluxo">("texto");
+  const [fluxoId, setFluxoId] = useState("");
+  const [criandoFluxo, setCriandoFluxo] = useState(false);
   const [nome, setNome] = useState("");
   const [evento, setEvento] = useState<Evento>("direct");
   const [condicao, setCondicao] = useState<Regra["condicao"]>("contem");
@@ -47,6 +53,7 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao carregar regras.");
       setRegras(json.regras || []);
+      setFluxos(json.fluxos || []);
       setErro("");
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Falha de comunicação.");
@@ -56,18 +63,47 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
   }
   useEffect(() => { void carregar(); }, []);
 
+  async function criarFluxo() {
+    if (!podeGerenciar || criandoFluxo) return;
+    setCriandoFluxo(true); setErro("");
+    try {
+      const res = await fetch("/api/automacoes", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome: "Instagram - Novo fluxo", descricao: "Fluxo visual para mensagens do Instagram",
+          canal: "instagram", status: "rascunho", fluxo_padrao: false,
+          configuracao_json: {}, gatilhos: [],
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || !json.fluxo?.id) {
+        throw new Error(json.error || "Não foi possível criar o fluxo Instagram.");
+      }
+      window.location.assign("/fluxos?fluxo=" + encodeURIComponent(json.fluxo.id));
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Falha ao criar fluxo.");
+      setCriandoFluxo(false);
+    }
+  }
+
   async function criar(event: React.FormEvent) {
     event.preventDefault();
     if (!integracaoId || salvando || !podeGerenciar) return;
+    if (modoResposta === "fluxo" && (!fluxoId || evento === "comment")) {
+      setErro("Escolha um fluxo Instagram ativo para Direct ou Story."); return;
+    }
     setSalvando(true); setErro(""); setFeedback("");
     try {
       const res = await fetch("/api/integracoes-instagram/automacoes", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ integracao_instagram_id: integracaoId, nome, evento, condicao, termo, resposta }),
+        body: JSON.stringify({ integracao_instagram_id: integracaoId, nome, evento, condicao, termo,
+          resposta: modoResposta === "fluxo" ? "" : resposta,
+          fluxo_id: modoResposta === "fluxo" ? fluxoId : null }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Falha ao salvar automação.");
       setNome(""); setTermo(""); setResposta("");
+      setFluxoId(""); setModoResposta("texto");
       setFeedback("Regra cadastrada em modo pausado. Ative-a quando quiser iniciar os testes.");
       await carregar();
     } catch (err) {
@@ -139,7 +175,7 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                 placeholder="Ex.: Enviar catálogo pelo Direct" required minLength={3} disabled={!podeGerenciar}/>
             </label>
             <label>Quando executar
-              <select value={evento} onChange={(e) => setEvento(e.target.value as Evento)} disabled={!podeGerenciar}>
+              <select value={evento} onChange={(e) => { setEvento(e.target.value as Evento); if (e.target.value === "comment") setModoResposta("texto"); }} disabled={!podeGerenciar}>
                 <option value="direct">Nova mensagem no Direct</option>
                 <option value="story_reply">Resposta a um Story</option>
                 <option value="comment">Comentário em post ou Reel</option>
@@ -156,12 +192,45 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
               <input value={termo} onChange={(e) => setTermo(e.target.value)} maxLength={180}
                 placeholder="Ex.: catálogo" required disabled={!podeGerenciar}/>
             </label>}
-            <label>Mensagem de resposta
-              <textarea value={resposta} onChange={(e) => setResposta(e.target.value)}
-                maxLength={1000} rows={4} placeholder="Digite a resposta que o Instagram enviará..." required
-                disabled={!podeGerenciar}/>
-              <small>{resposta.length}/1000 caracteres</small>
-            </label>
+            {evento !== "comment" && <label>Tipo de automação
+              <select value={modoResposta} onChange={(e) => setModoResposta(e.target.value as "texto" | "fluxo")}
+                disabled={!podeGerenciar}>
+                <option value="texto">Resposta direta em texto</option>
+                <option value="fluxo">Fluxo visual do CRM Prosperity</option>
+              </select>
+            </label>}
+            {modoResposta === "fluxo" && evento !== "comment" ? (
+              <div className={styles.automationFlowSelect}>
+                <label>Fluxo visual ativo
+                  <select value={fluxoId} onChange={(e) => setFluxoId(e.target.value)}
+                    required disabled={!podeGerenciar}>
+                    <option value="">Selecione um fluxo Instagram</option>
+                    {fluxos.map((fluxo) => <option key={fluxo.id} value={fluxo.id}
+                      disabled={fluxo.status !== "ativo"}>
+                      {fluxo.nome} · {fluxo.status === "ativo" ? "Ativo" : fluxo.status}
+                    </option>)}
+                  </select>
+                </label>
+                <p className={styles.automationHelp}>
+                  Monte o fluxo no editor visual e ative-o antes de vinculá-lo.
+                  Nesta fase use Início, até 5 blocos de texto e Encerrar em sequência.
+                  O bloco Encerrar termina o fluxo, sem encerrar a conversa do cliente.
+                </p>
+                <button type="button" className={styles.outlineButton}
+                  onClick={() => void criarFluxo()} disabled={!podeGerenciar || criandoFluxo}>
+                  <Plus size={15}/>{criandoFluxo ? "Criando fluxo..." : "Criar fluxo Instagram no editor"}
+                </button>
+                {fluxoId && <Link href={"/fluxos?fluxo=" + encodeURIComponent(fluxoId)}
+                  className={styles.outlineButton}>Abrir fluxo selecionado</Link>}
+              </div>
+            ) : (
+              <label>Mensagem de resposta
+                <textarea value={resposta} onChange={(e) => setResposta(e.target.value)}
+                  maxLength={1000} rows={4} placeholder="Digite a resposta que o Instagram enviará..." required
+                  disabled={!podeGerenciar}/>
+                <small>{resposta.length}/1000 caracteres</small>
+              </label>
+            )}
             <p className={styles.automationHelp}>
               Comentários recebem uma única resposta privada conforme as regras da Meta.
               Direct e respostas aos Stories respeitam a janela de atendimento.
@@ -201,7 +270,12 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                       {regra.ativo ? "Ativa" : "Pausada"}
                     </span>
                   </div>
-                  <p>{regra.resposta}</p>
+                  {regra.fluxo_id ? (
+                    <p className={styles.automationFlowInfo}>
+                      Fluxo visual: {fluxos.find((flow) => flow.id === regra.fluxo_id)?.nome || "Fluxo vinculado"}
+                      {" · "}<Link href={"/fluxos?fluxo=" + encodeURIComponent(regra.fluxo_id)}>Abrir editor</Link>
+                    </p>
+                  ) : <p>{regra.resposta}</p>}
                   {podeGerenciar && <div className={styles.automationActions}>
                     <button type="button" className={styles.outlineButton}
                       disabled={alterandoId === regra.id} onClick={() => void alternar(regra)}>

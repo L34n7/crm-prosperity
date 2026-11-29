@@ -1356,7 +1356,11 @@ export async function PATCH(req: NextRequest) {
     if (
       statusFinal === "ativo" &&
       !fluxoPadraoFinal &&
-      !fluxoSistemaCalendario
+      !fluxoSistemaCalendario &&
+      !(
+        usuario.empresa_id === "4fc69d8c-52e3-4756-aaa1-d86db217c376" &&
+        String(atualizacao.canal || fluxoAntes.canal || "").toLowerCase() === "instagram"
+      )
     ) {
       const possuiGatilhoAtivo = await fluxoPossuiGatilhoAtivo({
         empresaId: usuario.empresa_id,

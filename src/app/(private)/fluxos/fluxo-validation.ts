@@ -133,6 +133,61 @@ export function validarFluxoAntesDeAtivar({
 
   if (!fluxo) return "Selecione um fluxo.";
 
+  // Canal Instagram utiliza um executor específico, sem templates/integrações WhatsApp.
+  // Nesta fase o fluxo deve ser linear: Início -> Texto(s) -> Encerrar.
+  if (fluxo.canal === "instagram") {
+    if (nodes.length < 3 || nodes.length > 12) {
+      return "Use de 3 a 12 blocos no fluxo Instagram.";
+    }
+    const map = new Map(nodes.map((node) => [node.id, node]));
+    const inicios = nodes.filter((node) => node.data?.tipo_no === "inicio");
+    if (inicios.length !== 1) return "O Instagram precisa de um único bloco Início.";
+    const saidas = new Map<string, string[]>();
+    for (const edge of edges) {
+      if (!map.has(edge.source) || !map.has(edge.target)) {
+        return "Conexão inválida entre blocos do Instagram.";
+      }
+      const targets = saidas.get(edge.source) || [];
+      targets.push(edge.target);
+      saidas.set(edge.source, targets);
+    }
+    const visitados = new Set<string>();
+    let atual = inicios[0].id;
+    let mensagens = 0;
+    for (let i = 0; i < 12; i++) {
+      if (visitados.has(atual)) return "O fluxo Instagram não pode conter ciclos nesta fase.";
+      visitados.add(atual);
+      const no = map.get(atual)!;
+      const tipo = String(no.data?.tipo_no || "");
+      if (!["inicio", "enviar_texto", "encerrar"].includes(tipo)) {
+        return `O bloco "${String(no.data?.titulo || tipo)}" ainda não é suportado no Instagram. Use Início, Texto e Encerrar.`;
+      }
+      const next = saidas.get(atual) || [];
+      const config = (no.data?.configuracao_json || {}) as Record<string, unknown>;
+      if (tipo === "encerrar") {
+        if (next.length) return "O bloco Encerrar não pode ter conexões de saída.";
+        if (visitados.size !== nodes.length) return "Existem blocos desconectados no fluxo.";
+        const final = String(config.mensagem || "").trim();
+        if (final.length > 1000) return "A mensagem final deve ter até 1.000 caracteres.";
+        if (final) mensagens++;
+        return mensagens >= 1 && mensagens <= 5
+          ? ""
+          : "Use entre uma e cinco mensagens de texto no fluxo Instagram.";
+      }
+      if (next.length !== 1) return "Conecte cada bloco a apenas um próximo bloco.";
+      if (tipo === "enviar_texto") {
+        const mensagem = String(config.mensagem || "").trim();
+        if (!mensagem || mensagem.length > 1000) {
+          return "Preencha os textos do Instagram com no máximo 1.000 caracteres.";
+        }
+        mensagens++;
+        if (mensagens > 5) return "O Instagram aceita no máximo cinco mensagens por execução nesta fase.";
+      }
+      atual = next[0];
+    }
+    return "Adicione o bloco Encerrar ao final do fluxo Instagram.";
+  }
+
   const inicio = nodes.find((node) => node.data?.tipo_no === "inicio");
   if (!inicio) {
     return "Adicione um bloco de início antes de ativar o fluxo.";

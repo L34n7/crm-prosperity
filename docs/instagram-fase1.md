@@ -64,3 +64,13 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - Suporte a envio manual de JPG, PNG, MP4, áudio compatível e PDF até 4,2 MB pelo módulo Conversas; arquivo armazenado no bucket público `midias` com nome aleatório. Por ora, legendas devem ser enviadas como mensagem de texto separada.
 - Exibição de imagens recebidas diretamente no balão de mensagem e indicação específica para mídia temporária/não suportada; fotos de visualização única não têm bytes disponíveis pela API.
 - A aplicação ainda NÃO integra agente de IA aos eventos Instagram, nem executa nós do fluxograma WhatsApp para Instagram. São etapas futuras; a base atual são respostas simples.
+
+## Editor visual Instagram — execução linear (próxima evolução)
+
+- A tela Instagram permite criar um fluxo no construtor visual existente `/fluxos?fluxo=ID`, com `canal=instagram`, sem alterar o comportamento WhatsApp.
+- No fluxo Instagram, conecte **Início -> Texto -> ... -> Encerrar**, com no máximo 12 blocos e 5 mensagens de até 1.000 caracteres. Nesta etapa, o encerramento finaliza somente a execução do fluxo, não a conversa.
+- Ative o fluxo no editor visual; depois vincule-o a uma regra de Direct ou resposta a Story na página Instagram. Regras criadas permanecem pausadas até ativação manual.
+- O executor é exclusivo para mensagens Instagram. Executa somente nós suportados; ramificações, esperas/delays, botões, mídia, transferências, nós de IA e demais ações ainda não são executados no fluxo Instagram.
+- O sistema não permite ligar fluxo visual à resposta privada por comentário porque Meta restringe a primeira resposta privada a uma mensagem. Automação simples por comentário continua disponível.
+- Regra com fluxo é validada ao criar/ativar e novamente na execução. A tabela `instagram_automacao_eventos` impede execuções duplicadas de webhook.
+- **A integração com agente de IA completo ainda é futura**, para manter o consumo de tokens, ferramentas, histórico e permissões alinhados com os recursos existentes.
