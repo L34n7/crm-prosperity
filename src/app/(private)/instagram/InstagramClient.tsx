@@ -137,11 +137,13 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
     };
   }, []);
 
-  function iniciarConexao() {
+  function iniciarConexao(renovar = false) {
     setErro("");
     setFeedback("");
-    const urlPopup = "/api/integracoes-instagram/conectar?popup=1";
-    const urlPagina = "/api/integracoes-instagram/conectar";
+    const urlPopup = "/api/integracoes-instagram/conectar?popup=1" +
+      (renovar ? "&renovar=1" : "");
+    const urlPagina = "/api/integracoes-instagram/conectar" +
+      (renovar ? "?renovar=1" : "");
 
     // Browsers mobile normalmente ignoram as dimensões de uma janela popup.
     if (window.innerWidth < 700) {
@@ -242,7 +244,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
         </div>
         <div className={styles.actions}>
           <button className={styles.outlineButton} disabled={carregando} onClick={() => void carregar()}><RefreshCw size={16}/> Atualizar</button>
-          {podeGerenciar && <button type="button" className={styles.primaryButton} onClick={iniciarConexao}>
+          {podeGerenciar && <button type="button" className={styles.primaryButton} onClick={() => iniciarConexao()}>
             <PlugZap size={17}/>{conectando ? "Abrir autorização" : "Conectar Instagram"}
           </button>}
         </div>
@@ -263,7 +265,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
                 <div className={styles.emptyIcon}><Instagram size={30}/></div>
                 <h3>Nenhum Instagram conectado</h3>
                 <p>Conecte uma conta comercial ou de criador para receber mensagens pelo Direct dentro do CRM.</p>
-                {podeGerenciar && <button type="button" className={styles.primaryButton} onClick={iniciarConexao}>Conectar conta</button>}
+                {podeGerenciar && <button type="button" className={styles.primaryButton} onClick={() => iniciarConexao()}>Conectar conta</button>}
               </div> :
               <div className={styles.accounts}>
                 {integracoes.map((item) => (
@@ -300,7 +302,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
                       )}
                       {podeGerenciar && diagnosticos[item.id]?.estado === "erro_meta" && (
                         <button type="button" className={styles.primaryButton}
-                          onClick={iniciarConexao} disabled={conectando}>
+                          onClick={() => iniciarConexao(true)} disabled={conectando}>
                           <PlugZap size={15}/> Renovar autorização
                         </button>
                       )}
