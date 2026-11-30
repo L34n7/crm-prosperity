@@ -20,6 +20,7 @@ import {
 } from "@/lib/conversas/historico-importado";
 import { usuarioPodeAcessarIntegracaoWhatsapp } from "@/lib/whatsapp/integracoes-multiplas";
 import { cancelarFollowupsPendentesAgenteIa } from "@/lib/agentes-ia/followup-inatividade";
+import { podeAcessarInstagram } from "@/lib/instagram/config";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -109,6 +110,7 @@ type ConversaAtual = {
   escopo_fila?: "setor" | "geral" | null;
   responsavel_id: string | null;
   integracao_whatsapp_id: string | null;
+  integracao_instagram_id?: string | null;
   status: string;
   bot_ativo: boolean | null;
   aguardando_atendente?: boolean | null;
@@ -139,7 +141,7 @@ function isStatusValido(status: string | null) {
 }
 
 function isCanalValido(canal: string) {
-  return ["whatsapp"].includes(canal);
+  return ["whatsapp", "instagram"].includes(canal);
 }
 
 function isOrigemAtendimentoValida(origem: string) {
@@ -346,7 +348,17 @@ async function usuarioPodeEditarConversa(
     return false;
   }
 
-  if (
+  if (conversa.canal === "instagram") {
+    // A integração do Instagram é independente das permissões por número do WhatsApp.
+    // O piloto continua limitado à empresa autorizada.
+    if (!podeAcessarInstagram(conversa.empresa_id) || !conversa.integracao_instagram_id) {
+      return false;
+    }
+    const { data: instagram } = await supabaseAdmin.from("integracoes_instagram")
+      .select("id").eq("id", conversa.integracao_instagram_id)
+      .eq("empresa_id", conversa.empresa_id).maybeSingle();
+    if (!instagram) return false;
+  } else if (
     !(await usuarioPodeAcessarIntegracaoWhatsapp({
       usuario,
       empresaId: conversa.empresa_id,
@@ -388,7 +400,17 @@ async function usuarioPodeTransferir(
     return false;
   }
 
-  if (
+  if (conversa.canal === "instagram") {
+    // A integração do Instagram é independente das permissões por número do WhatsApp.
+    // O piloto continua limitado à empresa autorizada.
+    if (!podeAcessarInstagram(conversa.empresa_id) || !conversa.integracao_instagram_id) {
+      return false;
+    }
+    const { data: instagram } = await supabaseAdmin.from("integracoes_instagram")
+      .select("id").eq("id", conversa.integracao_instagram_id)
+      .eq("empresa_id", conversa.empresa_id).maybeSingle();
+    if (!instagram) return false;
+  } else if (
     !(await usuarioPodeAcessarIntegracaoWhatsapp({
       usuario,
       empresaId: conversa.empresa_id,
@@ -429,7 +451,17 @@ async function usuarioPodeAtribuir(
     return false;
   }
 
-  if (
+  if (conversa.canal === "instagram") {
+    // A integração do Instagram é independente das permissões por número do WhatsApp.
+    // O piloto continua limitado à empresa autorizada.
+    if (!podeAcessarInstagram(conversa.empresa_id) || !conversa.integracao_instagram_id) {
+      return false;
+    }
+    const { data: instagram } = await supabaseAdmin.from("integracoes_instagram")
+      .select("id").eq("id", conversa.integracao_instagram_id)
+      .eq("empresa_id", conversa.empresa_id).maybeSingle();
+    if (!instagram) return false;
+  } else if (
     !(await usuarioPodeAcessarIntegracaoWhatsapp({
       usuario,
       empresaId: conversa.empresa_id,
@@ -464,7 +496,17 @@ async function usuarioPodeEncerrar(
     return false;
   }
 
-  if (
+  if (conversa.canal === "instagram") {
+    // A integração do Instagram é independente das permissões por número do WhatsApp.
+    // O piloto continua limitado à empresa autorizada.
+    if (!podeAcessarInstagram(conversa.empresa_id) || !conversa.integracao_instagram_id) {
+      return false;
+    }
+    const { data: instagram } = await supabaseAdmin.from("integracoes_instagram")
+      .select("id").eq("id", conversa.integracao_instagram_id)
+      .eq("empresa_id", conversa.empresa_id).maybeSingle();
+    if (!instagram) return false;
+  } else if (
     !(await usuarioPodeAcessarIntegracaoWhatsapp({
       usuario,
       empresaId: conversa.empresa_id,
@@ -574,8 +616,9 @@ export async function PUT(
     "responsavel_id" in body
       ? body.responsavel_id
       : conversaAtual.responsavel_id;
-  const integracao_whatsapp_id =
-    body?.integracao_whatsapp_id ?? conversaAtual.integracao_whatsapp_id;
+  const integracao_whatsapp_id = conversaAtual.canal === "instagram"
+    ? null
+    : body?.integracao_whatsapp_id ?? conversaAtual.integracao_whatsapp_id;
   const status = body?.status ?? conversaAtual.status;
   const classificacaoResultadoEntrada =
     body?.classificacao_resultado ??
@@ -597,7 +640,14 @@ export async function PUT(
     "bot_ativo" in body
       ? Boolean(body.bot_ativo)
       : conversaAtual.bot_ativo;
-  const canal = body?.canal ?? conversaAtual.canal;
+  // O canal é imutável; não converter uma conversa Instagram em WhatsApp pelo PUT.
+  if ("canal" in body && body.canal !== conversaAtual.canal) {
+    return NextResponse.json(
+      { ok: false, error: "O canal da conversa não pode ser alterado." },
+      { status: 400 }
+    );
+  }
+  const canal = conversaAtual.canal;
   const origem_atendimento =
     body?.origem_atendimento ?? conversaAtual.origem_atendimento;
   const prioridade = body?.prioridade ?? conversaAtual.prioridade;
@@ -697,7 +747,7 @@ export async function PUT(
       );
     }
 
-    if (conversaAtual.status === "encerrado_24h") {
+    if (canal === "whatsapp" && conversaAtual.status === "encerrado_24h") {
       return NextResponse.json(
         {
           ok: false,
@@ -708,21 +758,25 @@ export async function PUT(
       );
     }
 
-    const expiracao = await verificarEEncerrarConversaSe24hExpirada({
-      empresaId: conversaAtual.empresa_id,
-      conversaId: conversaAtual.id,
-      lastInboundMessageAt: conversaAtual.last_inbound_message_at ?? null,
-    });
+    // A verificação e o texto de templates aprovados são exclusivos do WhatsApp.
+    // A reabertura do Instagram não deve acionar lógica da janela de template WA.
+    if (canal === "whatsapp") {
+      const expiracao = await verificarEEncerrarConversaSe24hExpirada({
+        empresaId: conversaAtual.empresa_id,
+        conversaId: conversaAtual.id,
+        lastInboundMessageAt: conversaAtual.last_inbound_message_at ?? null,
+      });
 
-    if (expiracao.expirada) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "Esta conversa ultrapassou a janela de 24 horas desde a ultima mensagem do contato. Ela foi encerrada automaticamente; para voltar a falar com o contato, envie um template aprovado.",
-        },
-        { status: 400 }
-      );
+      if (expiracao.expirada) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Esta conversa ultrapassou a janela de 24 horas desde a ultima mensagem do contato. Ela foi encerrada automaticamente; para voltar a falar com o contato, envie um template aprovado.",
+          },
+          { status: 400 }
+        );
+      }
     }
   }
 

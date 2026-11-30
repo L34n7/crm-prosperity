@@ -16,7 +16,7 @@ type AssinaturaMeta = {
 type RespostaMeta = {
   data?: AssinaturaMeta[];
   success?: boolean;
-  error?: { code?: number; message?: string };
+  error?: { code?: number; error_subcode?: number; message?: string; type?: string };
 };
 
 type ResultadoAssinatura = {
@@ -28,13 +28,28 @@ type ResultadoAssinatura = {
 
 function mensagemMetaSegura(resposta: RespostaMeta, status: number) {
   const code = Number(resposta.error?.code || 0);
+  const subcode = Number(resposta.error?.error_subcode || 0);
+  const diagnostico = ` (HTTP ${status}${code ? ", Meta " + code : ""}${subcode ? "." + subcode : ""})`;
   if (status === 401 || code === 190) {
-    return "A autorização da conta expirou ou foi revogada. Reconecte o Instagram.";
+    return "A autorização da conta expirou ou foi revogada. Reconecte o Instagram." + diagnostico;
   }
   if (status === 403 || code === 10 || code === 200) {
-    return "A Meta não autorizou a consulta. Confira as permissões Instagram da aplicação.";
+    return "A Meta não autorizou a consulta. Confira as permissões Instagram da aplicação." + diagnostico;
   }
-  return "A Meta não respondeu à verificação da assinatura. Tente novamente.";
+  if (code === 100 || status === 400) {
+    return "A Meta recusou consultar as assinaturas do Instagram. Verifique as permissões da integração." + diagnostico;
+  }
+  return "A Meta não respondeu à verificação da assinatura." + diagnostico;
+}
+
+function codigoErroMeta(resposta: RespostaMeta, status: number) {
+  return {
+    statusHttp: status,
+    codigoMeta: resposta.error?.code || null,
+    subcodigoMeta: resposta.error?.error_subcode || null,
+    tipoMeta: String(resposta.error?.type || "").slice(0, 70),
+    detalhe: String(resposta.error?.message || "").slice(0, 180),
+  };
 }
 
 async function consultaMeta(url: string, token: string, method: "GET" | "POST") {
@@ -78,6 +93,10 @@ export async function verificarAssinaturaInstagram(
     const url = `${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(integracao.instagram_user_id)}/subscribed_apps`;
     const resultado = await consultaMeta(url, token, "GET");
     if (!resultado.ok) {
+      console.warn("[INSTAGRAM WEBHOOK SAUDE] Falha ao consultar /subscribed_apps", {
+        integracaoId,
+        ...codigoErroMeta(resultado.body, resultado.status),
+      });
       return {
         estado: "erro_meta", mensagem: mensagemMetaSegura(resultado.body, resultado.status),
         campos: [], reparada: false,
@@ -119,6 +138,9 @@ export async function verificarAssinaturaInstagram(
     // integrações nem as configurações de automação.
     const reparo = await consultaMeta(url, token, "POST");
     if (!reparo.ok || reparo.body.success === false) {
+      console.warn("[INSTAGRAM WEBHOOK SAUDE] Falha ao reinscrever messages", {
+        integracaoId, ...codigoErroMeta(reparo.body, reparo.status),
+      });
       return {
         estado: "erro_meta",
         mensagem: mensagemMetaSegura(reparo.body, reparo.status),
