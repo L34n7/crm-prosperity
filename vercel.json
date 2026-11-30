@@ -43,6 +43,10 @@
     {
       "path": "/api/cron/classificacao_leads",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/instagram_webhook_saude",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

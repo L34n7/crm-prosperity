@@ -18,20 +18,38 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const secret = (process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET)?.trim();
-  if (!secret) return NextResponse.json({ ok: false }, { status: 503 });
+  if (!secret) {
+    console.error("[INSTAGRAM WEBHOOK] Segredo de aplicação indisponível na Vercel.");
+    return NextResponse.json({ ok: false }, { status: 503 });
+  }
   const raw = await request.text();
   const signature = request.headers.get("x-hub-signature-256") || "";
   const provided = Buffer.from(signature);
   const expected = Buffer.from("sha256=" + createHmac("sha256", secret).update(raw).digest("hex"));
   if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    console.warn("[INSTAGRAM WEBHOOK] Requisição rejeitada: assinatura inválida.", {
+      possuiAssinatura: Boolean(signature),
+    });
     return NextResponse.json({ ok: false, error: "Assinatura inválida" }, { status: 403 });
   }
   let payload: InstagramWebhookPayload;
   try { payload = JSON.parse(raw) as InstagramWebhookPayload; }
   catch { return NextResponse.json({ ok: false, error: "JSON inválido" }, { status: 400 }); }
-  if (payload.object !== "instagram") return NextResponse.json({ ok: true, ignorado: true });
+  if (payload.object !== "instagram" && payload.object !== "page") {
+    console.warn("[INSTAGRAM WEBHOOK] Tipo de evento não reconhecido.", {
+      tipo: String(payload.object || "").slice(0, 40),
+    });
+    return NextResponse.json({ ok: true, ignorado: true });
+  }
   try {
     const dados = await processarWebhookInstagram(payload);
+    console.info("[INSTAGRAM WEBHOOK] Evento validado e registrado.", {
+      tipo: payload.object,
+      entradas: Array.isArray(payload.entry) ? payload.entry.length : 0,
+      recebidas: dados.recebidas,
+      ignoradas: dados.ignoradas,
+      comentarios: dados.comentarios,
+    });
     return NextResponse.json({ ok: true, ...dados });
   } catch (error) {
     console.error("[INSTAGRAM] Webhook não processado:", error);

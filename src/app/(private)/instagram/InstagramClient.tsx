@@ -38,6 +38,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
   const [confirmar, setConfirmar] = useState<string | null>(null);
   const [removendo, setRemovendo] = useState(false);
   const [conectando, setConectando] = useState(false);
+  const [verificandoWebhook, setVerificandoWebhook] = useState<string | null>(null);
   const popupRef = useRef<Window | null>(null);
   const [feedback, setFeedback] = useState("");
 
@@ -166,6 +167,36 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
     popup.focus();
   }
 
+  async function verificarRecebimento(integracaoId: string) {
+    if (verificandoWebhook) return;
+    setVerificandoWebhook(integracaoId);
+    setErro("");
+    setFeedback("");
+    try {
+      const response = await fetch("/api/integracoes-instagram/diagnosticar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: integracaoId, reparar: true }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.ok) {
+        throw new Error(json.error || "Falha ao verificar o recebimento.");
+      }
+      const estado = String(json.diagnostico?.estado || "");
+      const mensagem = String(json.diagnostico?.mensagem || "");
+      if (estado === "ativa" || estado === "restaurada") {
+        setFeedback(mensagem);
+      } else {
+        setErro(mensagem || "Não foi possível confirmar o webhook do Instagram.");
+      }
+      await carregar();
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Falha ao consultar a Meta.");
+    } finally {
+      setVerificandoWebhook(null);
+    }
+  }
+
   async function desconectar() {
     if (!confirmar || removendo) return;
     setRemovendo(true);
@@ -233,12 +264,23 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
                         <span className={item.status === "ativa" ? styles.activeStatus : styles.inactiveStatus}>
                           {item.status === "ativa" ? "Conectado" : "Indisponível"}
                         </span>
-                        <span className={styles.muted}>Webhook: {item.webhook_verificado ? "recebimento confirmado" : "aguardando primeiro evento"}</span>
+                        <span className={styles.muted}>Webhook: {item.ultimo_webhook_em
+                          ? `último Direct em ${new Date(item.ultimo_webhook_em).toLocaleString("pt-BR")}`
+                          : "aguardando primeiro evento"}</span>
                       </div>
                       {item.token_expires_at && <span className={styles.muted}>Token válido até {new Date(item.token_expires_at).toLocaleDateString("pt-BR")}</span>}
+                      {item.ultimo_erro && <span className={styles.accountWarning}>{item.ultimo_erro}</span>}
                     </div>
                     <div className={styles.accountActions}>
                       <Link href="/conversas?canal=instagram" className={styles.outlineButton}><MessagesSquare size={15}/> Conversas</Link>
+                      {podeGerenciar && (
+                        <button type="button" className={styles.outlineButton}
+                          disabled={Boolean(verificandoWebhook)}
+                          onClick={() => void verificarRecebimento(item.id)}>
+                          <RefreshCw size={15} className={verificandoWebhook === item.id ? styles.spin : ""}/>
+                          {verificandoWebhook === item.id ? "Verificando..." : "Verificar recebimento"}
+                        </button>
+                      )}
                       {podeGerenciar && <button className={styles.dangerButton} onClick={() => setConfirmar(item.id)}>Desconectar</button>}
                     </div>
                   </article>
@@ -254,7 +296,11 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
             <div><span className={styles.stepNumber}>3</span><p><strong>Atenda no CRM</strong><span>Assuma o atendimento e responda pela mesma caixa de entrada do WhatsApp.</span></p></div>
           </div>
           <Link href="/conversas?canal=instagram" className={styles.inlineLink}>Abrir conversas do Instagram <ExternalLink size={15}/></Link>
-          <p className={styles.footnote}>Fase 2: respostas automáticas por gatilhos do Instagram. Integração com o editor de fluxos e agente de IA será adicionada posteriormente.</p>
+          <p className={styles.footnote}>
+            Fluxos do editor também podem atender contas Instagram selecionadas. 
+            Se um Direct deixar de chegar, use <strong>Verificar recebimento</strong> para 
+            confirmar a assinatura atual na Meta e recuperá-la quando estiver ausente.
+          </p>
         </aside>
       </div>
       <InstagramAutomacoes integracoes={integracoes} podeGerenciar={podeGerenciar}/>

@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
@@ -40,15 +41,28 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
   const entries = Array.isArray(payload.entry) ? payload.entry : [];
 
   for (const entry of entries) {
-    if (!entry.id) continue;
+    // A Meta pode apresentar o ID da Página como entry.id quando o evento
+    // chega pela camada de Messenger. O destinatário identifica a conta IG.
+    const idsCandidatos = [...new Set([
+      entry.id,
+      ...(entry.messaging || []).map((item) => item.recipient?.id),
+    ].filter((id): id is string => typeof id === "string" && id.length > 0))];
+    if (!idsCandidatos.length) continue;
     const { data: integracao, error } = await db.from("integracoes_instagram")
       .select("id,empresa_id,status")
-      .eq("instagram_user_id",entry.id)
-      .eq("empresa_id",EMPRESA_PILOTO_INSTAGRAM_ID)
-      .eq("status","ativa")
+      .in("instagram_user_id", idsCandidatos)
+      .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+      .eq("status", "ativa")
+      .limit(1)
       .maybeSingle();
     if (error) throw error;
-    if (!integracao) continue;
+    if (!integracao) {
+      console.warn("[INSTAGRAM WEBHOOK] Evento sem conta Instagram piloto associada.", {
+        quantidadeIds: idsCandidatos.length,
+        mensagens: entry.messaging?.length || 0,
+      });
+      continue;
+    }
     const recebidasNoInicio = recebidas;
 
     for (const item of entry.messaging || []) {
@@ -85,25 +99,32 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       if (registrarError) throw registrarError;
       recebidas++;
 
-      // Regras não recebem mídias privadas nem eventos sem texto.
+      // O recebimento deve ser persistido e confirmado à Meta sem aguardar
+      // a execução dos fluxos (que podem ter delays, chamadas externas e mídias).
+      // after() mantém o trabalho no ciclo de vida da Function após o HTTP 200.
       if (!ephemeral && message.text?.trim()) {
-        const tratadaPorRegra = await executarAutomacaoInstagram({
-          integracaoId: integracao.id,
-          evento: message.reply_to?.story ? "story_reply" : "direct",
-          chaveEvento: "dm:" + message.mid,
-          texto: message.text,
-          senderId: item.sender.id,
+        const integracaoId = integracao.id;
+        const evento = message.reply_to?.story ? "story_reply" as const : "direct" as const;
+        const chaveEvento = "dm:" + message.mid;
+        const texto = message.text;
+        const senderId = item.sender.id;
+        const mid = message.mid;
+        after(async () => {
+          try {
+            const tratadaPorRegra = await executarAutomacaoInstagram({
+              integracaoId, evento, chaveEvento, texto, senderId,
+            });
+            if (!tratadaPorRegra) {
+              await executarFluxoCompartilhadoInstagram({
+                integracaoId, senderId, mid, mensagem: texto,
+              });
+            }
+          } catch (error) {
+            console.error("[INSTAGRAM WEBHOOK] Direct salvo; falha isolada na automação:", {
+              causa: error instanceof Error ? error.message : "inesperada",
+            });
+          }
         });
-        // Fluxos do construtor visual só executam nas contas Instagram
-        // explicitamente selecionadas no escopo, preservando regras antigas.
-        if (!tratadaPorRegra) {
-          await executarFluxoCompartilhadoInstagram({
-            integracaoId: integracao.id,
-            senderId: item.sender.id,
-            mid: message.mid,
-            mensagem: message.text,
-          });
-        }
       }
     }
 
@@ -111,12 +132,21 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       if (change.field !== "comments" || !change.value?.id || !change.value.text?.trim()) continue;
       if (change.value.from?.id === entry.id) continue;
       comentarios++;
-      await executarAutomacaoInstagram({
-        integracaoId: integracao.id,
-        evento: "comment",
-        chaveEvento: "comment:" + change.value.id,
-        texto: change.value.text,
-        commentId: change.value.id,
+      const integracaoId = integracao.id;
+      const commentId = change.value.id;
+      const texto = change.value.text;
+      after(async () => {
+        try {
+          await executarAutomacaoInstagram({
+            integracaoId, evento: "comment",
+            chaveEvento: "comment:" + commentId,
+            texto, commentId,
+          });
+        } catch (error) {
+          console.error("[INSTAGRAM WEBHOOK] Falha isolada na automação por comentário:", {
+            causa: error instanceof Error ? error.message : "inesperada",
+          });
+        }
       });
     }
 

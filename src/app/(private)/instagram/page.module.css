@@ -65,3 +65,7 @@
 .automationFlowSelect .outlineButton{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-size:12px}
 .automationFlowInfo{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .automationFlowInfo a{font-weight:700;color:var(--crm-primary);text-decoration:underline;text-underline-offset:3px}
+
+.accountWarning{font-size:11px;line-height:1.5;color:#d05a4d;margin-top:2px}
+.spin{animation:instagramVerificarSpin 1s linear infinite}
+@keyframes instagramVerificarSpin{to{transform:rotate(360deg)}}
