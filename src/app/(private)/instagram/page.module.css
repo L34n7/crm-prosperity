@@ -69,3 +69,6 @@
 .accountWarning{font-size:11px;line-height:1.5;color:#d05a4d;margin-top:2px}
 .spin{animation:instagramVerificarSpin 1s linear infinite}
 @keyframes instagramVerificarSpin{to{transform:rotate(360deg)}}
+
+/* Conta vinculada não garante entrega de eventos; sinalizar falha real do diagnóstico. */
+.accountWarning{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}

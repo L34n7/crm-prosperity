@@ -39,6 +39,9 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
   const [removendo, setRemovendo] = useState(false);
   const [conectando, setConectando] = useState(false);
   const [verificandoWebhook, setVerificandoWebhook] = useState<string | null>(null);
+  const [diagnosticos, setDiagnosticos] = useState<Record<string, {
+    estado: string; mensagem: string; verificadas?: boolean; ausentes?: string[];
+  }>>({});
   const popupRef = useRef<Window | null>(null);
   const [feedback, setFeedback] = useState("");
 
@@ -49,7 +52,7 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || "Falha ao consultar contas Instagram.");
       setIntegracoes(json.integracoes || []);
-      setErro("");
+      // Não apagar o erro de verificação ao atualizar o cadastro da conta.
     } catch (error) {
       setErro(error instanceof Error ? error.message : "Erro ao buscar Instagram.");
     } finally {
@@ -184,6 +187,15 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
       }
       const estado = String(json.diagnostico?.estado || "");
       const mensagem = String(json.diagnostico?.mensagem || "");
+      const p = json.diagnostico?.permissoes;
+      setDiagnosticos((anteriores) => ({
+        ...anteriores,
+        [integracaoId]: {
+          estado, mensagem,
+          verificadas: p?.verificadas === true,
+          ausentes: Array.isArray(p?.ausentes) ? p.ausentes : undefined,
+        },
+      }));
       if (estado === "ativa" || estado === "restaurada") {
         setFeedback(mensagem);
       } else {
@@ -262,12 +274,17 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
                       <span>{item.nome_conexao}</span>
                       <div className={styles.statusRow}>
                         <span className={item.status === "ativa" ? styles.activeStatus : styles.inactiveStatus}>
-                          {item.status === "ativa" ? "Conectado" : "Indisponível"}
+                          {item.status === "ativa" ? "Conta vinculada" : "Indisponível"}
                         </span>
-                        <span className={styles.muted}>Webhook: {item.ultimo_webhook_em
+                        <span className={styles.muted}>Último Direct recebido: {item.ultimo_webhook_em
                           ? `último Direct em ${new Date(item.ultimo_webhook_em).toLocaleString("pt-BR")}`
                           : "aguardando primeiro evento"}</span>
                       </div>
+                      {diagnosticos[item.id]?.estado === "erro_meta" && (
+                        <span className={styles.accountWarning}>
+                          <AlertCircle size={14}/> Recebimento de Directs não confirmado pela Meta.
+                        </span>
+                      )}
                       {item.token_expires_at && <span className={styles.muted}>Token válido até {new Date(item.token_expires_at).toLocaleDateString("pt-BR")}</span>}
                       {item.ultimo_erro && <span className={styles.accountWarning}>{item.ultimo_erro}</span>}
                     </div>
@@ -279,6 +296,12 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
                           onClick={() => void verificarRecebimento(item.id)}>
                           <RefreshCw size={15} className={verificandoWebhook === item.id ? styles.spin : ""}/>
                           {verificandoWebhook === item.id ? "Verificando..." : "Verificar recebimento"}
+                        </button>
+                      )}
+                      {podeGerenciar && diagnosticos[item.id]?.estado === "erro_meta" && (
+                        <button type="button" className={styles.primaryButton}
+                          onClick={iniciarConexao} disabled={conectando}>
+                          <PlugZap size={15}/> Renovar autorização
                         </button>
                       )}
                       {podeGerenciar && <button className={styles.dangerButton} onClick={() => setConfirmar(item.id)}>Desconectar</button>}
@@ -298,8 +321,9 @@ export default function InstagramClient({ podeGerenciar }: { podeGerenciar: bool
           <Link href="/conversas?canal=instagram" className={styles.inlineLink}>Abrir conversas do Instagram <ExternalLink size={15}/></Link>
           <p className={styles.footnote}>
             Fluxos do editor também podem atender contas Instagram selecionadas. 
-            Se um Direct deixar de chegar, use <strong>Verificar recebimento</strong> para 
-            confirmar a assinatura atual na Meta e recuperá-la quando estiver ausente.
+            Se um Direct deixar de chegar, use <strong>Verificar recebimento</strong>.
+            Uma conta vinculada pode estar sem permissão para receber webhooks; o botão
+            <strong> Renovar autorização</strong> refaz o login sem remover conversas.
           </p>
         </aside>
       </div>

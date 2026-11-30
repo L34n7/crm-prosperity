@@ -24,6 +24,13 @@ type ResultadoAssinatura = {
   mensagem: string;
   campos: string[];
   reparada: boolean;
+  // Metadados seguros: nunca retornar ou registrar o token ou o segredo do app.
+  permissoes?: {
+    verificadas: boolean;
+    tokenValido?: boolean;
+    contaAutorizada?: boolean | null;
+    ausentes?: string[];
+  };
 };
 
 function mensagemMetaSegura(resposta: RespostaMeta, status: number) {
@@ -50,6 +57,86 @@ function codigoErroMeta(resposta: RespostaMeta, status: number) {
     tipoMeta: String(resposta.error?.type || "").slice(0, 70),
     detalhe: String(resposta.error?.message || "").slice(0, 180),
   };
+}
+
+type MetaDebugToken = {
+  data?: {
+    is_valid?: boolean;
+    app_id?: string;
+    scopes?: string[];
+    granular_scopes?: Array<{ scope?: string; target_ids?: string[] }>;
+  };
+  error?: { code?: number; message?: string };
+};
+
+async function diagnosticarPermissoesToken(token: string, instagramId: string) {
+  const appId = (process.env.INSTAGRAM_APP_ID || process.env.META_APP_ID || "").trim();
+  const secret = (process.env.INSTAGRAM_APP_SECRET || process.env.META_APP_SECRET || "").trim();
+  const indeterminado = { verificadas: false as const };
+  if (!appId || !secret) return indeterminado;
+  try {
+    // A Meta fornece as permissões EFETIVAMENTE concedidas ao token, que podem
+    // divergir das opções selecionadas na configuração do Unified Login.
+    const u = new URL(`${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/debug_token`);
+    u.searchParams.set("input_token", token);
+    const response = await fetch(u, {
+      headers: { Authorization: "Bearer " + appId + "|" + secret },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+    const json = (await response.json().catch(() => ({}))) as MetaDebugToken;
+    if (!response.ok || !json.data || typeof json.data.is_valid !== "boolean") {
+      console.warn("[INSTAGRAM TOKEN] Debug indisponível", {
+        http: response.status,
+        codigoMeta: json.error?.code || null,
+      });
+      return indeterminado;
+    }
+    const concedidas = new Set([
+      ...(json.data.scopes || []),
+      ...(json.data.granular_scopes || []).map((scope) => scope.scope || ""),
+    ]);
+    const exigidas = ["instagram_basic", "instagram_manage_messages"];
+    const ausentes = exigidas.filter((scope) => !concedidas.has(scope));
+    const granularBasic = (json.data.granular_scopes || [])
+      .find((scope) => scope.scope === "instagram_basic");
+    const targets = granularBasic?.target_ids;
+    const contaAutorizada = Array.isArray(targets) && targets.length
+      ? targets.includes(instagramId) : null;
+    const valido = json.data.is_valid === true &&
+      String(json.data.app_id || "") === appId;
+    console.info("[INSTAGRAM TOKEN] Permissões verificadas sem expor credenciais", {
+      valido, ausentes, contaAutorizada,
+    });
+    return {
+      verificadas: true as const,
+      tokenValido: valido,
+      contaAutorizada,
+      ausentes,
+    };
+  } catch (error) {
+    console.warn("[INSTAGRAM TOKEN] Diagnóstico de permissões falhou", {
+      causa: error instanceof Error ? error.name : "erro",
+    });
+    return indeterminado;
+  }
+}
+
+function orientacaoPermissoes(permissoes: Awaited<ReturnType<typeof diagnosticarPermissoesToken>>) {
+  if (!permissoes.verificadas) {
+    return "Não foi possível consultar as permissões do token. Confira a configuração do login unificado.";
+  }
+  if (!permissoes.tokenValido) {
+    return "O token não está válido para este aplicativo. Use Renovar autorização, sem desconectar a conta.";
+  }
+  if (permissoes.ausentes?.length) {
+    return "O token atual não recebeu " + permissoes.ausentes.join(" e ") +
+      ". Use Renovar autorização e conceda acesso à conta Instagram.";
+  }
+  if (permissoes.contaAutorizada === false) {
+    return "A conta Instagram não está entre os ativos autorizados no token. Renove a autorização e selecione @crmprosperity.";
+  }
+  return "O token informa as permissões necessárias, mas a Meta recusou o acesso. Confira os ativos autorizados, o acesso do app e a assinatura no painel Meta.";
 }
 
 async function consultaMeta(url: string, token: string, method: "GET" | "POST") {
@@ -93,13 +180,24 @@ export async function verificarAssinaturaInstagram(
     const url = `${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(integracao.instagram_user_id)}/subscribed_apps`;
     const resultado = await consultaMeta(url, token, "GET");
     if (!resultado.ok) {
+      const permissoes = (resultado.status === 403 || resultado.body.error?.code === 200)
+        ? await diagnosticarPermissoesToken(token, integracao.instagram_user_id)
+        : undefined;
       console.warn("[INSTAGRAM WEBHOOK SAUDE] Falha ao consultar /subscribed_apps", {
         integracaoId,
         ...codigoErroMeta(resultado.body, resultado.status),
+        permissoes: permissoes ? {
+          verificadas: permissoes.verificadas,
+          ausentes: "ausentes" in permissoes ? permissoes.ausentes : [],
+          tokenValido: "tokenValido" in permissoes ? permissoes.tokenValido : null,
+        } : null,
       });
       return {
-        estado: "erro_meta", mensagem: mensagemMetaSegura(resultado.body, resultado.status),
+        estado: "erro_meta",
+        mensagem: mensagemMetaSegura(resultado.body, resultado.status) +
+          (permissoes ? " " + orientacaoPermissoes(permissoes) : ""),
         campos: [], reparada: false,
+        permissoes,
       };
     }
 
