@@ -4,7 +4,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { bloquearSemPermissao } from "@/lib/permissoes/servidor";
 import { excluirEventosVinculadosGoogleCalendar } from "@/lib/agendas/google-calendar";
-import { normalizeIntegrationIds, withCalendarIntegrationIds } from "@/lib/agendas/integration-scope";
+import {
+  normalizeIntegrationIds, withCalendarIntegrationIds,
+  withCalendarInstagramIntegrationIds, calendarIntegrationIds, calendarInstagramIntegrationIds,
+} from "@/lib/agendas/integration-scope";
+import { validarIntegracoesInstagramCalendario } from "@/lib/agendas/validar-integracoes-instagram";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
   obterCalendariosMesclados,
@@ -25,9 +29,7 @@ async function validarIntegracoes(
   value: unknown
 ) {
   const ids = normalizeIntegrationIds(value);
-  if (ids.length === 0) {
-    return { ids, error: "Selecione ao menos uma integração do WhatsApp para o calendário." };
-  }
+  if (ids.length === 0) return {ids, error:""};
   const { data, error } = await supabase
     .from("integracoes_whatsapp")
     .select("id, status, coex_status, phone_number_id")
@@ -208,18 +210,25 @@ export async function PATCH(
       }
       atualizacao.responsavel_id = responsavel.id;
     }
-    if (body?.integracao_whatsapp_ids !== undefined) {
-      const validation = await validarIntegracoes(
-        supabase,
-        usuario.empresa_id,
-        body.integracao_whatsapp_ids
-      );
-      if (validation.error) {
-        return NextResponse.json({ ok: false, error: validation.error }, { status: 400 });
+    if (body?.integracao_whatsapp_ids !== undefined ||
+        body?.integracao_instagram_ids !== undefined) {
+      const idsWhatsapp = body?.integracao_whatsapp_ids !== undefined
+        ? body.integracao_whatsapp_ids : calendarIntegrationIds(current.metadata_json);
+      const idsInstagram = body?.integracao_instagram_ids !== undefined
+        ? body.integracao_instagram_ids : calendarInstagramIntegrationIds(current.metadata_json);
+      const [validation, validacaoInstagram] = await Promise.all([
+        validarIntegracoes(supabase, usuario.empresa_id, idsWhatsapp),
+        validarIntegracoesInstagramCalendario(usuario.empresa_id, idsInstagram),
+      ]);
+      const erroIntegracoes = validation.error || validacaoInstagram.error ||
+        (validation.ids.length + validacaoInstagram.ids.length === 0
+          ? "Selecione ao menos uma integração WhatsApp ou Instagram." : "");
+      if (erroIntegracoes) {
+        return NextResponse.json({ ok: false, error: erroIntegracoes }, { status: 400 });
       }
-      atualizacao.metadata_json = withCalendarIntegrationIds(
-        current.metadata_json,
-        validation.ids
+      atualizacao.metadata_json = withCalendarInstagramIntegrationIds(
+        withCalendarIntegrationIds(current.metadata_json, validation.ids),
+        validacaoInstagram.ids
       );
     }
 

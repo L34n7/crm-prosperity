@@ -1,5 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
-import { escopoInstagramDoFluxo, motivoNoInstagramIncompativel } from "@/lib/instagram/compatibilidade-fluxo";
+import { escopoInstagramDoFluxo, motivoNoInstagramIncompativel, validarConfiguracaoInterativaInstagram } from "@/lib/instagram/compatibilidade-fluxo";
 import {
   RESULTADOS_ENCERRAMENTO,
   TIPOS_VALOR_CONVERSAO,
@@ -140,9 +140,10 @@ export function validarFluxoAntesDeAtivar({
     for (const no of nodes) {
       const tipo = String(no.data?.tipo_no || "");
       if (!["pergunta_opcoes", "enviar_botoes", "botao_redirect"].includes(tipo)) continue;
-      const erroInstagram = motivoNoInstagramIncompativel(
-        tipo, no.data?.configuracao_json || {}, Number(no.data?.delay_segundos || 0),
-      );
+      const erroInstagram = validarConfiguracaoInterativaInstagram(tipo, no.data?.configuracao_json || {}) ||
+        motivoNoInstagramIncompativel(
+          tipo, no.data?.configuracao_json || {}, Number(no.data?.delay_segundos || 0),
+        );
       if (erroInstagram) {
         return "Nó \"" + String(no.data?.titulo || tipo) + "\": " + erroInstagram;
       }
@@ -187,12 +188,8 @@ export function validarFluxoAntesDeAtivar({
       const delay = Number(no.data?.delay_segundos || 0);
       const motivo = motivoNoInstagramIncompativel(tipo,config,delay);
       if (motivo) return "Nó \"" + String(no.data?.titulo || tipo) + "\": " + motivo;
-      if (["pergunta_opcoes","enviar_botoes"].includes(tipo)) {
-        const opcoes = tipo === "pergunta_opcoes" ? config.opcoes : config.botoes;
-        if (!Array.isArray(opcoes) || !opcoes.length) {
-          return "Preencha as opções do bloco \"" + String(no.data?.titulo || tipo) + "\".";
-        }
-      }
+      const erroPergunta = validarConfiguracaoInterativaInstagram(tipo, config);
+      if (erroPergunta) return erroPergunta;
       if (["enviar_imagem","enviar_video","enviar_audio","enviar_arquivo"].includes(tipo)) {
         if (!/^https:\/\//i.test(String(config.midia_url || config.arquivo_url || ""))) {
           return "O nó de mídia \"" + String(no.data?.titulo || tipo) + "\" exige URL HTTPS.";

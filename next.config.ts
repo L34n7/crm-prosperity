@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     "/api/mensagens/media": [
       "./node_modules/ffmpeg-static/ffmpeg",
     ],
+    "/api/webhooks/instagram": [
+      "./node_modules/ffmpeg-static/ffmpeg",
+    ],
   },
   async redirects() {
     return [

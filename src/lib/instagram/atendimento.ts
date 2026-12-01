@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
 import { executarFluxoCompartilhadoInstagram, retomarFluxoInstagram } from "@/lib/instagram/fluxos-multicanal";
+import { transcreverMensagemAudioInstagram } from "@/lib/instagram/audio";
 
 type InstagramWebhookEvent = {
   sender?: { id?: string };
@@ -125,18 +126,27 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       const payloadResposta = message.quick_reply?.payload || postback?.payload || null;
       const anexoRecebido = anexo?.payload?.url && ["imagem","documento"].includes(tipo)
         ? { tipo, url: anexo.payload.url } : null;
-      if (!ephemeral && (texto.trim() || anexoRecebido)) {
+      const urlAudio = tipo === "audio" ? anexo?.payload?.url : null;
+      if (!ephemeral && (texto.trim() || anexoRecebido || urlAudio)) {
         after(async () => {
           try {
+            // A mesma transcrição do WhatsApp alimenta o texto interpretado
+            // pela IA e as respostas aguardadas pelos fluxos do Instagram.
+            const textoRecebido = urlAudio
+              ? await transcreverMensagemAudioInstagram({
+                  mid, url: urlAudio, integracaoId,
+                })
+              : texto;
+            if (!textoRecebido.trim() && !anexoRecebido) return;
             const eventoFluxo = {
-              integracaoId, senderId, mid, mensagem: texto,
+              integracaoId, senderId, mid, mensagem: textoRecebido,
               payload: payloadResposta, anexo: anexoRecebido,
             };
             const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
             if (respondeuFluxo) return;
-            if (!texto.trim()) return;
+            if (!textoRecebido.trim()) return;
             const tratadaPorRegra = await executarAutomacaoInstagram({
-              integracaoId, evento, chaveEvento, texto, senderId,
+              integracaoId, evento, chaveEvento, texto: textoRecebido, senderId,
             });
             if (!tratadaPorRegra) {
               await executarFluxoCompartilhadoInstagram(eventoFluxo);

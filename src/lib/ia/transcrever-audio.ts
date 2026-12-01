@@ -40,9 +40,12 @@ export async function transcreverAudioComIA({
     await verificarSaldoTokensIa(empresaId);
   }
 
-  const arquivo = await toFile(audioBuffer, fileName, {
-    type: "audio/ogg",
-  });
+  const nomeNormalizado = fileName.toLowerCase();
+  const tipo = /\.(m4a|mp4|aac)$/.test(nomeNormalizado) ? "audio/mp4" :
+    /\.mp3$/.test(nomeNormalizado) ? "audio/mpeg" :
+    /\.wav$/.test(nomeNormalizado) ? "audio/wav" :
+    /\.webm$/.test(nomeNormalizado) ? "audio/webm" : "audio/ogg";
+  const arquivo = await toFile(audioBuffer, fileName, { type: tipo });
 
   const modelo = "gpt-4o-mini-transcribe";
   let transcricao: Awaited<ReturnType<typeof openai.audio.transcriptions.create>>;

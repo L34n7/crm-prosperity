@@ -11,6 +11,7 @@ import {
 import { getUsuarioBasico } from "@/lib/auth/get-usuario-contexto";
 import { getWhatsAppMediaAccessToken } from "@/lib/whatsapp/access-token";
 import { podeTranscreverAudio } from "@/lib/auth/authorization";
+import { baixarAudioInstagram } from "@/lib/instagram/audio";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -80,40 +81,49 @@ export async function POST(
 
     const mediaId = mensagem.metadata_json?.media_id;
 
-    if (!mediaId) {
-      return NextResponse.json(
-        { error: "Áudio sem media_id para transcrição." },
-        { status: 400 }
-      );
-    }
-
     const { data: conversa } = await supabaseAdmin
       .from("conversas")
-      .select("integracao_whatsapp_id")
+      .select("canal,integracao_whatsapp_id,integracao_instagram_id")
       .eq("id", mensagem.conversa_id)
       .eq("empresa_id", contexto.usuario.empresa_id)
       .maybeSingle();
-    const { data: integracao } = conversa?.integracao_whatsapp_id
-      ? await supabaseAdmin
-          .from("integracoes_whatsapp")
-          .select("token_ref, config_json, phone_number_id, status")
-          .eq("id", conversa.integracao_whatsapp_id)
-          .eq("empresa_id", contexto.usuario.empresa_id)
-          .maybeSingle()
-      : { data: null };
-    const audioBuffer = await baixarAudioWhatsApp(
-      mediaId,
-      integracao ? getWhatsAppMediaAccessToken(integracao) : null
-    );
+
+    let audioBuffer: Buffer;
+    let fileName: string;
+    if (conversa?.canal === "instagram") {
+      if (!conversa.integracao_instagram_id) {
+        return NextResponse.json({error:"Integração Instagram não encontrada."},{status:400});
+      }
+      const url = String(mensagem.metadata_json?.url || mensagem.conteudo || "");
+      const audio = await baixarAudioInstagram(url,conversa.integracao_instagram_id);
+      audioBuffer = audio.buffer;
+      fileName = audio.fileName;
+    } else {
+      if (!mediaId) {
+        return NextResponse.json({ error: "Áudio sem media_id para transcrição." }, { status: 400 });
+      }
+      const { data: integracao } = conversa?.integracao_whatsapp_id
+        ? await supabaseAdmin
+            .from("integracoes_whatsapp")
+            .select("token_ref, config_json, phone_number_id, status")
+            .eq("id", conversa.integracao_whatsapp_id)
+            .eq("empresa_id", contexto.usuario.empresa_id)
+            .maybeSingle()
+        : { data: null };
+      audioBuffer = await baixarAudioWhatsApp(
+        mediaId, integracao ? getWhatsAppMediaAccessToken(integracao) : null
+      );
+      fileName = mensagem.metadata_json?.filename || "audio.ogg";
+    }
 
     const transcricao = await transcreverAudioComIA({
       audioBuffer,
-      fileName: mensagem.metadata_json?.filename || "audio.ogg",
+      fileName,
       empresaId: mensagem.empresa_id,
       metadata: {
         origem_evento: "transcricao_manual",
-        mensagem_id: mensagem.id,
-        media_id: mediaId,
+        canal: conversa?.canal === "instagram" ? "instagram" : "whatsapp",
+        mensagem_id: mensagem.id, media_id: mediaId || null,
       },
     });
 
@@ -122,7 +132,8 @@ export async function POST(
     const { error: updateError } = await supabaseAdmin
       .from("mensagens")
       .update({
-        conteudo: transcricao || mensagem.conteudo || "🎵 Áudio recebido",
+        conteudo: conversa?.canal === "instagram" ? mensagem.conteudo
+          : (transcricao || mensagem.conteudo || "🎵 Áudio recebido"),
         metadata_json: {
           ...metadataAtual,
           transcricao_audio: transcricao || null,

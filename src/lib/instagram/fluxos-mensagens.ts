@@ -1,4 +1,5 @@
 import "server-only";
+import { prepararAudioFluxoInstagram } from "@/lib/instagram/audio";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
@@ -325,12 +326,12 @@ export async function enviarMidiaFluxoInstagram(
   tipo: "image" | "video" | "audio" | "file",
   urlOriginal: unknown,
 ) {
-  const url = limparUrl(urlOriginal);
+  let url = limparUrl(urlOriginal);
   if (!url) throw new Error("A mídia do nó precisa estar em uma URL HTTPS válida.");
-  const extensao = new URL(url).pathname.toLowerCase();
-  if (tipo === "audio" && !/\.(m4a|mp4)$/.test(extensao)) {
-    throw new Error("O áudio do Instagram precisa estar em M4A/AAC.");
+  if (tipo === "audio") {
+    url = await prepararAudioFluxoInstagram(url);
   }
+  const extensao = new URL(url).pathname.toLowerCase();
   if (tipo === "file" && !extensao.endsWith(".pdf")) {
     throw new Error("O Instagram aceita arquivos PDF nesse bloco.");
   }

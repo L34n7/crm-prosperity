@@ -95,7 +95,7 @@ function opcoesResposta(no:No) {
 }
 function variaveisTexto(base:string,variaveis:Record<string,string>,nome:string) {
   return base.replace(/\{\{\s*([\w.]+)\s*\}\}/gi,(_,key:string) =>
-    key==="nome_contato"||key==="nome" ? nome :
+    ["nome_contato","nome","nome_whatsapp","nome_instagram","nome_cliente"].includes(key.toLowerCase()) ? nome :
     key==="nome_empresa" ? "CRM Prosperity" : (variaveis[key.toLowerCase()]??"{{"+key+"}}")
   );
 }
@@ -273,15 +273,17 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           enviador, textoNo, texto(config.botao_texto) || "Acessar", texto(config.url),
         );
         enviadas++;
-      } else if(no.tipo_no==="pergunta_opcoes"||no.tipo_no==="enviar_botoes") {
+       } else if(no.tipo_no==="pergunta_opcoes"||no.tipo_no==="enviar_botoes") {
         const opcoes=opcoesResposta(no);
         if(no.tipo_no==="enviar_botoes") {
           await enviarBotoesFluxoInstagram(enviador,textoNo,opcoes);
-        } else {
+        } else if(opcoes.length) {
           await enviarPerguntaFluxoInstagram(enviador,textoNo,opcoes);
+        } else {
+          await enviarTextoFluxoInstagram(enviador,textoNo);
         }
         enviadas++;
-        await aguardar(ctx,exec,estado,no.id,"opcao",enviadas);
+        await aguardar(ctx,exec,estado,no.id,opcoes.length?"opcao":"ramo",enviadas);
         return;
       } else if(no.tipo_no==="pergunta_livre_ia") {
         await enviarTextoFluxoInstagram(enviador,textoNo||"Qual é sua dúvida?");
@@ -582,11 +584,30 @@ export async function retomarFluxoInstagram(evento:EventoInstagram):Promise<bool
         return true;
       }
       estado.agenda={...(estado.agenda||{}),...resultado.agenda};
+      if(resultado.agenda?.data) {
+        const [ano,mes,dia]=resultado.agenda.data.split("-");
+        estado.variaveis!.agenda_data_nova=dia+"/"+mes+"/"+ano;
+        estado.variaveis!.agenda_data=estado.variaveis!.agenda_data_nova;
+      }
       await enviarTextoFluxoInstagram(enviador,resultado.mensagem);
       await aguardar(ctx,exec,{...estado,tentativas:0},no.id,"agenda_horario",1);
       return true;
     }else if(tipo==="agenda_horario"){
       const slot=estado.agenda?escolherSlotInstagram(estado.agenda,evento.payload||atual):null;
+      if(!slot && !/^\d+$/.test(atual)) {
+        const novaData=await solicitarHorariosInstagram(operador,config,atual,estado.agenda?.agendaId);
+        if(novaData.ok) {
+          estado.agenda={...estado.agenda,...novaData.agenda};
+          if(novaData.agenda?.data) {
+            const [ano,mes,dia]=novaData.agenda.data.split("-");
+            estado.variaveis!.agenda_data_nova=dia+"/"+mes+"/"+ano;
+            estado.variaveis!.agenda_data=estado.variaveis!.agenda_data_nova;
+          }
+          await enviarTextoFluxoInstagram(enviador,novaData.mensagem);
+          await aguardar(ctx,exec,{...estado,tentativas:0},no.id,"agenda_horario",1);
+          return true;
+        }
+      }
       if(!slot){
         await invalidarResposta(ctx,exec,no,estado,
           "Selecione o número do horário informado.");
@@ -597,6 +618,7 @@ export async function retomarFluxoInstagram(evento:EventoInstagram):Promise<bool
         .toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"});
       estado.variaveis!.agenda_hora=new Date(slot.inicio_at)
         .toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
+      estado.variaveis!.agenda_data_nova=estado.variaveis!.agenda_data;
       escolhido=arestaResultado(edges,"sempre");
     }else if(tipo==="agenda_selecionar"){
       const agendamentos=JSON.parse(estado.variaveis?.agendamentos_pendentes||"[]") as Array<{

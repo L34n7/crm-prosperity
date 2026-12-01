@@ -6,6 +6,7 @@ import styles from "./AgendaCalendarIntegrationScope.module.css";
 type Integration = {
   id: string;
   nome_conexao: string;
+  canal?: "whatsapp" | "instagram";
 };
 
 type Props = {
@@ -27,7 +28,7 @@ export default function AgendaCalendarIntegrationScope({
     const next = checked
       ? Array.from(new Set([...selectedIds, id]))
       : selectedIds.filter((item) => item !== id);
-    if (next.length > 0) onChange(next);
+    onChange(next);
   };
 
   return (
@@ -40,8 +41,8 @@ export default function AgendaCalendarIntegrationScope({
           <div>
             <h4>Integrações do calendário</h4>
             <p>
-              Escolha quais números do WhatsApp poderão executar fluxos,
-              confirmações, lembretes e pós-atendimento neste calendário.
+              Selecione as contas WhatsApp e Instagram autorizadas para agendamentos neste calendário.
+              As automações de templates continuam exclusivas do WhatsApp.
             </p>
           </div>
         </div>
@@ -73,7 +74,7 @@ export default function AgendaCalendarIntegrationScope({
                     }
                   />
                   <span className={styles.optionText}>
-                    {integration.nome_conexao}
+                    {integration.canal === "instagram" ? "Instagram" : "WhatsApp"} · {integration.nome_conexao}
                   </span>
                 </label>
               );

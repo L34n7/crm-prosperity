@@ -4,8 +4,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { bloquearSemPermissao } from "@/lib/permissoes/servidor";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { podeAcessarInstagram } from "@/lib/instagram/config";
 import {
   calendarIntegrationIds,
+  calendarInstagramIntegrationIds,
   flowSupportsCalendar,
   readIntegrationScope,
 } from "@/lib/agendas/integration-scope";
@@ -136,10 +138,37 @@ export async function GET(request: NextRequest) {
         modo_integracao: integration.modo_integracao,
       }));
 
+    const instagramResult = podeAcessarInstagram(companyId)
+      ? await supabase.from("integracoes_instagram")
+          .select("id,nome_conexao,username,status")
+          .eq("empresa_id",companyId).eq("status","ativa")
+          .order("username",{ascending:true})
+      : {data:[],error:null};
+    if (instagramResult.error) {
+      throw new Error("Erro ao buscar integrações Instagram.");
+    }
+    const instagramIntegrations = (instagramResult.data || []).map(item => ({
+      id: item.id, nome_conexao: item.nome_conexao || ("@" + item.username),
+      canal: "instagram" as const,
+    }));
+    const idsInstagramCalendario = calendarInstagramIntegrationIds(
+      agendaResult.data?.metadata_json
+    ).filter(id => instagramIntegrations.some(integracao => integracao.id === id));
+
     const explicitCalendarIds = calendarIntegrationIds(
       agendaResult.data?.metadata_json
     );
-    const calendarIds =
+    // Escopo WhatsApp explicitamente vazio significa calendário somente
+    // Instagram. Não reativar números WhatsApp ao abrir configurações.
+    const escopoWhatsapp = (agendaResult.data?.metadata_json as
+      Record<string,unknown> | null)?.integracoes_whatsapp;
+    const whatsappExplicitamenteVazio = Boolean(
+      escopoWhatsapp && typeof escopoWhatsapp === "object" &&
+      (escopoWhatsapp as Record<string,unknown>).modo === "selecionadas" &&
+      Array.isArray((escopoWhatsapp as Record<string,unknown>).ids) &&
+      ((escopoWhatsapp as Record<string,unknown>).ids as unknown[]).length === 0
+    );
+    const calendarIds = whatsappExplicitamenteVazio ? [] :
       explicitCalendarIds.length > 0
         ? explicitCalendarIds.filter((id) =>
             integrations.some((item: any) => item.id === id)
@@ -194,7 +223,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       integracoes: integrations,
+      integracoes_instagram: instagramIntegrations,
       agenda_integracao_whatsapp_ids: calendarIds,
+      agenda_integracao_instagram_ids: idsInstagramCalendario,
       templates: allTemplates.filter((template: any) =>
         calendarIds.includes(String(template.integracao_whatsapp_id))
       ),

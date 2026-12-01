@@ -111,3 +111,14 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - **Permanece exclusivo WhatsApp:** `agendar_disparo` (templates, janela e preços específicos do WhatsApp). **Checkout de pagamento ainda não liberado no Instagram:** a implementação atual depende de `automacao_execucoes`, transações e webhooks do processador de pagamentos; simplesmente mostrar um link não garantira a confirmação da compra, autorização da mercadoria nem continuidade pós-pagamento. Exige integração transacional de canal antes de retirar o X.
 - O backend limita o total a 12 mensagens por entrada, até 35 passos por evento e até 5 visitas por bloco na mesma execução. Não ativa fluxos nem faz pagamentos de teste em contas reais.
 - Testes recomendados: fluxo com `enviar_botoes` e resposta digitada, `pergunta_livre_ia` com dois destinos IA, `capturar_resposta` persistindo variável, transferência para setor, PDF, avaliação 1–5, agenda de teste e consulta de produto. A Meta pode restringir envios por janela de atendimento e permissões.
+
+
+## Correções Instagram Direct — dezembro de 2026
+
+- O nó Pergunta aceita de 1 a 13 respostas rápidas nativas. Sem opções, funciona com texto e conexões condicionais; não é tratado como incompatível.
+- Capturas Instagram persistem em contato_informacoes_captura e aparecem nos detalhes da conversa e no cadastro do contato; as variáveis também são mantidas.
+- O webhook transcreve áudios recebidos usando gpt-4o-mini-transcribe, registra a transcrição e a disponibiliza para o fluxo. A transcrição manual aceita áudio Instagram.
+- O nó Enviar Áudio converte mídias MP3, OGG, WebM, WAV e AAC do CRM em M4A/AAC no backend com FFmpeg. O webhook inclui o binário no empacotamento.
+- Cada calendário permite selecionar explicitamente contas Instagram ao lado das integrações WhatsApp. O executor exige conta Instagram selecionada para aquela agenda.
+- A agenda substitui agenda_data_nova e envia os rótulos dos horários, em vez de objetos JavaScript. Nome_whatsapp é alias do nome do contato no Instagram.
+- Conversas novas após encerramentos manuais preservam o mesmo contato e histórico, sem duplicar o cadastro.

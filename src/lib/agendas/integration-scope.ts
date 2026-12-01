@@ -71,3 +71,25 @@ export function flowSupportsIntegration(
   const scope = readIntegrationScope(flowConfiguration);
   return scope.modo === "todas" || scope.ids.includes(id);
 }
+
+
+// Calendários preservam o escopo WhatsApp legado e têm um escopo Instagram
+// próprio, explícito e opt-in. Ausência do campo nunca libera a conta.
+export function calendarInstagramIntegrationIds(metadata: unknown): string[] {
+  const root = asRecord(metadata);
+  return normalizeIntegrationIds(asRecord(root.integracoes_instagram).ids);
+}
+
+export function withCalendarInstagramIntegrationIds(metadata: unknown, ids: unknown) {
+  return {
+    ...asRecord(metadata),
+    integracoes_instagram: {
+      modo: "selecionadas" as const,
+      ids: normalizeIntegrationIds(ids),
+    },
+  };
+}
+
+export function calendarSupportsInstagram(metadata: unknown, integracaoId: string) {
+  return calendarInstagramIntegrationIds(metadata).includes(integracaoId);
+}

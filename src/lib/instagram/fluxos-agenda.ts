@@ -10,6 +10,7 @@ import {
   type AgendaSlot,
 } from "@/lib/agendas/agenda-service-core";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
+import { calendarSupportsInstagram } from "@/lib/agendas/integration-scope";
 import type { ContextoOperacoesInstagram } from "@/lib/instagram/fluxos-operacoes";
 
 export type AgendaContextoInstagram = {
@@ -23,7 +24,7 @@ export type AgendaContextoInstagram = {
 
 function montarSlotsTexto(slots: AgendaSlot[]) {
   return slots.slice(0,10).map((slot,i) =>
-    (i+1) + " - " + formatarSlotAgenda(slot.inicio_at,slot.fim_at)
+    (i+1) + " - " + slot.label
   ).join("\n");
 }
 
@@ -49,32 +50,40 @@ export async function solicitarHorariosInstagram(
   const db=getSupabaseAdmin();
   const agendaId = String(config.agenda_id || agendaIdContexto || "").trim();
   if (!agendaId) return { ok:false as const, mensagem:"Nenhuma agenda foi selecionada para este fluxo." };
-  const { data: agenda } = await db.from("calendarios").select("id,timezone,nome,status")
+  const { data: agenda } = await db.from("calendarios").select("id,timezone,nome,status,metadata_json")
     .eq("empresa_id",EMPRESA_PILOTO_INSTAGRAM_ID)
     .eq("id",agendaId).eq("status","ativo").maybeSingle();
   if (!agenda) return {ok:false as const,mensagem:"A agenda configurada não está disponível."};
+  if (!calendarSupportsInstagram(agenda.metadata_json, ctx.integracaoId)) {
+    return {ok:false as const,mensagem:"Esta conta Instagram não está selecionada nas Integrações do calendário."};
+  }
   const interpretacao = interpretarDataHorarioAgenda(
     dataInformada,agenda.timezone||"America/Sao_Paulo"
   );
+  const inserirData = (mensagem:string, data:string) => {
+    const [ano,mes,dia] = data.split("-");
+    return mensagem.replace(/\{\{\s*agenda_data_nova\s*\}\}/gi, dia+"/"+mes+"/"+ano);
+  };
   if (!interpretacao.data) {
     return {ok:false as const, mensagem:String(config.mensagem_data_invalida ||
       "Informe um dia válido, por exemplo 12/12 ou amanhã.")};
   }
+  const dataNova = interpretacao.data;
   const resultados = await listarSlotsDisponiveis({
     supabase:db, empresaId:EMPRESA_PILOTO_INSTAGRAM_ID,
     agendaId, data:interpretacao.data,
     janelaDias:1, limite:10,
   });
   if (!resultados.slots.length) {
-    return {ok:false as const,mensagem:String(config.mensagem_sem_horarios ||
-      "Não encontrei horários para essa data. Informe outro dia.")};
+    return {ok:false as const,mensagem:inserirData(String(config.mensagem_sem_horarios ||
+      "Não encontrei horários para essa data. Informe outro dia."), dataNova)};
   }
   const slots=resultados.slots.slice(0,10);
   const msg=String(config.mensagem_listar_horarios ||
     "Estes são os horários disponíveis. Responda com o número da opção:");
   return {
     ok:true as const,
-    mensagem:msg+"\n\n"+montarSlotsTexto(slots),
+    mensagem:inserirData(msg, dataNova)+"\n\n"+montarSlotsTexto(slots),
     agenda:{agendaId,agendaNome:agenda.nome||"",data:interpretacao.data,slots} as AgendaContextoInstagram,
   };
 }
@@ -115,7 +124,7 @@ export async function criarAgendamentoInstagram(
   });
   if (error) throw new Error(error.message);
   return {agendamentoId:String(data),label:formatarSlotAgenda(
-    agenda.slot!.inicio_at,agenda.slot!.fim_at)};
+    agenda.slot!.inicio_at,agenda.slot!.fim_at).label};
 }
 
 export async function remarcarAgendamentoInstagram(
@@ -131,7 +140,7 @@ export async function remarcarAgendamentoInstagram(
     p_inicio:agenda.slot!.inicio_at,p_fim:agenda.slot!.fim_at,
   });
   if(error||data!==true)throw new Error(error?.message || "Não foi possível remarcar.");
-  return formatarSlotAgenda(agenda.slot!.inicio_at,agenda.slot!.fim_at);
+  return formatarSlotAgenda(agenda.slot!.inicio_at,agenda.slot!.fim_at).label;
 }
 
 export async function cancelarAgendamentoInstagram(

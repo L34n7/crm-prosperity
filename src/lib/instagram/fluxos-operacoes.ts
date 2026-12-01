@@ -53,8 +53,38 @@ export async function capturarRespostaInstagram(
   const result = validarCaptura(tipo, resposta);
   if (!result.valido) return { valido: false, valor: "", chave: "" };
   const valor = result.valorFormatado || result.valorLimpo;
-  const chave = await salvarVariavelInstagram(ctx, String(configuracao.variavel || ""), valor);
-  return { valido: true, valor, chave };
+  const variavel = String(configuracao.variavel || "").trim()
+    .replace(/^\{\{\s*/, "").replace(/\s*\}\}$/, "").replace(/^variaveis\./i, "").toLowerCase();
+  if (!/^[a-z0-9_]{1,100}$/.test(variavel)) {
+    throw new Error("A variável da captura do Instagram não é válida.");
+  }
+  const db = getSupabaseAdmin();
+  const {data: existente, error: consultaError} = await db.from("contato_informacoes_captura")
+    .select("id").eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("contato_id", ctx.contatoId).eq("tipo", tipo)
+    .eq("valor_normalizado", result.valorNormalizado).eq("ativo", true).maybeSingle();
+  if (consultaError) throw consultaError;
+  if (!existente) {
+    // Mesma tabela consultada em Contatos e em Detalhes da conversa.
+    const {error: salvarError} = await db.from("contato_informacoes_captura").insert({
+      empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID,
+      contato_id: ctx.contatoId,
+      tipo,
+      nome_campo: "pendente", sequencia: null,
+      valor: result.valorLimpo, valor_normalizado: result.valorNormalizado,
+      precisao_data: result.precisaoData,
+      fluxo_id: ctx.fluxoId, no_id: ctx.noId,
+      execucao_id: null, variavel_origem: variavel, ativo: true,
+      metadata_json: {
+        origem: "fluxo_instagram", canal: "instagram",
+        conversa_id: ctx.conversaId, execucao_instagram_id: ctx.execucaoId,
+        valor_formatado: result.valorFormatado, formato_data: result.formatoData,
+      },
+    });
+    if (salvarError && salvarError.code !== "23505") throw salvarError;
+  }
+  await salvarVariavelInstagram(ctx, variavel, valor);
+  return { valido: true, valor, chave: variavel };
 }
 
 export async function transferirConversaInstagram(

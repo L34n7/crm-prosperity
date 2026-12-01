@@ -9,7 +9,6 @@ type OpcaoPergunta = {
 
 type PerguntaOpcoesConfigProps = {
   opcoes: OpcaoPergunta[];
-  instagramSelecionado?: boolean;
   onAdicionar: () => void;
   onAtualizar: (
     index: number,
@@ -21,7 +20,6 @@ type PerguntaOpcoesConfigProps = {
 
 export default function PerguntaOpcoesConfig({
   opcoes,
-  instagramSelecionado = false,
   onAdicionar,
   onAtualizar,
   onRemover,
@@ -34,15 +32,11 @@ export default function PerguntaOpcoesConfig({
           type="button"
           className={styles.smallButton}
           onClick={onAdicionar}
-          disabled={instagramSelecionado && opcoes.length >= 13}
         >
           + Opção
         </button>
       </div>
 
-      {instagramSelecionado && (
-        <p className={styles.help}>Instagram: até 13 respostas rápidas, com títulos de até 20 caracteres.</p>
-      )}
       {opcoes.length === 0 ? (
         <p className={styles.help}>Nenhuma opção cadastrada.</p>
       ) : (
@@ -65,7 +59,6 @@ export default function PerguntaOpcoesConfig({
                 value={opcao.titulo}
                 onChange={(e) => onAtualizar(index, "titulo", e.target.value)}
                 placeholder="Comercial"
-                maxLength={instagramSelecionado ? 20 : undefined}
               />
             </label>
 

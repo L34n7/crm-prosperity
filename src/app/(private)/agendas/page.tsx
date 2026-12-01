@@ -515,6 +515,9 @@ function Page() {
       variaveis: [],
     }),
     [agendaIntegrationIds, setAgendaIntegrationIds] = useState<string[]>([]),
+    [agendaInstagramIntegrationIds, setAgendaInstagramIntegrationIds] = useState<string[]>([]),
+    [integracoesInstagramCalendario, setIntegracoesInstagramCalendario] =
+      useState<Array<{id:string;nome_conexao:string;canal:"instagram"}>>([]),
     [automationCards, setAutomationCards] = useState<
       AgendaAutomationCardState[]
     >(() => automationCardsFromRules([])),
@@ -1578,11 +1581,9 @@ function Page() {
         : options.integracoes.map((item) => item.id);
 
       setConfigOptions(options);
-      setAgendaIntegrationIds(
-        selected.length > 0
-          ? selected
-          : options.integracoes.map((item) => item.id),
-      );
+      setIntegracoesInstagramCalendario(optionsData.integracoes_instagram || []);
+      setAgendaInstagramIntegrationIds(optionsData.agenda_integracao_instagram_ids || []);
+      setAgendaIntegrationIds(selected);
       setAutomationCards(automationCardsFromRules(rules));
     } catch (error) {
       setConfigDetailsError(
@@ -1681,8 +1682,8 @@ function Page() {
     try {
       setBusy(true);
       if (
-        configOptions.integracoes.length > 0 &&
-        agendaIntegrationIds.length === 0
+        configOptions.integracoes.length + integracoesInstagramCalendario.length > 0 &&
+        agendaIntegrationIds.length + agendaInstagramIntegrationIds.length === 0
       )
         throw Error("Selecione ao menos uma integração para o calendário.");
 
@@ -1720,6 +1721,7 @@ function Page() {
         responsavel_id: af.responsavel_id || null,
         calendarios_mesclados_ids: calendariosMescladosIds,
         integracao_whatsapp_ids: agendaIntegrationIds,
+        integracao_instagram_ids: agendaInstagramIntegrationIds,
       };
       const r = await fetch(configNew ? "/api/agendas" : `/api/agendas/${id}`, {
           method: configNew ? "POST" : "PATCH",
@@ -3786,11 +3788,21 @@ function Page() {
                   ) : null}
                 </div>
               </section>
-              {configOptions.integracoes.length > 1 && (
+              {configOptions.integracoes.length + integracoesInstagramCalendario.length > 0 && (
                 <AgendaCalendarIntegrationScope
-                  integrations={configOptions.integracoes}
-                  selectedIds={agendaIntegrationIds}
-                  onChange={setAgendaIntegrationIds}
+                  integrations={[
+                    ...configOptions.integracoes.map(item => ({
+                      id: item.id, nome_conexao: item.nome_conexao, canal: "whatsapp" as const,
+                    })),
+                    ...integracoesInstagramCalendario,
+                  ]}
+                  selectedIds={[...agendaIntegrationIds, ...agendaInstagramIntegrationIds]}
+                  onChange={(ids) => {
+                    const whatsappIds = new Set(configOptions.integracoes.map(item => item.id));
+                    const instagramIds = new Set(integracoesInstagramCalendario.map(item => item.id));
+                    setAgendaIntegrationIds(ids.filter(id => whatsappIds.has(id)));
+                    setAgendaInstagramIntegrationIds(ids.filter(id => instagramIds.has(id)));
+                  }}
                   loading={configDetailsLoading}
                   error={configDetailsError}
                 />

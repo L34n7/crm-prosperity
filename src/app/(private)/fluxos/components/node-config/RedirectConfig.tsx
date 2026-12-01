@@ -27,7 +27,7 @@ export default function RedirectConfig({
           maxLength={20}
         />
         <span className={styles.help}>
-          WhatsApp e Instagram permitem até 20 caracteres no botão de link.
+          O WhatsApp permite ate 20 caracteres no botão CTA.
         </span>
       </label>
 
