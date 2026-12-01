@@ -1,4 +1,5 @@
 import "server-only";
+import { variaveisHorarioInstagram } from "@/lib/instagram/agenda-texto";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
@@ -370,8 +371,7 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
         }
         const ag=await criarAgendamentoInstagram(operador,estado.agenda,ctx.nomeContato);
         estado.agenda.agendamentoId=ag.agendamentoId;
-        vars.agenda_data=new Date(estado.agenda.slot.inicio_at).toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"});
-        vars.agenda_hora=new Date(estado.agenda.slot.inicio_at).toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
+        Object.assign(vars, variaveisHorarioInstagram(estado.agenda.slot));
         await enviarTextoFluxoInstagram(enviador,
           variaveisTexto(textoNo||"Agendamento confirmado para "+ag.label,vars,ctx.nomeContato));
         enviadas++;
@@ -380,7 +380,9 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           parcial="Para remarcar, selecione um agendamento e um novo horário.";break;
         }
         const label=await remarcarAgendamentoInstagram(operador,estado.agenda);
-        await enviarTextoFluxoInstagram(enviador,textoNo||"Agendamento remarcado para "+label);
+        Object.assign(vars, variaveisHorarioInstagram(estado.agenda.slot));
+        await enviarTextoFluxoInstagram(enviador,
+          variaveisTexto(textoNo||"Agendamento remarcado para "+label, vars, ctx.nomeContato));
         enviadas++;
       } else if(no.tipo_no==="agenda_cancelar_agendamento") {
         if(!estado.agenda?.agendamentoId) {
@@ -614,11 +616,7 @@ export async function retomarFluxoInstagram(evento:EventoInstagram):Promise<bool
         return true;
       }
       estado.agenda={...estado.agenda!,slot};
-      estado.variaveis!.agenda_data=new Date(slot.inicio_at)
-        .toLocaleDateString("pt-BR",{timeZone:"America/Sao_Paulo"});
-      estado.variaveis!.agenda_hora=new Date(slot.inicio_at)
-        .toLocaleTimeString("pt-BR",{timeZone:"America/Sao_Paulo",hour:"2-digit",minute:"2-digit"});
-      estado.variaveis!.agenda_data_nova=estado.variaveis!.agenda_data;
+      Object.assign(estado.variaveis!, variaveisHorarioInstagram(slot));
       escolhido=arestaResultado(edges,"sempre");
     }else if(tipo==="agenda_selecionar"){
       const agendamentos=JSON.parse(estado.variaveis?.agendamentos_pendentes||"[]") as Array<{

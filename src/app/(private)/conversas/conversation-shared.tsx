@@ -11,6 +11,8 @@ export type Conversa = {
   historico_importado?: boolean | null;
   historico_importado_em?: string | null;
   integracao_whatsapp_id?: string | null;
+  integracao_instagram_id?: string | null;
+  integracao_instagram_nome?: string | null;
   last_message_at: string | null;
   started_at?: string | null;
   created_at?: string | null;

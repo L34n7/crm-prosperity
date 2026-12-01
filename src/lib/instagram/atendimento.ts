@@ -6,9 +6,10 @@ import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
 import { executarFluxoCompartilhadoInstagram, retomarFluxoInstagram } from "@/lib/instagram/fluxos-multicanal";
 import { transcreverMensagemAudioInstagram } from "@/lib/instagram/audio";
+import { sincronizarPerfilContatoInstagram } from "@/lib/instagram/perfil-contato";
 
 type InstagramWebhookEvent = {
-  sender?: { id?: string };
+  sender?: { id?: string; username?: string; name?: string };
   recipient?: { id?: string };
   timestamp?: number;
   postback?: { mid?: string; title?: string; payload?: string };
@@ -109,7 +110,7 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
         p_mid: message.mid,
         p_conteudo: conteudo,
         p_tipo: tipo,
-        p_username: null,
+        p_username: item.sender.username || null,
         p_ocorrido_em: new Date(timestampMs).toISOString(),
       });
       if (registrarError) throw registrarError;
@@ -123,6 +124,17 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       const texto = message.text || "";
       const senderId = item.sender.id;
       const mid = message.mid;
+      // Perfil não faz parte do webhook de todas as contas: consultar o IGSID
+      // com o token oficial da integração, sem atrasar a resposta à Meta.
+      after(async () => {
+        try {
+          await sincronizarPerfilContatoInstagram(integracaoId, senderId);
+        } catch (err) {
+          console.warn("[INSTAGRAM PERFIL] Consulta não concluiu", {
+            integracaoId, erro: err instanceof Error ? err.name : "inesperado",
+          });
+        }
+      });
       const payloadResposta = message.quick_reply?.payload || postback?.payload || null;
       const anexoRecebido = anexo?.payload?.url && ["imagem","documento"].includes(tipo)
         ? { tipo, url: anexo.payload.url } : null;

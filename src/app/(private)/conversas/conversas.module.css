@@ -8559,3 +8559,30 @@ a.buttonMessageOption:hover {
   .chatLeadBadgeConvertido { --lead-accent: #86efac; }
   .chatLeadBadgePerdido { --lead-accent: #fdba74; }
 }
+
+/* Canal Instagram: identificação acessível mesmo com vários atendimentos. */
+.integrationMiniBadgeInstagram {
+  color: var(--crm-text);
+  border-color: var(--crm-border);
+  gap: 5px;
+}
+
+.conversationAvatar {
+  position: relative;
+}
+
+.conversationAvatarInstagramIcon {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #7c3aed, #db2777, #f97316);
+  border: 2px solid var(--conversationItem);
+  box-sizing: border-box;
+}

@@ -11,6 +11,7 @@ import {
 } from "@/lib/agendas/agenda-service-core";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { calendarSupportsInstagram } from "@/lib/agendas/integration-scope";
+import { listaHorariosInstagram } from "@/lib/instagram/agenda-texto";
 import type { ContextoOperacoesInstagram } from "@/lib/instagram/fluxos-operacoes";
 
 export type AgendaContextoInstagram = {
@@ -22,11 +23,6 @@ export type AgendaContextoInstagram = {
   agendamentoId?: string;
 };
 
-function montarSlotsTexto(slots: AgendaSlot[]) {
-  return slots.slice(0,10).map((slot,i) =>
-    (i+1) + " - " + slot.label
-  ).join("\n");
-}
 
 export async function listarAgendamentosContatoInstagram(ctx: ContextoOperacoesInstagram) {
   const db = getSupabaseAdmin();
@@ -83,7 +79,7 @@ export async function solicitarHorariosInstagram(
     "Estes são os horários disponíveis. Responda com o número da opção:");
   return {
     ok:true as const,
-    mensagem:inserirData(msg, dataNova)+"\n\n"+montarSlotsTexto(slots),
+    mensagem:inserirData(msg, dataNova)+"\n\n"+listaHorariosInstagram(slots),
     agenda:{agendaId,agendaNome:agenda.nome||"",data:interpretacao.data,slots} as AgendaContextoInstagram,
   };
 }

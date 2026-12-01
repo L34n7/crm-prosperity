@@ -5,6 +5,7 @@ import {
   respostaContingenciaSupabase,
 } from "@/lib/operacional/contingencia-supabase";
 import { revisarAssinaturasInstagramPiloto } from "@/lib/instagram/webhook-health";
+import { sincronizarPerfisPendentesInstagram } from "@/lib/instagram/perfil-contato";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,13 @@ export async function GET(request: Request) {
   }
   try {
     const resultado = await revisarAssinaturasInstagramPiloto();
-    return NextResponse.json({ ok: true, ...resultado }, {
+    const perfisConsultados = await sincronizarPerfisPendentesInstagram().catch((error) => {
+      console.warn("[CRON INSTAGRAM PERFIL] Falha isolada", {
+        causa: error instanceof Error ? error.name : "inesperada",
+      });
+      return 0;
+    });
+    return NextResponse.json({ ok: true, ...resultado, perfis_consultados: perfisConsultados }, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

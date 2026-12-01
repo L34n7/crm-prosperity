@@ -438,11 +438,44 @@ export async function GET(request: Request) {
       usuario.empresa_id,
       conversasComDisparos
     );
-    const ultimaConversa = conversas[conversas.length - 1] || null;
+    // O RPC de listagem retorna a conversa canônica, sem o vínculo Instagram.
+    // Buscar os vínculos por ID mantém a paginação e os filtros originais.
+    const idsInstagram = conversas.filter((c) => c.canal === "instagram").map((c) => c.id);
+    let conversasResposta = conversas;
+    if (idsInstagram.length > 0) {
+      const {data: vinculos, error: erroVinculos} = await supabaseAdmin.from("conversas")
+        .select("id, integracao_instagram_id")
+        .eq("empresa_id", usuario.empresa_id).eq("canal", "instagram")
+        .in("id", idsInstagram);
+      if (erroVinculos) throw erroVinculos;
+      const integracaoIds = Array.from(new Set(
+        (vinculos || []).map((item) => String(item.integracao_instagram_id || "")).filter(Boolean)
+      ));
+      const {data: integracoes, error: erroIntegracoes} = integracaoIds.length
+        ? await supabaseAdmin.from("integracoes_instagram")
+            .select("id,nome_conexao,username")
+            .eq("empresa_id", usuario.empresa_id).in("id", integracaoIds)
+        : {data:[],error:null};
+      if (erroIntegracoes) throw erroIntegracoes;
+      const porConversa = new Map((vinculos || []).map((item) => [item.id, item.integracao_instagram_id]));
+      const nomes = new Map((integracoes || []).map((item) => [
+        item.id, item.nome_conexao || (item.username ? "@" + item.username : "Instagram"),
+      ]));
+      conversasResposta = conversas.map((conversa) => {
+        if (conversa.canal !== "instagram") return conversa;
+        const idIntegracao = porConversa.get(conversa.id);
+        return {
+          ...conversa,
+          integracao_instagram_id: idIntegracao || null,
+          integracao_instagram_nome: idIntegracao ? nomes.get(idIntegracao) || "Instagram" : "Instagram",
+        };
+      });
+    }
+    const ultimaConversa = conversasResposta[conversasResposta.length - 1] || null;
 
     return NextResponse.json({
       ok: true,
-      conversas,
+      conversas: conversasResposta,
       ...(totaisChips ? { totais_chips: totaisChips } : {}),
       pagination: {
         limit: limite,

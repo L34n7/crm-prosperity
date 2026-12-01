@@ -141,6 +141,18 @@ import {
   EtiquetaCor,
 } from "./ConversationMessageComponents";
 
+function IconeInstagram({ tamanho = 13 }: { tamanho?: number }) {
+  return (
+    <svg width={tamanho} height={tamanho} viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="2" width="20" height="20" rx="6" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="18" cy="6" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), {
   ssr: false,
   loading: () => <span>Carregando emojis...</span>,
@@ -8058,8 +8070,10 @@ const templateFooterTexto = useMemo(() => {
                         const integracaoConversa = obterIntegracaoConversa(c);
                         const posicaoIntegracao = Number(obterPosicaoIntegracaoConversa(c));
 
-                        const nomeIntegracao =
-                          integracaoConversa?.nome_conexao || `Número ${posicaoIntegracao}`;
+                        const ehInstagram = c.canal === "instagram";
+                        const nomeIntegracao = ehInstagram
+                          ? c.integracao_instagram_nome || "Instagram"
+                          : integracaoConversa?.nome_conexao || `Número ${posicaoIntegracao}`;
 
                         return (
                             <button
@@ -8070,6 +8084,11 @@ const templateFooterTexto = useMemo(() => {
                     >
                       <div className={styles.conversationAvatar}>
                         {getIniciais(c.contatos?.nome)}
+                        {c.canal === "instagram" && (
+                          <span className={styles.conversationAvatarInstagramIcon} aria-label="Instagram">
+                            <IconeInstagram tamanho={12} />
+                          </span>
+                        )}
                       </div>
 
                       <div className={styles.conversationMain}>
@@ -8138,15 +8157,15 @@ const templateFooterTexto = useMemo(() => {
                             </span>
                           )}
 
-                          {integracoesWhatsapp.length > 1 &&
-                            integracaoConversa && (
-                              <span
-                                className={styles.integrationMiniBadge}
-                                title={nomeIntegracao}
-                              >
-                                {limitarTexto(nomeIntegracao, 15)}
-                              </span>
-                            )}
+                          {(ehInstagram || (integracoesWhatsapp.length > 1 && integracaoConversa)) && (
+                            <span
+                              className={`${styles.integrationMiniBadge} ${ehInstagram ? styles.integrationMiniBadgeInstagram : ""}`}
+                              title={nomeIntegracao}
+                            >
+                              {ehInstagram && <IconeInstagram tamanho={13} />}
+                              {limitarTexto(nomeIntegracao, 20)}
+                            </span>
+                          )}
                         </div>
                       </div>
                             </button>
@@ -8249,12 +8268,14 @@ const templateFooterTexto = useMemo(() => {
                               </div>
                               <p className={styles.chatSubtitle}>
                                 {conversaSelecionada.contatos?.telefone || "Sem telefone"}
-                                {obterIntegracaoConversa(conversaSelecionada)
-                                  ? ` - ${
-                                      obterIntegracaoConversa(conversaSelecionada)
-                                        ?.nome_conexao || "WhatsApp"
-                                    }`
-                                  : ""}
+                                {conversaSelecionada.canal === "instagram"
+                                  ? ` - ${conversaSelecionada.integracao_instagram_nome || "Instagram"}`
+                                  : obterIntegracaoConversa(conversaSelecionada)
+                                    ? ` - ${
+                                        obterIntegracaoConversa(conversaSelecionada)
+                                          ?.nome_conexao || "WhatsApp"
+                                      }`
+                                    : ""}
                               </p>
                             </div>
                           </button>
