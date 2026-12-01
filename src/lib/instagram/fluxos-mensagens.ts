@@ -187,6 +187,55 @@ export async function enviarTextoFluxoInstagram(
   return mid;
 }
 
+/**
+ * Button Template: mantém os botões no cartão da mensagem do Instagram
+ * (como no Direct nativo). O webhook messaging_postbacks devolve o payload.
+ * Se a conta/versão da Meta não aceitar o template, reaproveita Quick Replies
+ * e, por último, a lista numerada já suportada pelo executor.
+ */
+export async function enviarBotoesFluxoInstagram(
+  ctx: ContextoEnvioInstagram,
+  texto: string,
+  opcoes: OpcaoInstagram[],
+) {
+  const pergunta = texto.trim() || "Selecione uma opção:";
+  const permiteTemplate = pergunta.length <= 640 &&
+    opcoes.length >= 1 && opcoes.length <= 3 &&
+    opcoes.every((opcao) =>
+      opcao.titulo.length >= 1 && opcao.titulo.length <= 20 &&
+      opcao.valor.length >= 1 && opcao.valor.length <= 1000
+    );
+  if (!permiteTemplate) {
+    return enviarTextoFluxoInstagram(ctx, pergunta, opcoes);
+  }
+
+  let mid: string;
+  try {
+    mid = await chamarSendApi(ctx, {
+      attachment: {
+        type: "template",
+        payload: {
+          template_type: "button",
+          text: pergunta,
+          buttons: opcoes.map((opcao) => ({
+            type: "postback",
+            title: opcao.titulo,
+            payload: opcao.valor,
+          })),
+        },
+      },
+    });
+  } catch {
+    console.info("[INSTAGRAM FLUXO] Button Template indisponível; tentando respostas rápidas.", {
+      fluxoId: ctx.fluxoId, noId: ctx.noId,
+    });
+    return enviarTextoFluxoInstagram(ctx, pergunta, opcoes);
+  }
+
+  await registrarMensagem(ctx, { tipo: "texto", conteudo: pergunta }, mid);
+  return mid;
+}
+
 export async function enviarMidiaFluxoInstagram(
   ctx: ContextoEnvioInstagram,
   tipo: "image" | "video" | "audio" | "file",
