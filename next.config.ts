@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
     "/api/webhooks/instagram": [
       "./node_modules/ffmpeg-static/ffmpeg",
     ],
+    "/api/worker/processar-agente-ia": [
+      "./node_modules/ffmpeg-static/ffmpeg",
+    ],
   },
   async redirects() {
     return [

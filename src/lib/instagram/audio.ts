@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { normalizarCaminhoBinarioFfmpeg } from "@/lib/instagram/ffmpeg-path";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { buscarIntegracaoInstagram, tokenInstagramAtivo, EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { transcreverAudioComIA } from "@/lib/ia/transcrever-audio";
@@ -94,11 +95,16 @@ export async function transcreverMensagemAudioInstagram(params: {
   return transcricao;
 }
 
-function ffmpegPath() {
+async function ffmpegPath() {
   const resolved = require("ffmpeg-static") as string | null;
   if (!resolved) throw new Error("FFmpeg indisponível para converter áudio Instagram.");
-  return resolved.startsWith("ROOT/")
-    ? path.join(process.cwd(),resolved.replace(/^ROOT\//,"")) : resolved;
+  const caminho = normalizarCaminhoBinarioFfmpeg(resolved, process.cwd());
+  try {
+    await fs.access(caminho);
+  } catch {
+    throw new Error("Binário FFmpeg não incluído no ambiente de execução do Instagram.");
+  }
+  return caminho;
 }
 
 async function converterAudioM4a(buffer: Buffer, extensao: string) {
@@ -107,8 +113,9 @@ async function converterAudioM4a(buffer: Buffer, extensao: string) {
   const entrada = path.join(pasta,"entrada"+ext),saida = path.join(pasta,"saida.m4a");
   try {
     await fs.writeFile(entrada,buffer);
+    const ffmpegBinario = await ffmpegPath();
     await new Promise<void>((resolve,reject) => {
-      const processo = spawn(ffmpegPath(),[
+      const processo = spawn(ffmpegBinario,[
         "-hide_banner","-loglevel","error","-i",entrada,"-vn","-map","0:a:0",
         "-ac","1","-ar","44100","-c:a","aac","-b:a","128k",
         "-movflags","+faststart","-f","mp4","-y",saida,
