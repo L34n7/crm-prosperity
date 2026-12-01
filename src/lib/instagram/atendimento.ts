@@ -8,6 +8,8 @@ import { executarFluxoCompartilhadoInstagram, retomarFluxoInstagram } from "@/li
 import { transcreverMensagemAudioInstagram } from "@/lib/instagram/audio";
 import { sincronizarPerfilContatoInstagram } from "@/lib/instagram/perfil-contato";
 import { rotearMensagemAgenteInstagram } from "@/lib/agentes-ia/roteamento-instagram";
+import { idsStoryMensagemInstagram } from "@/lib/instagram/story-origem";
+import { resolverStoryMensagemInstagram } from "@/lib/instagram/story-resolver";
 
 type InstagramWebhookEvent = {
   sender?: { id?: string; username?: string; name?: string };
@@ -17,8 +19,10 @@ type InstagramWebhookEvent = {
   message?: {
     mid?: string; text?: string; is_echo?: boolean; is_unsupported?: boolean;
     quick_reply?: { payload?: string };
-    reply_to?: { story?: { id?: string; url?: string } };
-    attachments?: Array<{ type?: string; payload?: { url?: string } }>;
+    reply_to?: { story?: { id?: string; url?: string }; story_id?: string };
+    story?: { id?: string } | Array<{ id?: string }>;
+    story_id?: string;
+    attachments?: Array<{ type?: string; payload?: { url?: string; story_id?: string; story?: { id?: string } } }>;
   };
 };
 type InstagramWebhookChange = {
@@ -120,8 +124,8 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       // A resposta a um nó aguardando tem prioridade sobre novos gatilhos.
       // O evento sempre é gravado ANTES; o fluxo roda em after() sem atrasar o 200.
       const integracaoId = integracao.id;
-      const storyId = String(message.reply_to?.story?.id || "").trim() || null;
-      const evento = message.reply_to?.story ? "story_reply" as const : "direct" as const;
+      const idsStoryWebhook = idsStoryMensagemInstagram(message);
+      const evento = idsStoryWebhook.length ? "story_reply" as const : "direct" as const;
       const chaveEvento = "dm:" + message.mid;
       const texto = message.text || "";
       const senderId = item.sender.id;
@@ -155,7 +159,8 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             const eventoFluxo = {
               integracaoId, senderId, mid, mensagem: textoRecebido,
               payload: payloadResposta, anexo: anexoRecebido,
-              storyId,
+              storyId: idsStoryWebhook[0] || null,
+              storyIds:idsStoryWebhook,
             };
             // Arbitragem compartilhada: afinidade/agente Geral por gatilho,
             // ou Econômico quando a resposta saiu do nó aguardando.
@@ -168,9 +173,29 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             // O fluxo já aguardando uma resposta sempre tem prioridade.
             const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
             if (respondeuFluxo) return;
-            // Story selecionado no gatilho ganha da palavra-chave geral e
-            // do fallback da IA; uma resposta comum no Direct não é Story.
-            if (storyId && textoRecebido.trim()) {
+            // O webhook não preenche reply_to.story em todos os formatos
+            // recebidos pelo Instagram. Quando há gatilhos de Story ativos,
+            // verificar também a referência na própria mensagem da API Graph.
+            // Somente um Story identificado pode superar uma palavra geral.
+            const origemStory=await resolverStoryMensagemInstagram({
+              integracaoId,mid,mensagem:message,
+            });
+            eventoFluxo.storyId=origemStory.id;
+            eventoFluxo.storyIds=origemStory.ids;
+            const {error:erroContextoStory}=await db.rpc(
+              "instagram_registrar_contexto_story",{
+                p_integracao_id:integracaoId,p_mid:mid,
+                p_story_id:origemStory.id,p_origem:origemStory.origem,
+              });
+            if(erroContextoStory)console.warn("[INSTAGRAM STORY] Contexto não registrado",{
+              codigo:erroContextoStory.code,
+            });
+            if(origemStory.consultaGraph||origemStory.ids.length)console.info(
+              "[INSTAGRAM STORY] Diagnóstico de origem",{
+                origem:origemStory.origem,comStory:origemStory.ids.length>0,
+                idsCapturados:origemStory.ids.length,consultouGraph:origemStory.consultaGraph,
+              });
+            if (origemStory.ids.length && textoRecebido.trim()) {
               const fluxoStory = await executarFluxoCompartilhadoInstagram(
                 eventoFluxo,{apenasStoryEspecifico:true});
               if (fluxoStory) return;
@@ -183,7 +208,9 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             if (agenteTratou) return;
             if (!textoRecebido.trim()) return;
             const tratadaPorRegra = await executarAutomacaoInstagram({
-              integracaoId, evento, chaveEvento, texto: textoRecebido, senderId,
+              integracaoId,
+              evento:origemStory.ids.length?"story_reply":evento,
+              chaveEvento, texto: textoRecebido, senderId,
             });
             if (!tratadaPorRegra) {
               await executarFluxoCompartilhadoInstagram(eventoFluxo);

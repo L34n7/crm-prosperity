@@ -31,12 +31,15 @@ export function correspondePalavraInstagram(gatilho: GatilhoComStory, texto: str
 // Mensagens enviadas no Direct e no WhatsApp nunca acionam Story.
 export function escolherGatilhoInstagram(
   gatilhos: readonly GatilhoComStory[],
-  entrada: { texto: string; integracaoId: string; storyId?: string | null },
+  entrada: { texto: string; integracaoId: string;
+    storyId?: string | null; storyIds?: string[] | null },
 ): { gatilho: GatilhoComStory; prioridade: "story" | "story_geral" | "palavra" } | null {
-  const storyId = String(entrada.storyId || "").trim();
-  if (storyId) {
+  const storyIds=[...new Set([
+    entrada.storyId,...(entrada.storyIds||[]),
+  ].map(v=>String(v||"").trim()).filter(Boolean))];
+  if (storyIds.length) {
     const exato = gatilhos.find((g) =>
-      g.instagram_story_id === storyId &&
+      storyIds.includes(String(g.instagram_story_id || "")) &&
       g.instagram_integracao_id === entrada.integracaoId &&
       correspondePalavraInstagram(g, entrada.texto));
     if (exato) return {gatilho:exato,prioridade:"story"};

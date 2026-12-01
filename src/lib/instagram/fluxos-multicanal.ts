@@ -63,6 +63,7 @@ type EventoInstagram = {
   integracaoId: string; senderId: string; mid: string;
   mensagem: string; payload?: string | null;
   storyId?: string | null;
+  storyIds?: string[];
   anexo?: { tipo: string; url: string } | null;
 };
 type Contexto = {
@@ -645,7 +646,7 @@ export async function executarFluxoCompartilhadoInstagram(
   opcoes:{apenasStoryEspecifico?:boolean}={},
 ):Promise<boolean> {
   if(!evento.mid||!evento.mensagem.trim())return false;
-  if(opcoes.apenasStoryEspecifico&&!evento.storyId)return false;
+  if(opcoes.apenasStoryEspecifico&&!evento.storyId&&!evento.storyIds?.length)return false;
   const ctx=await carregarContexto(evento);
   if(!ctx)return false;
   const db=getSupabaseAdmin();
@@ -673,6 +674,7 @@ export async function executarFluxoCompartilhadoInstagram(
   if(errog)throw errog;
   const selecao=escolherGatilhoInstagram((gatilhos||[]) as Gatilho[],{
     texto:evento.mensagem,integracaoId:evento.integracaoId,storyId:evento.storyId,
+    storyIds:evento.storyIds,
   });
   if(opcoes.apenasStoryEspecifico && (!selecao||selecao.prioridade==="palavra")) return false;
   const fluxo=selecao
