@@ -28,6 +28,7 @@ type AgenteRoteamento = {
   fluxos_ids?: string[] | null;
   fallback_exclusivo?: boolean | null;
   integracoes_whatsapp_ids?: string[] | null;
+  atende_whatsapp?: boolean | null;
   debounce_ms?: number | null;
   created_at?: string | null;
 };
@@ -78,6 +79,7 @@ function conversaEstaComHumano(conversa: any) {
 }
 
 function agentePermiteIntegracao(agente: AgenteRoteamento, integracaoId?: string | null) {
+  if (agente.atende_whatsapp === false) return false;
   const ids = Array.isArray(agente.integracoes_whatsapp_ids)
     ? agente.integracoes_whatsapp_ids.filter(Boolean)
     : [];
@@ -401,7 +403,7 @@ export async function interceptarMensagemAgenteIa(input: AutomationEngineInput) 
   const { data: agentes, error: agentesError } = await supabaseAdmin
     .from("agentes_ia")
     .select(
-      "id, empresa_id, nome, status, modo_atendimento, fluxos_ids, fallback_exclusivo, integracoes_whatsapp_ids, debounce_ms, created_at"
+      "id, empresa_id, nome, status, modo_atendimento, fluxos_ids, fallback_exclusivo, integracoes_whatsapp_ids, atende_whatsapp, debounce_ms, created_at"
     )
     .eq("empresa_id", input.empresaId)
     .eq("status", "ativo")

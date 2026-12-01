@@ -3,8 +3,9 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { resolverAtribuicaoTransferencia } from "@/lib/conversas/resolver-atribuicao-transferencia";
 import { fluxoPermiteIntegracaoWhatsapp } from "@/lib/automacoes/normalizar-configuracao-fluxo";
 import { executarNo } from "@/lib/automacoes/process-automation-engine-agenda";
-import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp/send-text-message";
+import { enviarTextoCanalAgente } from "@/lib/agentes-ia/canal-envio";
+import { executarFluxoPorIdInstagram } from "@/lib/instagram/fluxos-multicanal";
+import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -86,34 +87,9 @@ export async function enviarMensagemContingencia(params: {
   const texto = String(params.texto || "").trim();
   if (!texto || !params.numeroDestino) return { ok: true, ignorada: true };
 
-  const { data: conversa, error: conversaError } = await supabaseAdmin
-    .from("conversas")
-    .select("integracao_whatsapp_id")
-    .eq("empresa_id", params.empresaId)
-    .eq("id", params.conversaId)
-    .maybeSingle();
-  if (conversaError || !conversa?.integracao_whatsapp_id) {
-    throw new Error("Conversa sem integração WhatsApp para enviar a contingência.");
-  }
-
-  const { data: integracao, error: integracaoError } = await supabaseAdmin
-    .from("integracoes_whatsapp")
-    .select("id, phone_number_id, token_ref, config_json")
-    .eq("empresa_id", params.empresaId)
-    .eq("id", conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (integracaoError || !integracao?.phone_number_id) {
-    throw new Error("Integração WhatsApp indisponível para a contingência.");
-  }
-
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token do WhatsApp indisponível para a contingência.");
-
-  const envio = await sendWhatsAppTextMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: params.numeroDestino,
-    body: texto,
+  const envio = await enviarTextoCanalAgente({
+    empresaId:params.empresaId,conversaId:params.conversaId,
+    numeroDestino:params.numeroDestino,texto,
   });
 
   const protocolo = await buscarOuCriarProtocolo({
@@ -206,7 +182,7 @@ async function executarFluxoFallback(agente: AgenteContingencia, pendencia: Pend
       .maybeSingle(),
     supabaseAdmin
       .from("conversas")
-      .select("id, integracao_whatsapp_id")
+      .select("id, canal, integracao_whatsapp_id, integracao_instagram_id")
       .eq("empresa_id", pendencia.empresa_id)
       .eq("id", pendencia.conversa_id)
       .maybeSingle(),
@@ -217,6 +193,25 @@ async function executarFluxoFallback(agente: AgenteContingencia, pendencia: Pend
   }
   if (conversaError || !conversa) {
     return { ok: false, tipo: "fluxo", error: conversaError?.message || "Conversa não encontrada." };
+  }
+  if (conversa.canal === "instagram") {
+    const integracaoId=conversa.integracao_instagram_id;
+    if (!integracaoId || !escopoInstagramDoFluxo(fluxo.configuracao_json).includes(integracaoId)) {
+      return {ok:false,tipo:"fluxo",error:"Fluxo de contingência não habilitado no Instagram."};
+    }
+    const {data:destino}=await supabaseAdmin.from("instagram_contatos")
+      .select("instagram_sender_id")
+      .eq("empresa_id",pendencia.empresa_id).eq("contato_id",pendencia.contato_id)
+      .eq("integracao_instagram_id",integracaoId).maybeSingle();
+    if(!destino?.instagram_sender_id) {
+      return {ok:false,tipo:"fluxo",error:"Perfil Instagram não localizado para contingência."};
+    }
+    const iniciou=await executarFluxoPorIdInstagram({
+      integracaoId, senderId:destino.instagram_sender_id,
+      mid:"ia-fallback:"+pendencia.id,
+      mensagem:pendencia.conteudo_agregado||"Retomada de atendimento",
+    },fluxo.id);
+    return {ok:iniciou,tipo:"fluxo",error:iniciou?null:"O fluxo Instagram não pôde ser iniciado."};
   }
   if (!fluxoPermiteIntegracaoWhatsapp(fluxo.configuracao_json, conversa.integracao_whatsapp_id)) {
     return { ok: false, tipo: "fluxo", error: "O fluxo de fallback não está habilitado para a integração desta conversa." };

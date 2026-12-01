@@ -7,6 +7,7 @@ import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
 import { executarFluxoCompartilhadoInstagram, retomarFluxoInstagram } from "@/lib/instagram/fluxos-multicanal";
 import { transcreverMensagemAudioInstagram } from "@/lib/instagram/audio";
 import { sincronizarPerfilContatoInstagram } from "@/lib/instagram/perfil-contato";
+import { rotearMensagemAgenteInstagram } from "@/lib/agentes-ia/roteamento-instagram";
 
 type InstagramWebhookEvent = {
   sender?: { id?: string; username?: string; name?: string };
@@ -154,6 +155,20 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
               integracaoId, senderId, mid, mensagem: textoRecebido,
               payload: payloadResposta, anexo: anexoRecebido,
             };
+            // Arbitragem compartilhada: afinidade/agente Geral por gatilho,
+            // ou Econômico quando a resposta saiu do nó aguardando.
+            // Mídias sem legenda também são solicitações válidas para a IA:
+            // o processamento de imagem/arquivo continua usando o anexo real
+            // registrado na mensagem, e não uma descrição inventada.
+            const entradaAgente = textoRecebido.trim() ||
+              (anexoRecebido?.tipo==="imagem" ? "O contato enviou uma imagem para analisar." :
+               anexoRecebido?.tipo==="documento" ? "O contato enviou um documento para analisar." : "");
+            const agenteTratou = entradaAgente ? await rotearMensagemAgenteInstagram({
+              integracaoId,senderId,mid,mensagem:entradaAgente,payload:payloadResposta,
+              tipoMensagem:tipo==="imagem"?"imagem":tipo==="audio"?"audio":
+                tipo==="documento"?"documento":tipo==="video"?"video":"texto",
+            }) : false;
+            if (agenteTratou) return;
             const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
             if (respondeuFluxo) return;
             if (!textoRecebido.trim()) return;

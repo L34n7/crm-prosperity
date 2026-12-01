@@ -11,8 +11,7 @@ import {
   listarSlotsDisponiveis,
 } from "@/lib/agendas/agenda-service";
 import { sincronizarAgendamentoGoogleCalendar } from "@/lib/agendas/google-calendar";
-import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp/send-text-message";
+import { enviarTextoCanalAgente } from "@/lib/agentes-ia/canal-envio";
 import { detectarAutomacaoExterna } from "./protecao-automacao-externa";
 import {
   agendarFollowupAgenteIa,
@@ -774,27 +773,11 @@ async function salvarEstado(ctx: Ctx, estado: Estado) {
 
 async function enviar(ctx: Ctx, texto: string) {
   const conversa = await garantirAutomacaoAtiva(ctx);
-  if (!conversa.integracao_whatsapp_id || !ctx.pendencia.numero_destino) {
-    throw new Error("Conversa sem integração ou destino.");
-  }
-
-  const { data: integracao, error } = await db
-    .from("integracoes_whatsapp")
-    .select("id, phone_number_id, config_json, token_ref")
-    .eq("empresa_id", ctx.pendencia.empresa_id)
-    .eq("id", conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!integracao?.phone_number_id) throw new Error("Integração WhatsApp inválida.");
-
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token do WhatsApp indisponível.");
-
-  const envio = await sendWhatsAppTextMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: ctx.pendencia.numero_destino,
-    body: texto,
+  if (!ctx.pendencia.numero_destino) throw new Error("Conversa sem destino para a IA.");
+  const envio=await enviarTextoCanalAgente({
+    empresaId:ctx.pendencia.empresa_id,
+    conversaId:ctx.pendencia.conversa_id,
+    numeroDestino:ctx.pendencia.numero_destino,texto,
   });
 
   const agora = new Date().toISOString();

@@ -3,8 +3,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { envioAutomaticoEstaBloqueado, MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 } from "@/lib/whatsapp/bloqueio-automatico-conversa";
 import { automacoesEmpresaEstaoBloqueadas } from "@/lib/assinaturas/bloqueio-operacional";
-import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
-import { sendWhatsAppMediaMessage } from "@/lib/whatsapp/send-media-message";
+import { enviarMidiaCanalAgente } from "@/lib/agentes-ia/canal-envio";
 import { publicarMensagemEnviadaRegistrada } from "@/lib/rotinas-automacao/mensagem-enviada-dispatch";
 
 const supabase = getSupabaseAdmin();
@@ -31,7 +30,7 @@ export async function enviarMaterialDoAgente(params: Parametros) {
       .eq("id", params.midiaId)
       .maybeSingle(),
     supabase.from("conversas")
-      .select("id,integracao_whatsapp_id")
+      .select("id,canal,integracao_whatsapp_id,integracao_instagram_id")
       .eq("empresa_id", empresaId)
       .eq("id", conversaId)
       .maybeSingle(),
@@ -43,8 +42,9 @@ export async function enviarMaterialDoAgente(params: Parametros) {
   if (!midia?.url || !["imagem", "video", "audio", "arquivo"].includes(midia.tipo)) {
     return { ok: false, error: "Material indisponível na biblioteca desta empresa." };
   }
-  if (!conversa?.integracao_whatsapp_id) {
-    return { ok: false, error: "Conversa sem integração WhatsApp válida." };
+  if (!conversa || (conversa.canal === "instagram"
+    ? !conversa.integracao_instagram_id : !conversa.integracao_whatsapp_id)) {
+    return {ok:false,error:"Integração do canal não encontrada."};
   }
 
   // Evita reenviar o mesmo arquivo por reformulação ou nova rodada da IA.
@@ -89,20 +89,6 @@ export async function enviarMaterialDoAgente(params: Parametros) {
     }
   }
 
-  const { data: integracao, error: erroIntegracao } = await supabase
-    .from("integracoes_whatsapp")
-    .select("id,phone_number_id,token_ref,config_json")
-    .eq("empresa_id", empresaId)
-    .eq("id", conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (erroIntegracao) throw new Error(erroIntegracao.message);
-  if (!integracao?.phone_number_id) {
-    return { ok: false, error: "Integração WhatsApp indisponível." };
-  }
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) {
-    return { ok: false, error: "Token do WhatsApp indisponível." };
-  }
   if (await automacoesEmpresaEstaoBloqueadas(empresaId)) {
     return { ok: false, error: "Envio bloqueado pela assinatura da empresa." };
   }
@@ -111,13 +97,9 @@ export async function enviarMaterialDoAgente(params: Parametros) {
     return { ok: false, error: MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 };
   }
   const tipoMensagem = (midia.tipo === "arquivo" ? "documento" : midia.tipo) as TipoMensagem;
-  const envio = await sendWhatsAppMediaMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: params.numeroDestino,
-    tipoMensagem,
-    mediaUrl: midia.url,
-    fileName: tipoMensagem === "documento" ? midia.nome : null,
+  const envio = await enviarMidiaCanalAgente({
+    empresaId,conversaId,numeroDestino:params.numeroDestino,
+    tipo:tipoMensagem,url:midia.url,nome:midia.nome,
   });
   const { data: protocolo } = await supabase
     .from("conversa_protocolos")

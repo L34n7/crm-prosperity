@@ -17,6 +17,8 @@ import { listarGruposDistribuicao } from "@/lib/agendas/capacidade";
 import { DELAY_DINAMICO_PADRAO, normalizarDelayDinamico } from "@/lib/agentes-ia/delay-dinamico";
 import { TAMANHO_MENSAGENS_PADRAO, normalizarTamanhoMensagens } from "@/lib/agentes-ia/tamanho-mensagens";
 import { obterGrupoDistribuicao } from "@/lib/agendas/distribuicao";
+import { podeAcessarInstagram } from "@/lib/instagram/config";
+import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
 
 const supabaseAdmin = getSupabaseAdmin();
 const MODELO_PADRAO = "gpt-5.6-luna";
@@ -540,6 +542,8 @@ async function validarAtivacaoRoteamento(params: {
   agenteId: string;
   modo: ModoAtendimento;
   integracoes: string[];
+  integracoesInstagram: string[];
+  atendeWhatsapp: boolean;
   fluxos: string[];
   fallbackExclusivo: boolean;
   gatilhos: GatilhoBody[];
@@ -572,7 +576,7 @@ async function validarAtivacaoRoteamento(params: {
   const { data: outros, error } = await supabaseAdmin
     .from("agentes_ia")
     .select(
-      "id, nome, modo_atendimento, fluxos_ids, fallback_exclusivo, integracoes_whatsapp_ids"
+      "id, nome, modo_atendimento, fluxos_ids, fallback_exclusivo, integracoes_whatsapp_ids, integracoes_instagram_ids, atende_whatsapp"
     )
     .eq("empresa_id", params.empresaId)
     .eq("status", "ativo")
@@ -583,14 +587,15 @@ async function validarAtivacaoRoteamento(params: {
     const conflito = (outros || []).find(
       (item) =>
         normalizarModo(item.modo_atendimento) === "economico" &&
-        escoposConflitam(params.integracoes, idsString(item.integracoes_whatsapp_ids)) &&
+        ((params.atendeWhatsapp && item.atende_whatsapp !== false && escoposConflitam(params.integracoes, idsString(item.integracoes_whatsapp_ids))) ||
+          params.integracoesInstagram.some((id)=>idsString(item.integracoes_instagram_ids).includes(id))) &&
         fluxosConflitam(params.fluxos, idsString(item.fluxos_ids))
     );
     if (conflito) {
       return {
         ok: false as const,
         code: "AGENTE_ECONOMICO_FLUXO_CONFLITANTE",
-        error: `O agente “${conflito.nome}” já está ativo para o mesmo fluxo e integração. Cada combinação fluxo + WhatsApp pode ter apenas um agente Econômico.`,
+        error: `O agente “${conflito.nome}” já está ativo para o mesmo fluxo e integração. Cada combinação fluxo + integração, no WhatsApp ou Instagram, pode ter apenas um agente Econômico.`,
       };
     }
   }
@@ -599,7 +604,8 @@ async function validarAtivacaoRoteamento(params: {
     const gerais = (outros || []).filter(
       (item) =>
         normalizarModo(item.modo_atendimento) === "geral" &&
-        escoposConflitam(params.integracoes, idsString(item.integracoes_whatsapp_ids))
+        ((params.atendeWhatsapp && item.atende_whatsapp !== false && escoposConflitam(params.integracoes, idsString(item.integracoes_whatsapp_ids))) ||
+          params.integracoesInstagram.some((id)=>idsString(item.integracoes_instagram_ids).includes(id)))
     );
 
     if (params.fallbackExclusivo) {
@@ -608,7 +614,7 @@ async function validarAtivacaoRoteamento(params: {
         return {
           ok: false as const,
           code: "FALLBACK_GERAL_CONFLITANTE",
-          error: `O agente “${conflitoFallback.nome}” já é o fallback exclusivo neste escopo de WhatsApp.`,
+          error: `O agente “${conflitoFallback.nome}” já é o fallback exclusivo neste escopo de integração.`,
         };
       }
     }
@@ -632,7 +638,7 @@ async function validarAtivacaoRoteamento(params: {
         return {
           ok: false as const,
           code: "PALAVRA_CHAVE_AGENTE_CONFLITANTE",
-          error: `A mesma palavra-chave já está ativa no agente “${outro?.nome || "outro agente"}” para este WhatsApp.`,
+          error: `A mesma palavra-chave já está ativa no agente “${outro?.nome || "outro agente"}” para esta integração.`,
         };
       }
     }
@@ -649,6 +655,7 @@ export async function GET() {
     const [
       agentes,
       integracoesResult,
+      instagramResult,
       fluxosResult,
       setoresResult,
       agendasResult,
@@ -663,6 +670,11 @@ export async function GET() {
         .eq("empresa_id", contexto.empresaId)
         .order("posicao", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: true }),
+      podeAcessarInstagram(contexto.empresaId)
+        ? supabaseAdmin.from("integracoes_instagram")
+            .select("id,nome_conexao,username,status").eq("empresa_id",contexto.empresaId)
+            .eq("status","ativa").order("created_at",{ascending:true})
+        : Promise.resolve({data:[],error:null}),
       supabaseAdmin
         .from("automacao_fluxos")
         .select("id, nome, status")
@@ -709,6 +721,7 @@ export async function GET() {
       cotacao_configuracao: await statusConfiguracaoCotacao(contexto.empresaId),
       opcoes: {
         integracoes: integracoesResult.data || [],
+        integracoes_instagram: instagramResult.data || [],
         fluxos: fluxosResult.data || [],
         setores: (setoresResult.data || []).filter(
           (item) => item.ativo !== false && item.status !== "inativo"
@@ -791,6 +804,8 @@ export async function POST(request: Request) {
         max_mensagens_contexto: 6,
         debounce_ms: 1200,
         integracoes_whatsapp_ids: [],
+        integracoes_instagram_ids: [],
+        atende_whatsapp: true,
         metadata_json: {
           delay_dinamico: { ...DELAY_DINAMICO_PADRAO },
           tamanho_mensagens: TAMANHO_MENSAGENS_PADRAO,
@@ -906,6 +921,8 @@ export async function PATCH(request: Request) {
         agenteId: id,
         modo: normalizarModo(atual.modo_atendimento),
         integracoes: idsString(atual.integracoes_whatsapp_ids),
+        integracoesInstagram: idsString(atual.integracoes_instagram_ids),
+        atendeWhatsapp: atual.atende_whatsapp !== false,
         fluxos: idsString(atual.fluxos_ids),
         fallbackExclusivo: atual.fallback_exclusivo === true,
         gatilhos: gatilhosAtuais,
@@ -1047,7 +1064,25 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ ok: false, error: "Ação inválida." }, { status: 400 });
     }
 
-    const integracoes = idsString(body.integracoes_whatsapp_ids);
+    const integracoes = idsString(body.integracoes_whatsapp_ids ?? atual.integracoes_whatsapp_ids);
+    const integracoesInstagram = idsString(body.integracoes_instagram_ids ?? atual.integracoes_instagram_ids);
+    const atendeWhatsapp = body.atende_whatsapp === undefined
+      ? atual.atende_whatsapp !== false : booleano(body.atende_whatsapp);
+    if (!atendeWhatsapp && integracoesInstagram.length === 0) {
+      return NextResponse.json({ok:false,error:"Selecione WhatsApp ou uma conta Instagram."},{status:400});
+    }
+    if (integracoesInstagram.length > 0) {
+      if (!podeAcessarInstagram(contexto.empresaId)) {
+        return NextResponse.json({ok:false,error:"Instagram não disponível."},{status:403});
+      }
+      const {data: contas,error: erroContas} = await supabaseAdmin.from("integracoes_instagram")
+        .select("id").eq("empresa_id",contexto.empresaId).eq("status","ativa")
+        .in("id",integracoesInstagram);
+      if (erroContas) throw new Error(erroContas.message);
+      if ((contas||[]).length !== integracoesInstagram.length) {
+        return NextResponse.json({ok:false,error:"Selecione somente contas Instagram ativas da empresa."},{status:400});
+      }
+    }
     const modo = normalizarModo(body.modo_atendimento ?? atual.modo_atendimento);
     const fluxosIds = idsString(body.fluxos_ids ?? atual.fluxos_ids);
     const fallbackExclusivo = booleano(body.fallback_exclusivo ?? atual.fallback_exclusivo);
@@ -1065,6 +1100,20 @@ export async function PATCH(request: Request) {
     const gatilhos = Array.isArray(body.gatilhos)
       ? gatilhosBody(body.gatilhos)
       : await carregarGatilhosAgente(contexto.empresaId, id);
+
+    if (integracoesInstagram.length && fallbackTipo === "fluxo" && fallbackFluxoId) {
+      const {data: fluxoContingencia,error: erroFluxo} = await supabaseAdmin
+        .from("automacao_fluxos").select("configuracao_json")
+        .eq("empresa_id",contexto.empresaId).eq("id",fallbackFluxoId)
+        .eq("status","ativo").maybeSingle();
+      if(erroFluxo)throw new Error(erroFluxo.message);
+      const integraçõesDoFluxo=escopoInstagramDoFluxo(fluxoContingencia?.configuracao_json);
+      if(integracoesInstagram.some(id=>!integraçõesDoFluxo.includes(id))) {
+        return NextResponse.json({
+          ok:false,error:"O fluxo de contingência deve estar habilitado para todas as integrações Instagram selecionadas.",
+        },{status:400});
+      }
+    }
 
     const validacaoFallback = await validarFallbackReferencias({
       empresaId: contexto.empresaId,
@@ -1085,6 +1134,8 @@ export async function PATCH(request: Request) {
         agenteId: id,
         modo,
         integracoes,
+        integracoesInstagram,
+        atendeWhatsapp,
         fluxos: fluxosIds,
         fallbackExclusivo,
         gatilhos,
@@ -1308,6 +1359,8 @@ export async function PATCH(request: Request) {
       fallback_sem_contingencia_aceito:
         fallbackTipo === "nenhum" ? aceiteSemContingencia : false,
       integracoes_whatsapp_ids: integracoes,
+      integracoes_instagram_ids: integracoesInstagram,
+      atende_whatsapp: atendeWhatsapp,
       metadata_json: {
         ...metadataAtual,
         followup_inatividade: followupInatividade,

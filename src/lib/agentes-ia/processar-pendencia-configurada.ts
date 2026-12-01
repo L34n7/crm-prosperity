@@ -23,7 +23,7 @@ export async function processarPendenciaAgenteIa(
     // A fila humana nunca pode ser tomada por uma pendência antiga nem gerar novos follow-ups.
     const { data: conversaAtual, error: erroConversa } = await supabaseAdmin
       .from("conversas")
-      .select("id,status,bot_ativo,aguardando_atendente,responsavel_id")
+      .select("id,status,bot_ativo,aguardando_atendente,responsavel_id,canal")
       .eq("empresa_id", pendencia.empresa_id)
       .eq("id", pendencia.conversa_id)
       .maybeSingle();
@@ -66,10 +66,11 @@ export async function processarPendenciaAgenteIa(
       };
     }
 
-    const bloqueioService = await buscarBloqueioLimiteServiceConversa({
-      empresaId: pendencia.empresa_id,
-      conversaId: pendencia.conversa_id,
-    });
+    const bloqueioService = conversaAtual?.canal === "instagram" ? null :
+      await buscarBloqueioLimiteServiceConversa({
+        empresaId: pendencia.empresa_id,
+        conversaId: pendencia.conversa_id,
+      });
 
     if (bloqueioService?.ativo) {
       await supabaseAdmin

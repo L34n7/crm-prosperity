@@ -9,9 +9,7 @@ import { envioAutomaticoEstaBloqueado, MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 
 import { mensagemPermiteAcompanhamento, contatoPediuPausaExplicita, calcularProximaExecucaoFollowupMs } from "./followup-ciclo";
 import { automacoesContatoEstaoDesabilitadas } from "@/lib/contatos/automacoes";
 import { buscarSaldoTokensIa, registrarUsoTokensIa } from "@/lib/ia/tokens";
-import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp/send-text-message";
-import { sendWhatsAppMediaMessage } from "@/lib/whatsapp/send-media-message";
+import { enviarTextoCanalAgente, enviarMidiaCanalAgente } from "@/lib/agentes-ia/canal-envio";
 import {
   FOLLOWUP_INATIVIDADE_PADRAO,
   MAX_TENTATIVAS_FOLLOWUP,
@@ -755,36 +753,14 @@ async function enviarFollowupTexto(params: {
   // entregar envelopes internos do modelo à API do WhatsApp.
   const textoSeguro=textoFollowupSeguro(params.texto);
   if(!textoSeguro){
-    throw new Error("Follow-up descartado: resposta estruturada inválida para WhatsApp.");
+    throw new Error("Follow-up descartado: resposta estruturada inválida para o canal da conversa.");
   }
   if (await envioAutomaticoEstaBloqueado({ empresaId: params.empresaId, conversaId: params.conversaId })) {
     throw new Error(MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403);
   }
-  const { data: conversa } = await supabaseAdmin
-    .from("conversas")
-    .select("integracao_whatsapp_id")
-    .eq("empresa_id", params.empresaId)
-    .eq("id", params.conversaId)
-    .maybeSingle();
-  if (!conversa?.integracao_whatsapp_id) throw new Error("Conversa sem integração WhatsApp.");
-  const { data: integracao } = await supabaseAdmin
-    .from("integracoes_whatsapp")
-    .select("id, phone_number_id, config_json, token_ref")
-    .eq("empresa_id", params.empresaId)
-    .eq("id", conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (!integracao?.phone_number_id) throw new Error("Integração WhatsApp inválida.");
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token do WhatsApp indisponível.");
-
-  if (await envioAutomaticoEstaBloqueado({ empresaId: params.empresaId, conversaId: params.conversaId })) {
-    throw new Error(MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403);
-  }
-  const envio = await sendWhatsAppTextMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: params.numeroDestino,
-    body: textoSeguro,
+  const envio=await enviarTextoCanalAgente({
+    empresaId:params.empresaId,conversaId:params.conversaId,
+    numeroDestino:params.numeroDestino,texto:textoSeguro,
   });
   const agora = new Date().toISOString();
   const { data: protocolo } = await supabaseAdmin
@@ -845,50 +821,14 @@ async function enviarFollowupAudio(params: {
   if (await envioAutomaticoEstaBloqueado({ empresaId: params.empresaId, conversaId: params.conversaId })) {
     throw new Error(MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403);
   }
-  const [{ data: conversa }, { data: midia }] = await Promise.all([
-    supabaseAdmin
-      .from("conversas")
-      .select("integracao_whatsapp_id")
-      .eq("empresa_id", params.empresaId)
-      .eq("id", params.conversaId)
-      .maybeSingle(),
-    supabaseAdmin
-      .from("midias")
-      .select("id, nome, tipo, url, mime_type")
-      .eq("empresa_id", params.empresaId)
-      .eq("id", midiaId)
-      .eq("tipo", "audio")
-      .maybeSingle(),
-  ]);
-  if (!conversa?.integracao_whatsapp_id) {
-    throw new Error("Conversa sem integração WhatsApp.");
-  }
-  if (!midia?.id || !midia.url) {
-    throw new Error(
-      "O áudio configurado não existe mais na biblioteca de mídias da empresa.",
-    );
-  }
-
-  const { data: integracao } = await supabaseAdmin
-    .from("integracoes_whatsapp")
-    .select("id, phone_number_id, config_json, token_ref")
-    .eq("empresa_id", params.empresaId)
-    .eq("id", conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (!integracao?.phone_number_id) throw new Error("Integração WhatsApp inválida.");
-
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token do WhatsApp indisponível.");
-
-  if (await envioAutomaticoEstaBloqueado({ empresaId: params.empresaId, conversaId: params.conversaId })) {
-    throw new Error(MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403);
-  }
-  const envio = await sendWhatsAppMediaMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: params.numeroDestino,
-    tipoMensagem: "audio",
-    mediaUrl: midia.url,
+  const {data:midia,error:erroMidia}=await supabaseAdmin.from("midias")
+    .select("id,nome,tipo,url,mime_type")
+    .eq("empresa_id",params.empresaId).eq("id",midiaId).eq("tipo","audio").maybeSingle();
+  if(erroMidia)throw new Error(erroMidia.message);
+  if(!midia?.url)throw new Error("Áudio da tentativa indisponível na biblioteca.");
+  const envio=await enviarMidiaCanalAgente({
+    empresaId:params.empresaId,conversaId:params.conversaId,
+    numeroDestino:params.numeroDestino,tipo:"audio",url:midia.url,nome:midia.nome,
   });
   const agora = new Date().toISOString();
   const { data: protocolo } = await supabaseAdmin

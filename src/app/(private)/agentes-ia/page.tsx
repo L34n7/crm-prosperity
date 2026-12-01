@@ -123,6 +123,8 @@ type Agente = {
   fallback_transferencia_json?: TransferenciaFallback;
   fallback_sem_contingencia_aceito?: boolean;
   integracoes_whatsapp_ids?: string[];
+  integracoes_instagram_ids?: string[];
+  atende_whatsapp?: boolean;
   horarios?: unknown;
   metadata_json?: Record<string, unknown>;
   ferramentas: Ferramenta[];
@@ -138,6 +140,7 @@ type OpcaoIntegracao = {
   status?: string | null;
 };
 
+type OpcaoInstagram = { id:string; nome_conexao?:string|null; username?:string|null; status?:string|null; };
 type Opcao = { id: string; nome: string };
 type OpcaoAgenda = {
   id: string;
@@ -164,6 +167,7 @@ type RespostaLista = {
   cotacao_configuracao?: {pronta:boolean;pendencias:string[]};
   opcoes: {
     integracoes: OpcaoIntegracao[];
+    integracoes_instagram?: OpcaoInstagram[];
     fluxos: Opcao[];
     setores: Opcao[];
     agendas: OpcaoAgenda[];
@@ -403,6 +407,8 @@ function normalizarAgente(
 ) {
   const clone = cloneAgente(agente);
   clone.modo_atendimento = clone.modo_atendimento === "geral" ? "geral" : "economico";
+  clone.integracoes_instagram_ids = Array.isArray(clone.integracoes_instagram_ids) ? clone.integracoes_instagram_ids : [];
+  clone.atende_whatsapp = clone.atende_whatsapp !== false;
   clone.fluxos_ids = Array.isArray(clone.fluxos_ids) ? clone.fluxos_ids : [];
   clone.gatilhos = Array.isArray(clone.gatilhos) ? clone.gatilhos : [];
   clone.ferramentas = filtrarFerramentasPorNicho(clone.ferramentas || [], nicho);
@@ -454,6 +460,7 @@ export default function AgentesIaPage() {
   const [cotacaoConfigurada, setCotacaoConfigurada] = useState(false);
   const [cotacaoPendencias, setCotacaoPendencias] = useState<string[]>([]);
   const [integracoes, setIntegracoes] = useState<OpcaoIntegracao[]>([]);
+  const [integracoesInstagram, setIntegracoesInstagram] = useState<OpcaoInstagram[]>([]);
   const [fluxos, setFluxos] = useState<Opcao[]>([]);
   const [setores, setSetores] = useState<Opcao[]>([]);
   const [agendas, setAgendas] = useState<OpcaoAgenda[]>([]);
@@ -601,6 +608,7 @@ export default function AgentesIaPage() {
       setCotacaoPendencias(json.cotacao_configuracao?.pendencias||[]);
       setAgentes(agentesNormalizados);
       setIntegracoes(opcoesIntegracoes);
+      setIntegracoesInstagram(json.opcoes?.integracoes_instagram || []);
       setFluxos(json.opcoes?.fluxos || []);
       setSetores(json.opcoes?.setores || []);
       setAgendas(json.opcoes?.agendas || []);
@@ -758,6 +766,12 @@ export default function AgentesIaPage() {
         : item,
     );
     setEditor({ ...editor, ferramentas: proxima });
+  }
+
+  function alternarInstagram(id: string) {
+    if (!editor) return;
+    const atuais = editor.integracoes_instagram_ids || [];
+    setEditor({...editor,integracoes_instagram_ids:atuais.includes(id) ? atuais.filter(x=>x!==id) : [...atuais,id]});
   }
 
   function alternarIntegracao(id: string) {
@@ -970,6 +984,8 @@ export default function AgentesIaPage() {
           fallback_sem_contingencia_aceito:
             editor.fallback_sem_contingencia_aceito === true,
           integracoes_whatsapp_ids: integracoesSelecionadas,
+          integracoes_instagram_ids: editor.integracoes_instagram_ids || [],
+          atende_whatsapp: editor.atende_whatsapp !== false,
           ferramentas: filtrarFerramentasPorNicho(editor.ferramentas, nichoEmpresa),
         }),
       });
@@ -1664,44 +1680,56 @@ export default function AgentesIaPage() {
                         <div>
                           <h3>Onde e quando este agente atende</h3>
                           <p>
-                            {integracoes.length === 1
-                              ? "O único WhatsApp da empresa é vinculado automaticamente."
-                              : "Defina o WhatsApp e o escopo que pode acionar este agente."}
+                            "Escolha os canais e integrações. Horários, modos Econômico/Geral e ferramentas são compartilhados."
                           </p>
                         </div>
                       </div>
 
-                      {integracoes.length > 1 && (
-                        <>
-                          <div className={styles.scopeHint}>
-                            Sem nenhum número marcado, este agente vale para <strong>todas as integrações</strong>.
-                          </div>
-                          <div className={styles.checkList}>
-                            {integracoes.map((integracao) => {
-                              const checked = (editor.integracoes_whatsapp_ids || []).includes(
-                                integracao.id
-                              );
-                              const nome =
-                                integracao.nome_conexao ||
-                                integracao.phone_number_display_name ||
-                                integracao.verified_name ||
-                                "WhatsApp";
-                              return (
-                                <label key={integracao.id} className={styles.checkRow}>
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => alternarIntegracao(integracao.id)}
-                                  />
-                                  <span>
-                                    <strong>{nome}</strong>
-                                    <small>{integracao.numero || integracao.status || "Integração"}</small>
-                                  </span>
+                      <label className={styles.checkRow}>
+                        <input type="checkbox" checked={editor.atende_whatsapp !== false}
+                          onChange={(e)=>setEditor({...editor,atende_whatsapp:e.target.checked})} />
+                        <span><strong>WhatsApp</strong><small>Atendimento nos números configurados.</small></span>
+                      </label>
+                      {editor.atende_whatsapp !== false && (
+                        <div className={styles.checkList}>
+                          {integracoes.length > 1 ? (
+                            <>
+                              <div className={styles.scopeHint}>
+                                Nenhum número marcado: todos os WhatsApps da empresa, como na configuração anterior.
+                              </div>
+                              {integracoes.map((i)=>(
+                                <label key={i.id} className={styles.checkRow}>
+                                  <input type="checkbox" checked={(editor.integracoes_whatsapp_ids || []).includes(i.id)}
+                                    onChange={()=>alternarIntegracao(i.id)} />
+                                  <span><strong>{i.nome_conexao || i.phone_number_display_name || "WhatsApp"}</strong>
+                                    <small>{i.numero || i.status || "Integração"}</small></span>
                                 </label>
-                              );
-                            })}
-                          </div>
-                        </>
+                              ))}
+                            </>
+                          ) : (
+                            <div className={styles.scopeHint}>
+                              {integracoes[0]?.nome_conexao || "WhatsApp único da empresa"} selecionado automaticamente.
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div className={styles.scopeHint}>
+                        <strong>Instagram Direct:</strong> selecione as contas em que este agente atende.
+                        Sem nenhuma marcada, o Instagram fica desativado.
+                      </div>
+                      {integracoesInstagram.length > 0 ? (
+                        <div className={styles.checkList}>
+                          {integracoesInstagram.map((i)=>(
+                            <label key={i.id} className={styles.checkRow}>
+                              <input type="checkbox" checked={(editor.integracoes_instagram_ids || []).includes(i.id)}
+                                onChange={()=>alternarInstagram(i.id)} />
+                              <span><strong>{i.nome_conexao || (i.username ? "@"+i.username : "Instagram")}</strong>
+                                <small>Instagram Direct · {i.status || "Conectado"}</small></span>
+                            </label>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className={styles.scopeHint}>Conecte uma integração Instagram para liberar este canal.</div>
                       )}
 
                       {editor.modo_atendimento === "economico" ? (

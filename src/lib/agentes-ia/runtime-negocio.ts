@@ -7,10 +7,8 @@ import { validarReservaAgenteIa } from "./validar-reserva";
 import { conteudoMensagemComInterpretacaoImagem } from "./interpretacao-imagem";
 import { conteudoMensagemComAnaliseArquivo } from "./interpretacao-arquivo";
 import { registrarUsoTokensIa } from "@/lib/ia/tokens";
-import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp/send-text-message";
+import { enviarTextoCanalAgente, enviarMidiaCanalAgente } from "@/lib/agentes-ia/canal-envio";
 import { calcularDelayEnvioBalaoMs, normalizarDelayDinamico } from "./delay-dinamico";
-import { sendWhatsAppMediaMessage } from "@/lib/whatsapp/send-media-message";
 import { executarContingenciaAgente } from "./fallback";
 import { agendarFollowupAgenteIa } from "./followup-inatividade";
 import { podeIniciarCicloFollowup } from "./followup-ciclo";
@@ -412,27 +410,10 @@ async function enviarMensagem(params: {
     .eq("id", params.conversaId)
     .maybeSingle();
   if (conversaComHumano(conversa)) return;
-  if (conversaError || !conversa?.integracao_whatsapp_id) {
-    throw new Error("Conversa sem integração WhatsApp.");
-  }
-
-  const { data: integracao, error: integracaoError } = await supabaseAdmin
-    .from("integracoes_whatsapp")
-    .select("id, phone_number_id, token_ref, config_json")
-    .eq("empresa_id", params.empresaId)
-    .eq("id", conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (integracaoError || !integracao?.phone_number_id) {
-    throw new Error("Integração WhatsApp indisponível.");
-  }
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token do WhatsApp indisponível.");
-
-  const envio = await sendWhatsAppTextMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: params.numeroDestino,
-    body: params.texto,
+  if (conversaError || !conversa) throw new Error("Conversa não encontrada.");
+  const envio = await enviarTextoCanalAgente({
+    empresaId:params.empresaId,conversaId:params.conversaId,
+    numeroDestino:params.numeroDestino,texto:params.texto,
   });
 
   const { data: protocolo } = await supabaseAdmin
@@ -513,7 +494,7 @@ async function enviarMidiaPosCotacao(ctx: ContextoRuntime) {
         .eq("empresa_id",ctx.pendencia.empresa_id)
         .eq("id",midiaId).maybeSingle(),
       supabaseAdmin.from("conversas")
-        .select("integracao_whatsapp_id")
+        .select("integracao_whatsapp_id,integracao_instagram_id,canal")
         .eq("empresa_id",ctx.pendencia.empresa_id)
         .eq("id",ctx.pendencia.conversa_id).maybeSingle(),
     ]);
@@ -521,30 +502,14 @@ async function enviarMidiaPosCotacao(ctx: ContextoRuntime) {
     erroMidia?.message || erroConversa?.message || "Falha ao consultar mídia."
   );
   if (!midia?.url) throw new Error("A mídia pós-cotação foi removida da biblioteca.");
-  if (!conversa?.integracao_whatsapp_id) throw new Error("Conversa sem integração WhatsApp.");
-  const { data: integracao, error: integracaoErro } = await supabaseAdmin
-    .from("integracoes_whatsapp")
-    .select("id,phone_number_id,token_ref,config_json")
-    .eq("empresa_id",ctx.pendencia.empresa_id)
-    .eq("id",conversa.integracao_whatsapp_id)
-    .maybeSingle();
-  if (integracaoErro || !integracao?.phone_number_id) {
-    throw new Error(integracaoErro?.message || "Integração WhatsApp indisponível.");
-  }
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token WhatsApp indisponível.");
   const tipo = midia.tipo === "arquivo" ? "documento" : midia.tipo;
   if (!["imagem","video","audio","documento"].includes(tipo)) {
     throw new Error("Formato de mídia pós-cotação não suportado.");
   }
-
-  const envio = await sendWhatsAppMediaMessage({
-    phoneNumberId: integracao.phone_number_id,
-    accessToken,
-    to: ctx.pendencia.numero_destino,
-    tipoMensagem: tipo as "imagem"|"video"|"audio"|"documento",
-    mediaUrl: midia.url,
-    fileName: tipo === "documento" ? midia.nome : null,
+  const envio = await enviarMidiaCanalAgente({
+    empresaId:ctx.pendencia.empresa_id,conversaId:ctx.pendencia.conversa_id,
+    numeroDestino:ctx.pendencia.numero_destino||"",
+    tipo:tipo as "imagem"|"video"|"audio"|"documento",url:midia.url,nome:midia.nome,
   });
   const { data: protocolo } = await supabaseAdmin
     .from("conversa_protocolos")

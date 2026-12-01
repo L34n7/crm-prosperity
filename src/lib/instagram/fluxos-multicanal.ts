@@ -700,3 +700,36 @@ export async function executarFluxoCompartilhadoInstagram(evento:EventoInstagram
   await executarCaminho(ctx,exec,grafo,grafo.inicio,exec.estado_json||{});
   return true;
 }
+
+
+// Inicia um Fluxo explicitamente selecionado como contingência do agente.
+// Diferente do gatilho genérico, respeita o ID e o escopo da configuração.
+export async function executarFluxoPorIdInstagram(
+  evento:EventoInstagram, fluxoId:string,
+):Promise<boolean> {
+  if(!evento.mid||!evento.mensagem.trim()||!fluxoId)return false;
+  const ctx=await carregarContexto(evento);
+  if(!ctx)return false;
+  const db=getSupabaseAdmin();
+  const {data:fluxo,error}=await db.from("automacao_fluxos")
+    .select("id,status,configuracao_json").eq("empresa_id",EMPRESA)
+    .eq("id",fluxoId).eq("status","ativo").maybeSingle();
+  if(error||!fluxo||!escopoInstagramDoFluxo(fluxo.configuracao_json).includes(evento.integracaoId)||
+      !fluxoEstaDentroHorarioAtendimento(fluxo.configuracao_json))return false;
+  const {count,error:erroAtivos}=await db.from("instagram_fluxo_execucoes")
+    .select("id",{count:"exact",head:true}).eq("empresa_id",EMPRESA)
+    .eq("conversa_id",ctx.conversaId).in("status",["aguardando","executando"]);
+  if(erroAtivos||(count||0)>0)return false;
+  const {data:registro,error:claimError}=await db.from("instagram_fluxo_execucoes").insert({
+    empresa_id:EMPRESA,integracao_instagram_id:evento.integracaoId,
+    conversa_id:ctx.conversaId,fluxo_id:fluxo.id,
+    mensagem_externa_id:evento.mid,status:"executando",
+    estado_json:{variaveis:await carregarVars(ctx),visitas:{}},
+  }).select("id,conversa_id,fluxo_id,no_atual_id,status,estado_json,quantidade_mensagens").single();
+  if(claimError?.code==="23505")return true;
+  if(claimError||!registro)throw claimError||new Error("Falha ao iniciar contingência Instagram.");
+  const exec=registro as Execucao;
+  const grafo=await obterGrafo(fluxo.id);
+  await executarCaminho(ctx,exec,grafo,grafo.inicio,exec.estado_json||{});
+  return true;
+}

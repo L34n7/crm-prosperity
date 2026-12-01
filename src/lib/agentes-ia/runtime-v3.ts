@@ -109,6 +109,7 @@ type AgenteRow = {
   fallback_fluxo_id?: string | null;
   integracoes_whatsapp_ids?: string[] | null;
   metadata_json?: Record<string, unknown> | null;
+  integracoes_instagram_ids?: string[] | null;
 };
 
 type PendenciaRow = {
@@ -972,7 +973,7 @@ function definicoesFerramentas(ativas: Map<TipoFerramenta, Record<string, unknow
     defs.push({
       type: "function",
       name: "enviar_material",
-      description: "Envia pelo WhatsApp um arquivo já autorizado no CRM, somente quando realmente relevante. " +
+      description: "Envia pelo canal atual (WhatsApp ou Instagram Direct) um arquivo autorizado no CRM, somente quando realmente relevante. " +
         "Materiais sem vínculo (ID e condição): " + (diretos || "nenhum") +
         ". Existem "+vinculados+" materiais associados a conhecimentos; consulte a base antes de solicitar esses arquivos. " +
         "Só use IDs apresentados nesta descrição ou nos resultados de consultar_conhecimento. " +
