@@ -111,3 +111,11 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 - **Permanece exclusivo WhatsApp:** `agendar_disparo` (templates, janela e preços específicos do WhatsApp). **Checkout de pagamento ainda não liberado no Instagram:** a implementação atual depende de `automacao_execucoes`, transações e webhooks do processador de pagamentos; simplesmente mostrar um link não garantira a confirmação da compra, autorização da mercadoria nem continuidade pós-pagamento. Exige integração transacional de canal antes de retirar o X.
 - O backend limita o total a 12 mensagens por entrada, até 35 passos por evento e até 5 visitas por bloco na mesma execução. Não ativa fluxos nem faz pagamentos de teste em contas reais.
 - Testes recomendados: fluxo com `enviar_botoes` e resposta digitada, `pergunta_livre_ia` com dois destinos IA, `capturar_resposta` persistindo variável, transferência para setor, PDF, avaliação 1–5, agenda de teste e consulta de produto. A Meta pode restringir envios por janela de atendimento e permissões.
+
+## Botões no Direct — Button Template (dez/2026)
+
+- O nó **Pergunta com Botões** (`enviar_botoes`) usa o **Button Template** do Instagram para reproduzir os botões anexados à mensagem (1–3 botões `postback`, título de até 20 caracteres e texto da pergunta até 640 caracteres).
+- O nó **Pergunta** (`pergunta_opcoes`) mantém **Quick Replies** com até 13 respostas rápidas, título de até 20 caracteres, que já existiam no runtime.
+- Em contas que rejeitem Button Template, o envio tenta Quick Replies e depois lista de opções em texto, preservando a seleção por ID ou título. Esta mudança é isolada do Instagram; os nós WhatsApp não mudam.
+- O webhook de `messaging_postbacks` é necessário para receber cliques em botões anexados. A inscrição na conta foi adicionada ao callback de autorização junto com `messages`. Habilite também o campo no app Meta Developers e **renove a autorização da conta Instagram já vinculada** após a publicação; a conexão existente não ganha nova inscrição retroativamente.
+- O handler de mensagens já transforma `postback.payload` e `postback.title` em resposta e retoma a execução persistida. Validar em Direct móvel real que os botões aparecem e que cada ramo do fluxo avança ao clicar. Não confundir com `quick_replies`, cujo webhook é o campo `messages`.
