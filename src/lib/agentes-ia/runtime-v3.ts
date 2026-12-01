@@ -24,8 +24,8 @@ import {
 } from "@/lib/agendas/distribuicao";
 import { resolverAtribuicaoTransferencia } from "@/lib/conversas/resolver-atribuicao-transferencia";
 import { automacoesContatoEstaoDesabilitadas } from "@/lib/contatos/automacoes";
-import { getWhatsAppAccessToken } from "@/lib/whatsapp/access-token";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp/send-text-message";
+import { enviarTextoCanalAgente } from "./canal-envio";
+import { calendarSupportsInstagram } from "@/lib/agendas/integration-scope";
 import { calcularDelayEnvioBalaoMs, normalizarDelayDinamico } from "./delay-dinamico";
 import { podeIniciarCicloFollowup } from "./followup-ciclo";
 import { enviarMaterialDoAgente } from "./enviar-material";
@@ -883,7 +883,7 @@ async function carregarContexto(ctx: ContextoExecucao) {
   } else if (origem.agendaId) {
     const { data: agenda, error: agendaError } = await supabaseAdmin
       .from("calendarios")
-      .select("id, nome, timezone, duracao_minutos, responsavel_id")
+      .select("id, nome, timezone, duracao_minutos, responsavel_id, metadata_json")
       .eq("empresa_id", ctx.pendencia.empresa_id)
       .eq("id", origem.agendaId)
       .eq("status", "ativo")
@@ -895,6 +895,28 @@ async function carregarContexto(ctx: ContextoExecucao) {
       );
     }
     agendas = [agenda];
+  }
+
+  // A mesma ferramenta de agenda serve aos dois canais. No Direct,
+  // a agenda precisa estar liberada explicitamente para esta integração.
+  if (ctx.conversa?.canal === "instagram" && agendas.length) {
+    const instagramId = String(ctx.conversa.integracao_instagram_id || "");
+    if (!instagramId) throw new Error("Conversa Instagram sem integração válida para a agenda.");
+
+    // Para grupos de distribuição, recuperar os metadados dos calendários,
+    // pois a consulta ao grupo não garante que inclua o escopo Instagram.
+    const ids = agendas.map((agenda) => String(agenda.id));
+    const { data: calendarios, error: erroCalendarios } = await supabaseAdmin
+      .from("calendarios").select("id, metadata_json")
+      .eq("empresa_id", ctx.pendencia.empresa_id).in("id", ids);
+    if (erroCalendarios) throw new Error(erroCalendarios.message);
+    const idsPermitidos = new Set((calendarios || [])
+      .filter((agenda) => calendarSupportsInstagram(agenda.metadata_json, instagramId))
+      .map((agenda) => String(agenda.id)));
+    agendas = agendas.filter((agenda) => idsPermitidos.has(String(agenda.id)));
+    if (!agendas.length) {
+      throw new Error("Agenda do agente não habilitada nesta integração Instagram.");
+    }
   }
 
   const agendaIds = agendas.map((agenda) => String(agenda.id));
@@ -1943,15 +1965,6 @@ async function resolverAgendamentoAtivo(params: {
 async function enviarMensagemAgente(params: {
   empresaId: string; conversaId: string; agenteId: string; execucaoId: string; numeroDestino: string; texto: string;
 }) {
-  const { data: conversa } = await supabaseAdmin
-    .from("conversas").select("integracao_whatsapp_id").eq("empresa_id", params.empresaId).eq("id", params.conversaId).maybeSingle();
-  if (!conversa?.integracao_whatsapp_id) throw new Error("Conversa sem integração WhatsApp.");
-  const { data: integracao } = await supabaseAdmin
-    .from("integracoes_whatsapp").select("id, phone_number_id, config_json, token_ref").eq("empresa_id", params.empresaId).eq("id", conversa.integracao_whatsapp_id).maybeSingle();
-  if (!integracao?.phone_number_id) throw new Error("Integração WhatsApp inválida.");
-  const accessToken = getWhatsAppAccessToken(integracao);
-  if (!accessToken) throw new Error("Token do WhatsApp indisponível.");
-
   // Revalidar por conversa no último ponto de saída, inclusive entre balões da IA.
   if (await envioAutomaticoEstaBloqueado({ empresaId: params.empresaId, conversaId: params.conversaId })) {
     throw new Error(MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403);
@@ -1961,7 +1974,12 @@ async function enviarMensagemAgente(params: {
     throw new Error("assinatura_bloqueada");
   }
   const textoSeguro=protegerMensagensSaida([params.texto],1)[0]||"Não consegui preparar minha resposta. Pode repetir a pergunta?";
-  const envio = await sendWhatsAppTextMessage({ phoneNumberId: integracao.phone_number_id, accessToken, to: params.numeroDestino, body: textoSeguro });
+  const envio = await enviarTextoCanalAgente({
+    empresaId: params.empresaId,
+    conversaId: params.conversaId,
+    numeroDestino: params.numeroDestino,
+    texto: textoSeguro,
+  });
   const agora = new Date().toISOString();
   const { data: protocolo } = await supabaseAdmin
     .from("conversa_protocolos").select("id").eq("empresa_id", params.empresaId).eq("conversa_id", params.conversaId).eq("ativo", true)
@@ -1980,7 +1998,7 @@ async function enviarMensagemAgente(params: {
     mensagem_externa_id: envio.messageId,
     metadata_json: {
       origem: "agente_ia", agente_id: params.agenteId, agente_execucao_id: params.execucaoId,
-      meta_status: envio.status, meta_error: envio.error,
+      meta_status: envio.status, meta_error: envio.error, canal: envio.canal,
     },
     created_at: agora,
     updated_at: agora,
@@ -3812,7 +3830,7 @@ export async function processarPendenciaAgenteIa(pendenciaId: string, options: {
   try {
     const [{ data: agente }, { data: conversa }, { data: contato }, ferramentasAtivas] = await Promise.all([
       supabaseAdmin.from("agentes_ia").select("*").eq("empresa_id", pendencia.empresa_id).eq("id", pendencia.agente_id).eq("status", "ativo").maybeSingle(),
-      supabaseAdmin.from("conversas").select("id, status, responsavel_id, bot_ativo, aguardando_atendente, integracao_whatsapp_id").eq("empresa_id", pendencia.empresa_id).eq("id", pendencia.conversa_id).maybeSingle(),
+      supabaseAdmin.from("conversas").select("id, status, responsavel_id, bot_ativo, aguardando_atendente, canal, integracao_whatsapp_id, integracao_instagram_id").eq("empresa_id", pendencia.empresa_id).eq("id", pendencia.conversa_id).maybeSingle(),
       pendencia.contato_id
         ? supabaseAdmin.from("contatos").select("id, nome, telefone, email, empresa, origem, campanha, status_lead, classificacao").eq("empresa_id", pendencia.empresa_id).eq("id", pendencia.contato_id).maybeSingle()
         : Promise.resolve({ data: null }),
@@ -3820,6 +3838,13 @@ export async function processarPendenciaAgenteIa(pendenciaId: string, options: {
     ]);
 
     if (!agente) throw new Error("Agente inativo ou removido.");
+    if (conversa?.canal === "instagram" &&
+        (!conversa.integracao_instagram_id ||
+         !Array.isArray(agente.integracoes_instagram_ids) ||
+         !agente.integracoes_instagram_ids.includes(conversa.integracao_instagram_id))) {
+      await finalizarPendencia({ pendencia, lockToken, status: "cancelado" });
+      return { ok: true, processado: false, motivo: "instagram_fora_do_escopo_do_agente" };
+    }
     if (conversaEstaComHumano(conversa)) {
       await finalizarPendencia({ pendencia, lockToken, status: "cancelado" });
       return { ok: true, processado: false, motivo: "atendimento_humano" };
@@ -4407,7 +4432,7 @@ export async function processarPendenciaAgenteIa(pendenciaId: string, options: {
       const quantidadeAntesFiltro=saidaFinal.mensagens.length;
       saidaFinal.mensagens=protegerMensagensSaida(saidaFinal.mensagens,MAX_MENSAGENS_SAIDA);
       if(saidaFinal.mensagens.length<quantidadeAntesFiltro){
-        console.warn("[AGENTE_IA] Mensagem interna/saída inválida removida antes do WhatsApp",{
+        console.warn("[AGENTE_IA] Mensagem interna/saída inválida removida antes do envio",{
           execucaoId,removidas:quantidadeAntesFiltro-saidaFinal.mensagens.length,
         });
       }
