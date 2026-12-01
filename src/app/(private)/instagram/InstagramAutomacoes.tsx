@@ -9,10 +9,18 @@ type Regra = {
   id: string; nome: string; integracao_instagram_id: string;
   evento: "direct" | "story_reply" | "comment";
   condicao: "contem" | "exata" | "qualquer";
-  termo: string; resposta: string; fluxo_id?: string | null; ativo: boolean; created_at: string;
+  termo: string; resposta: string; fluxo_id?: string | null; instagram_media_id?: string | null;
+  ativo: boolean; created_at: string;
 };
 type Evento = Regra["evento"];
-type FluxoInstagram = { id: string; nome: string; status: string; canal: string };
+type FluxoInstagram = {
+  id: string; nome: string; status: string; canal: string;
+  integracoes_instagram_ids: string[];
+};
+type PublicacaoInstagram = {
+  id: string; tipo: "POST" | "REEL"; legenda: string;
+  imagem_url: string | null; link: string | null; publicado_em: string | null;
+};
 const EVENTOS: Record<Evento, string> = {
   direct: "Mensagem no Direct", story_reply: "Resposta a Story",
   comment: "Comentário em post ou Reel",
@@ -33,6 +41,10 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
   const [condicao, setCondicao] = useState<Regra["condicao"]>("contem");
   const [termo, setTermo] = useState("");
   const [resposta, setResposta] = useState("");
+  const [mediaId, setMediaId] = useState("");
+  const [publicacoes, setPublicacoes] = useState<PublicacaoInstagram[]>([]);
+  const [carregandoPublicacoes, setCarregandoPublicacoes] = useState(false);
+  const [erroPublicacoes, setErroPublicacoes] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [alterandoId, setAlterandoId] = useState("");
@@ -45,6 +57,33 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
       setIntegracaoId(ativas[0]?.id || "");
     }
   }, [integracoes, integracaoId]);
+
+  useEffect(() => {
+    if (evento !== "comment" || !integracaoId) {
+      setPublicacoes([]);
+      setErroPublicacoes("");
+      return;
+    }
+    let cancelado = false;
+    setCarregandoPublicacoes(true);
+    setErroPublicacoes("");
+    fetch("/api/integracoes-instagram/publicacoes?integracao_id=" +
+      encodeURIComponent(integracaoId), { cache: "no-store" })
+      .then(async res => {
+        const json = await res.json();
+        if (!res.ok || !json.ok) throw new Error(json.error || "Falha ao carregar publicações.");
+        return json.publicacoes as PublicacaoInstagram[];
+      })
+      .then(lista => { if (!cancelado) setPublicacoes(lista); })
+      .catch(error => {
+        if (!cancelado) {
+          setPublicacoes([]);
+          setErroPublicacoes(error instanceof Error ? error.message : "Erro ao consultar a Meta.");
+        }
+      })
+      .finally(() => { if (!cancelado) setCarregandoPublicacoes(false); });
+    return () => { cancelado = true; };
+  }, [evento, integracaoId]);
 
   async function carregar() {
     setCarregando(true);
@@ -72,7 +111,7 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
         body: JSON.stringify({
           nome: "Instagram - Novo fluxo", descricao: "Fluxo visual para mensagens do Instagram",
           canal: "instagram", status: "rascunho", fluxo_padrao: false,
-          configuracao_json: {}, gatilhos: [],
+          configuracao_json: { integracoes_instagram: { ids: [integracaoId] } }, gatilhos: [],
         }),
       });
       const json = await res.json();
@@ -89,20 +128,23 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
   async function criar(event: React.FormEvent) {
     event.preventDefault();
     if (!integracaoId || salvando || !podeGerenciar) return;
-    if (modoResposta === "fluxo" && (!fluxoId || evento === "comment")) {
-      setErro("Escolha um fluxo Instagram ativo para Direct ou Story."); return;
+    if (modoResposta === "fluxo" && !fluxoId) {
+      setErro("Escolha um fluxo ativo para continuar o atendimento."); return;
     }
     setSalvando(true); setErro(""); setFeedback("");
     try {
       const res = await fetch("/api/integracoes-instagram/automacoes", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ integracao_instagram_id: integracaoId, nome, evento, condicao, termo,
-          resposta: modoResposta === "fluxo" ? "" : resposta,
-          fluxo_id: modoResposta === "fluxo" ? fluxoId : null }),
+        body: JSON.stringify({
+          integracao_instagram_id: integracaoId, nome, evento, condicao, termo,
+          instagram_media_id: evento === "comment" ? mediaId || null : null,
+          resposta: evento === "comment" ? resposta : (modoResposta === "fluxo" ? "" : resposta),
+          fluxo_id: modoResposta === "fluxo" ? fluxoId : null,
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Falha ao salvar automação.");
-      setNome(""); setTermo(""); setResposta("");
+      setNome(""); setTermo(""); setResposta(""); setMediaId("");
       setFluxoId(""); setModoResposta("texto");
       setFeedback("Regra cadastrada em modo pausado. Ative-a quando quiser iniciar os testes.");
       await carregar();
@@ -165,7 +207,7 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
           <h3>Nova regra</h3>
           <form onSubmit={criar} className={styles.automationForm}>
             <label>Conta Instagram
-              <select value={integracaoId} onChange={(e) => setIntegracaoId(e.target.value)} disabled={!podeGerenciar}>
+              <select value={integracaoId} onChange={(e) => { setIntegracaoId(e.target.value); setMediaId(""); }} disabled={!podeGerenciar}>
                 {!ativas.length && <option value="">Conecte uma conta para começar</option>}
                 {ativas.map((item) => <option key={item.id} value={item.id}>@{item.username}</option>)}
               </select>
@@ -175,12 +217,42 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                 placeholder="Ex.: Enviar catálogo pelo Direct" required minLength={3} disabled={!podeGerenciar}/>
             </label>
             <label>Quando executar
-              <select value={evento} onChange={(e) => { setEvento(e.target.value as Evento); if (e.target.value === "comment") setModoResposta("texto"); }} disabled={!podeGerenciar}>
+              <select value={evento} onChange={(e) => { setEvento(e.target.value as Evento); setMediaId(""); setModoResposta("texto"); }} disabled={!podeGerenciar}>
                 <option value="direct">Nova mensagem no Direct</option>
                 <option value="story_reply">Resposta a um Story</option>
                 <option value="comment">Comentário em post ou Reel</option>
               </select>
             </label>
+            {evento === "comment" && (
+              <div className={styles.mediaField}>
+                <label>Em qual publicação?
+                  <select value={mediaId} onChange={(e) => setMediaId(e.target.value)}
+                    disabled={!podeGerenciar || carregandoPublicacoes}>
+                    <option value="">Qualquer post ou Reel da conta</option>
+                    {publicacoes.map(pub => (
+                      <option key={pub.id} value={pub.id}>
+                        {pub.tipo === "REEL" ? "Reel" : "Post"} · {pub.legenda.slice(0, 52) || pub.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {carregandoPublicacoes && <p className={styles.automationHelp}>Buscando posts e Reels na Meta...</p>}
+                {erroPublicacoes && <p className={styles.accountWarning}>{erroPublicacoes}</p>}
+                {mediaId && publicacoes.filter(pub => pub.id === mediaId).map(pub => (
+                  <div key={pub.id} className={styles.mediaPreview}>
+                    {pub.imagem_url ? <img src={pub.imagem_url} alt="" /> :
+                      <div className={styles.mediaPreviewFallback}><ImageIcon size={22}/></div>}
+                    <div>
+                      <strong>{pub.tipo === "REEL" ? "Reel selecionado" : "Post selecionado"}</strong>
+                      <span>{pub.legenda || "Publicação sem legenda"}</span>
+                      {pub.link && <a href={pub.link} target="_blank" rel="noopener noreferrer">
+                        Ver publicação
+                      </a>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             <label>Condição
               <select value={condicao} onChange={(e) => setCondicao(e.target.value as Regra["condicao"])} disabled={!podeGerenciar}>
                 <option value="contem">Contém a palavra ou frase</option>
@@ -192,29 +264,41 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
               <input value={termo} onChange={(e) => setTermo(e.target.value)} maxLength={180}
                 placeholder="Ex.: catálogo" required disabled={!podeGerenciar}/>
             </label>}
-            {evento !== "comment" && <label>Tipo de automação
+            {evento === "comment" && (
+              <label>Mensagem inicial enviada no Direct
+                <textarea value={resposta} onChange={(e) => setResposta(e.target.value)}
+                  maxLength={1000} rows={4}
+                  placeholder="Oi! Vi seu comentário 😊. Quer que eu te envie as informações?"
+                  required disabled={!podeGerenciar}/>
+                <small>{resposta.length}/1000 caracteres</small>
+              </label>
+            )}
+            <label>{evento === "comment" ? "Depois que a pessoa responder ao Direct" : "Tipo de automação"}
               <select value={modoResposta} onChange={(e) => setModoResposta(e.target.value as "texto" | "fluxo")}
                 disabled={!podeGerenciar}>
-                <option value="texto">Resposta direta em texto</option>
-                <option value="fluxo">Fluxo visual do CRM Prosperity</option>
+                <option value="texto">{evento === "comment" ? "Somente a mensagem inicial" : "Resposta direta em texto"}</option>
+                <option value="fluxo">{evento === "comment" ? "Iniciar fluxo visual após a resposta" : "Fluxo visual do CRM Prosperity"}</option>
               </select>
-            </label>}
-            {modoResposta === "fluxo" && evento !== "comment" ? (
+            </label>
+            {modoResposta === "fluxo" ? (
               <div className={styles.automationFlowSelect}>
                 <label>Fluxo visual ativo
                   <select value={fluxoId} onChange={(e) => setFluxoId(e.target.value)}
                     required disabled={!podeGerenciar}>
                     <option value="">Selecione um fluxo Instagram</option>
-                    {fluxos.map((fluxo) => <option key={fluxo.id} value={fluxo.id}
+                    {fluxos.filter(fluxo =>
+                      fluxo.integracoes_instagram_ids.includes(integracaoId) &&
+                      (evento === "comment" || fluxo.canal === "instagram")
+                    ).map((fluxo) => <option key={fluxo.id} value={fluxo.id}
                       disabled={fluxo.status !== "ativo"}>
                       {fluxo.nome} · {fluxo.status === "ativo" ? "Ativo" : fluxo.status}
                     </option>)}
                   </select>
                 </label>
                 <p className={styles.automationHelp}>
-                  Monte o fluxo no editor visual e ative-o antes de vinculá-lo.
-                  Nesta fase use Início, até 5 blocos de texto e Encerrar em sequência.
-                  O bloco Encerrar termina o fluxo, sem encerrar a conversa do cliente.
+                  {evento === "comment"
+                    ? "A Meta autoriza somente uma mensagem privada inicial por comentário. O fluxo visual será executado quando a pessoa responder ao Direct, respeitando os atendimentos em andamento."
+                    : "Monte o fluxo no editor visual e ative-o antes de vinculá-lo. O bloco Encerrar não encerra a conversa do cliente."}
                 </p>
                 <button type="button" className={styles.outlineButton}
                   onClick={() => void criarFluxo()} disabled={!podeGerenciar || criandoFluxo}>
@@ -223,19 +307,18 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                 {fluxoId && <Link href={"/fluxos?fluxo=" + encodeURIComponent(fluxoId)}
                   className={styles.outlineButton}>Abrir fluxo selecionado</Link>}
               </div>
-            ) : (
+            ) : evento !== "comment" ? (
               <label>Mensagem de resposta
                 <textarea value={resposta} onChange={(e) => setResposta(e.target.value)}
                   maxLength={1000} rows={4} placeholder="Digite a resposta que o Instagram enviará..." required
                   disabled={!podeGerenciar}/>
                 <small>{resposta.length}/1000 caracteres</small>
               </label>
-            )}
+            ) : null}
             <p className={styles.automationHelp}>
-              Comentários recebem uma única resposta privada conforme as regras da Meta.
-              Direct e respostas aos Stories respeitam a janela de atendimento.
-              Contatos com automações desabilitadas não recebem respostas automáticas;
-              conversas já assumidas por um atendente são preservadas.
+              {evento === "comment"
+                ? "Uma resposta privada por comentário (em até 7 dias). O fluxo adicional só começa após a resposta da pessoa. Essa função precisa das permissões de comentários da Meta."
+                : "Direct e Stories respeitam a janela de atendimento. Contatos com automações desabilitadas e conversas assumidas por atendentes são preservados."}
             </p>
             {podeGerenciar && <button className={styles.primaryButton}
               disabled={salvando || !integracaoId} type="submit">
@@ -264,18 +347,23 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                     <div>
                       <strong>{regra.nome}</strong>
                       <small>{EVENTOS[regra.evento]} · {regra.condicao === "qualquer" ? "Qualquer mensagem" :
-                        (regra.condicao === "exata" ? "Exatamente: " : "Contém: ") + regra.termo}</small>
+                        (regra.condicao === "exata" ? "Exatamente: " : "Contém: ") + regra.termo}
+                        {regra.evento === "comment" ? (regra.instagram_media_id
+                          ? " · Post/Reel " + (publicacoes.find(pub => pub.id === regra.instagram_media_id)?.legenda.slice(0, 25) || regra.instagram_media_id)
+                          : " · Todas as publicações") : ""}
+                      </small>
                     </div>
                     <span className={regra.ativo ? styles.activeStatus : styles.inactiveStatus}>
                       {regra.ativo ? "Ativa" : "Pausada"}
                     </span>
                   </div>
+                  {regra.evento === "comment" && <p>Direct inicial: {regra.resposta}</p>}
                   {regra.fluxo_id ? (
                     <p className={styles.automationFlowInfo}>
                       Fluxo visual: {fluxos.find((flow) => flow.id === regra.fluxo_id)?.nome || "Fluxo vinculado"}
                       {" · "}<Link href={"/fluxos?fluxo=" + encodeURIComponent(regra.fluxo_id)}>Abrir editor</Link>
                     </p>
-                  ) : <p>{regra.resposta}</p>}
+                  ) : regra.evento !== "comment" ? <p>{regra.resposta}</p> : null}
                   {podeGerenciar && <div className={styles.automationActions}>
                     <button type="button" className={styles.outlineButton}
                       disabled={alterandoId === regra.id} onClick={() => void alternar(regra)}>

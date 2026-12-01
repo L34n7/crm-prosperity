@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
-import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
+import { executarAutomacaoInstagram, continuarAutomacaoComentarioInstagram } from "@/lib/instagram/automacoes";
 import { executarFluxoCompartilhadoInstagram, retomarFluxoInstagram } from "@/lib/instagram/fluxos-multicanal";
 import { transcreverMensagemAudioInstagram } from "@/lib/instagram/audio";
 import { sincronizarPerfilContatoInstagram } from "@/lib/instagram/perfil-contato";
@@ -19,7 +19,7 @@ type InstagramWebhookEvent = {
   message?: {
     mid?: string; text?: string; is_echo?: boolean; is_unsupported?: boolean;
     quick_reply?: { payload?: string };
-    reply_to?: { story?: { id?: string; url?: string }; story_id?: string };
+    reply_to?: { mid?: string; story?: { id?: string; url?: string }; story_id?: string };
     story?: { id?: string } | Array<{ id?: string }>;
     story_id?: string;
     attachments?: Array<{ type?: string; payload?: { url?: string; story_id?: string; story?: { id?: string } } }>;
@@ -31,6 +31,7 @@ type InstagramWebhookChange = {
     id?: string; text?: string;
     from?: { id?: string; username?: string };
     media?: { id?: string; media_product_type?: string };
+    media_id?: string;
   };
 };
 type InstagramWebhookEntry = {
@@ -203,6 +204,13 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             // pendente antes das palavras-chave e do agente de IA.
             const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
             if (respondeuFluxo) return;
+            // A resposta ao Direct privado do comentário abre a janela de
+            // conversa; somente agora iniciar o fluxo visual associado.
+            const respondeuComentario = await continuarAutomacaoComentarioInstagram({
+              integracaoId, senderId, mid, mensagem: textoRecebido,
+              replyToMid: message.reply_to?.mid || null,
+            });
+            if (respondeuComentario) return;
             const agenteTratou = entradaAgente ? await rotearMensagemAgenteInstagram({
               integracaoId,senderId,mid,mensagem:entradaAgente,payload:payloadResposta,
               tipoMensagem:tipo==="imagem"?"imagem":tipo==="audio"?"audio":
@@ -230,16 +238,21 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
     for (const change of entry.changes || []) {
       if (change.field !== "comments" || !change.value?.id || !change.value.text?.trim()) continue;
       if (change.value.from?.id === entry.id) continue;
+      // Somente posts e Reels; Stories, anúncios e Lives têm regras próprias.
+      if (["STORY","LIVE","AD"].includes(
+        String(change.value.media?.media_product_type || "").toUpperCase())) continue;
       comentarios++;
       const integracaoId = integracao.id;
       const commentId = change.value.id;
       const texto = change.value.text;
+      const mediaId = change.value.media?.id || change.value.media_id || null;
       after(async () => {
         try {
           await executarAutomacaoInstagram({
             integracaoId, evento: "comment",
             chaveEvento: "comment:" + commentId,
             texto, commentId,
+            mediaId,
           });
         } catch (error) {
           console.error("[INSTAGRAM WEBHOOK] Falha isolada na automação por comentário:", {

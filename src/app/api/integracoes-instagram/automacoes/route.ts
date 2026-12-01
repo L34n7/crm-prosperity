@@ -3,6 +3,8 @@ import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { isAdministrador } from "@/lib/auth/authorization";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { carregarFluxoInstagram } from "@/lib/instagram/fluxos";
+import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
+import { listarPublicacoesInstagram } from "@/lib/instagram/publicacoes";
 import {
   EMPRESA_PILOTO_INSTAGRAM_ID, buscarIntegracaoInstagram, tokenInstagramAtivo,
   INSTAGRAM_GRAPH_URL, INSTAGRAM_GRAPH_VERSION,
@@ -10,6 +12,44 @@ import {
 
 const EVENTOS = new Set(["direct","story_reply","comment"]);
 const CONDICOES = new Set(["contem","exata","qualquer"]);
+
+// A assinatura do app no painel da Meta não substitui a inscrição da conta.
+// Conferimos isso também ao reativar uma regra, após reconexões do Instagram.
+async function garantirWebhookComentarios(integracao: NonNullable<Awaited<ReturnType<typeof buscarIntegracaoInstagram>>>) {
+  const token = await tokenInstagramAtivo(integracao);
+  const url = INSTAGRAM_GRAPH_URL + "/" + INSTAGRAM_GRAPH_VERSION + "/" +
+    encodeURIComponent(integracao.instagram_user_id) + "/subscribed_apps";
+  const res = await fetch(url, {
+    method: "POST", headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ subscribed_fields: "messages,comments" }),
+    cache: "no-store",
+  });
+  const json = await res.json().catch(() => ({})) as {
+    success?: boolean; error?: { message?: string };
+  };
+  if (!res.ok || json.success === false) {
+    throw new Error(json.error?.message ||
+      "A Meta não autorizou comentários. Confirme instagram_manage_comments e renove a autorização.");
+  }
+}
+async function validarFluxoDaRegra(fluxoId: string, evento: string, integracaoId: string) {
+  if (!fluxoId) return;
+  if (evento !== "comment") {
+    await carregarFluxoInstagram(fluxoId);
+    return;
+  }
+  const { data, error } = await getSupabaseAdmin().from("automacao_fluxos")
+    .select("id,status,configuracao_json")
+    .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("id", fluxoId).maybeSingle();
+  if (error || data?.status !== "ativo" ||
+    !escopoInstagramDoFluxo(data?.configuracao_json).includes(integracaoId)) {
+    throw new Error("Selecione um fluxo ativo e habilitado para esta integração Instagram.");
+  }
+}
 
 async function autorizar(administrador = false) {
   const auth = await getUsuarioContexto();
@@ -26,18 +66,24 @@ export async function GET() {
   if ("error" in auth) return auth.error;
   const db = getSupabaseAdmin();
   const { data, error } = await db.from("instagram_regras_automacao")
-    .select("id,nome,integracao_instagram_id,evento,condicao,termo,resposta,fluxo_id,ativo,created_at")
+    .select("id,nome,integracao_instagram_id,evento,condicao,termo,resposta,fluxo_id,instagram_media_id,ativo,created_at")
     .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
     .order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: "Não foi possível carregar as automações." }, { status: 500 });
   const { data: fluxos, error: erroFluxos } = await db.from("automacao_fluxos")
-    .select("id,nome,status,canal")
+    .select("id,nome,status,canal,configuracao_json")
     .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
-    .eq("canal", "instagram")
+    .in("canal", ["instagram","whatsapp"])
     .neq("status", "arquivado")
     .order("updated_at", { ascending: false }).limit(100);
   if (erroFluxos) return NextResponse.json({ error: "Não foi possível carregar os fluxos do Instagram." }, { status: 500 });
-  return NextResponse.json({ ok: true, regras: data || [], fluxos: fluxos || [] });
+  return NextResponse.json({
+    ok: true, regras: data || [],
+    fluxos: (fluxos || []).map(fluxo => ({
+      id: fluxo.id, nome: fluxo.nome, canal: fluxo.canal, status: fluxo.status,
+      integracoes_instagram_ids: escopoInstagramDoFluxo(fluxo.configuracao_json),
+    })).filter(fluxo => fluxo.integracoes_instagram_ids.length > 0),
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -51,9 +97,13 @@ export async function POST(request: NextRequest) {
   const termo = String(body.termo || "").trim();
   const resposta = String(body.resposta || "").trim();
   const fluxoId = typeof body.fluxo_id === "string" ? body.fluxo_id.trim() : "";
+  const mediaId = evento === "comment" && typeof body.instagram_media_id === "string"
+    ? body.instagram_media_id.trim() : "";
   if (!EVENTOS.has(evento) || !CONDICOES.has(condicao) || nome.length < 3 || nome.length > 100 ||
-    (!fluxoId && resposta.length < 1) || resposta.length > 1000 || termo.length > 180 ||
-    (fluxoId && (evento === "comment" || !/^[0-9a-f-]{36}$/i.test(fluxoId))) ||
+    ((!fluxoId || evento === "comment") && resposta.length < 1) ||
+    resposta.length > 1000 || Buffer.byteLength(resposta, "utf8") > 1000 || termo.length > 180 ||
+    (fluxoId && !/^[0-9a-f-]{36}$/i.test(fluxoId)) ||
+    (evento === "comment" && mediaId !== "" && !/^\d{8,30}$/.test(mediaId)) ||
     (condicao !== "qualquer" && !termo)) {
     return NextResponse.json({ error: "Preencha o nome, gatilho e resposta (até 1000 caracteres)." }, { status: 400 });
   }
@@ -63,11 +113,25 @@ export async function POST(request: NextRequest) {
   }
   if (fluxoId) {
     try {
-      await carregarFluxoInstagram(fluxoId);
+      await validarFluxoDaRegra(fluxoId, evento, idIntegracao);
     } catch (err) {
       return NextResponse.json({
         error: err instanceof Error ? err.message : "Fluxo Instagram inválido.",
       }, { status: 400 });
+    }
+  }
+  if (evento === "comment" && mediaId) {
+    try {
+      const publicacoes = await listarPublicacoesInstagram(integracao);
+      if (!publicacoes.some(item => item.id === mediaId)) {
+        return NextResponse.json({
+          error: "A publicação não foi encontrada na conta Instagram selecionada. Atualize a lista.",
+        }, { status: 400 });
+      }
+    } catch (err) {
+      return NextResponse.json({
+        error: err instanceof Error ? err.message : "Falha ao validar publicação.",
+      }, { status: 502 });
     }
   }
   const db = getSupabaseAdmin();
@@ -77,24 +141,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Limite de 100 regras por conta alcançado." }, { status: 400 });
   }
 
-  // A assinatura do app no painel da Meta não substitui a assinatura por conta.
   if (evento === "comment") {
-    const token = await tokenInstagramAtivo(integracao);
-    const res = await fetch(
-      INSTAGRAM_GRAPH_URL + "/" + INSTAGRAM_GRAPH_VERSION + "/" +
-      encodeURIComponent(integracao.instagram_user_id) + "/subscribed_apps",
-      { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ subscribed_fields: "messages,comments" }), cache: "no-store" }
-    );
-    if (!res.ok) {
-      const result = await res.json().catch(() => ({})) as { error?: { message?: string } };
-      return NextResponse.json({ error: "A Meta recusou a assinatura de comentários: " + (result.error?.message || res.status) }, { status: 502 });
+    try {
+      await garantirWebhookComentarios(integracao);
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message :
+        "A Meta recusou a assinatura de comentários." }, { status: 502 });
     }
   }
   const { data, error } = await db.from("instagram_regras_automacao").insert({
     empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID, integracao_instagram_id: idIntegracao,
     nome, evento, condicao, termo: condicao === "qualquer" ? "" : termo,
-    resposta: fluxoId ? "" : resposta, fluxo_id: fluxoId || null,
+    resposta: evento === "comment" ? resposta : (fluxoId ? "" : resposta),
+    fluxo_id: fluxoId || null,
+    instagram_media_id: evento === "comment" ? (mediaId || null) : null,
     ativo: false, criado_por: auth.usuario!.id,
   }).select("id").single();
   if (error) return NextResponse.json({ error: "Falha ao cadastrar regra Instagram." }, { status: 500 });
@@ -111,19 +171,23 @@ export async function PATCH(request: NextRequest) {
   if (body.ativo) {
     const { data: regra, error: erroRegra } = await getSupabaseAdmin()
       .from("instagram_regras_automacao")
-      .select("fluxo_id").eq("id", body.id)
+      .select("fluxo_id,evento,integracao_instagram_id").eq("id", body.id)
       .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID).maybeSingle();
     if (erroRegra || !regra) {
       return NextResponse.json({ error: "Regra não encontrada." }, { status: 404 });
     }
-    if (regra.fluxo_id) {
-      try {
-        await carregarFluxoInstagram(regra.fluxo_id);
-      } catch (err) {
-        return NextResponse.json({
-          error: err instanceof Error ? err.message : "Fluxo Instagram inválido.",
-        }, { status: 400 });
+    try {
+      if (regra.fluxo_id) await validarFluxoDaRegra(
+        regra.fluxo_id, regra.evento, regra.integracao_instagram_id);
+      if (regra.evento === "comment") {
+        const integracao = await buscarIntegracaoInstagram(regra.integracao_instagram_id);
+        if (!integracao || integracao.status !== "ativa") throw new Error("Integração Instagram indisponível.");
+        await garantirWebhookComentarios(integracao);
       }
+    } catch (err) {
+      return NextResponse.json({
+        error: err instanceof Error ? err.message : "A Meta não autorizou a automação.",
+      }, { status: 400 });
     }
   }
   const { data, error } = await getSupabaseAdmin().from("instagram_regras_automacao")
