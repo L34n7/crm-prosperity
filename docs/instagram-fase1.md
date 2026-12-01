@@ -114,6 +114,7 @@ Migration: `supabase/migrations/202611280001_integracao_instagram_fase1.sql`.
 
 ## Botões no Direct — Button Template (dez/2026)
 
+- A variável de servidor **`INSTAGRAM_BUTTON_TEMPLATE_ENABLED=true`** ativa este envio; por padrão permanece desligada e o nó continua usando Quick Replies, até o campo `messaging_postbacks` ser habilitado e a autorização renovada.
 - O nó **Pergunta com Botões** (`enviar_botoes`) usa o **Button Template** do Instagram para reproduzir os botões anexados à mensagem (1–3 botões `postback`, título de até 20 caracteres e texto da pergunta até 640 caracteres).
 - O nó **Pergunta** (`pergunta_opcoes`) mantém **Quick Replies** com até 13 respostas rápidas, título de até 20 caracteres, que já existiam no runtime.
 - Em contas que rejeitem Button Template, o envio tenta Quick Replies e depois lista de opções em texto, preservando a seleção por ID ou título. Esta mudança é isolada do Instagram; os nós WhatsApp não mudam.
