@@ -461,13 +461,30 @@ export async function GET(request: Request) {
       const nomes = new Map((integracoes || []).map((item) => [
         item.id, item.nome_conexao || (item.username ? "@" + item.username : "Instagram"),
       ]));
+      const idsContatos = Array.from(new Set(conversas.flatMap((conversa) =>
+        conversa.canal === "instagram" && isRecord(conversa.contatos) && conversa.contatos.id
+          ? [String(conversa.contatos.id)] : []
+      )));
+      const {data: perfis, error: erroPerfis} = idsContatos.length
+        ? await supabaseAdmin.from("instagram_contatos")
+            .select("contato_id,integracao_instagram_id,username")
+            .eq("empresa_id",usuario.empresa_id).in("contato_id",idsContatos)
+        : {data:[],error:null};
+      if (erroPerfis) throw erroPerfis;
+      const usernamePorVinculo = new Map((perfis || []).map((item) =>
+        [item.contato_id + ":" + item.integracao_instagram_id, item.username || null]
+      ));
       conversasResposta = conversas.map((conversa) => {
         if (conversa.canal !== "instagram") return conversa;
         const idIntegracao = porConversa.get(conversa.id);
+        const contato = isRecord(conversa.contatos) ? conversa.contatos : null;
+        const username = idIntegracao && contato?.id
+          ? usernamePorVinculo.get(String(contato.id) + ":" + idIntegracao) || null : null;
         return {
           ...conversa,
           integracao_instagram_id: idIntegracao || null,
           integracao_instagram_nome: idIntegracao ? nomes.get(idIntegracao) || "Instagram" : "Instagram",
+          contatos: contato ? {...contato, instagram_username: username} : conversa.contatos,
         };
       });
     }

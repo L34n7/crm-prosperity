@@ -10577,10 +10577,26 @@ const templateFooterTexto = useMemo(() => {
                               </div>
 
                               <div className={styles.whatsInfoRow}>
-                                <span className={styles.whatsInfoLabel}>Nome WhatsApp</span>
+                                <span className={styles.whatsInfoLabel}>
+                                  {conversaSelecionada.canal === "instagram" ? "IG do perfil" : "Nome WhatsApp"}
+                                </span>
                                 <strong className={styles.whatsInfoValue}>
-                                  {conversaSelecionada.contatos?.whatsapp_profile_name ||
-                                    "Sem nome WhatsApp"}
+                                  {conversaSelecionada.canal === "instagram"
+                                    ? conversaSelecionada.contatos?.instagram_username
+                                      ? (
+                                        <a
+                                          href={`https://www.instagram.com/${encodeURIComponent(conversaSelecionada.contatos.instagram_username)}/`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          title="Abrir perfil no Instagram"
+                                          onClick={(event) => event.stopPropagation()}
+                                        >
+                                          {`@${conversaSelecionada.contatos.instagram_username}`}
+                                        </a>
+                                      )
+                                      : "IG não informado"
+                                    : conversaSelecionada.contatos?.whatsapp_profile_name ||
+                                      "Sem nome WhatsApp"}
                                 </strong>
                               </div>
 

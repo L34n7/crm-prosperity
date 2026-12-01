@@ -6,7 +6,8 @@ import {
   INSTAGRAM_GRAPH_URL, INSTAGRAM_GRAPH_VERSION, EMPRESA_PILOTO_INSTAGRAM_ID,
 } from "@/lib/instagram/config";
 
-const INTERVALO_CONSULTA_MS = 24 * 60 * 60 * 1000;
+// Intervalo de proteção entre eventos; não existe consulta periódica.
+const INTERVALO_CONSULTA_MS = 15 * 60 * 1000;
 const NOME_PROVISORIO = /^Instagram [0-9]{6}$/i;
 
 type PerfilMetaInstagram = {
@@ -23,6 +24,7 @@ function limparUsername(valor: unknown) {
 // O nome cadastrado manualmente no CRM não é sobrescrito por uma atualização externa.
 export async function sincronizarPerfilContatoInstagram(
   integracaoId: string, senderId: string,
+  opcoes: { forcar?: boolean } = {},
 ) {
   const db = getSupabaseAdmin();
   const {data: vinculo, error: erroVinculo} = await db.from("instagram_contatos")
@@ -34,7 +36,7 @@ export async function sincronizarPerfilContatoInstagram(
   if (!vinculo) return;
   const anterior = vinculo.perfil_consultado_em
     ? new Date(vinculo.perfil_consultado_em).getTime() : 0;
-  if (anterior && Date.now() - anterior < INTERVALO_CONSULTA_MS) return;
+  if (!opcoes.forcar && anterior && Date.now() - anterior < INTERVALO_CONSULTA_MS) return;
   const integracao = await buscarIntegracaoInstagram(integracaoId, EMPRESA_PILOTO_INSTAGRAM_ID);
   if (!integracao || integracao.status !== "ativa") return;
   const token = await tokenInstagramAtivo(integracao);
@@ -91,33 +93,3 @@ export async function sincronizarPerfilContatoInstagram(
   }
 }
 
-
-// O cron já existente de saúde da integração revisa perfis pendentes,
-// inclusive contatos anteriores à implantação da User Profile API.
-export async function sincronizarPerfisPendentesInstagram(limite = 4) {
-  const db = getSupabaseAdmin();
-  const limiteIso = new Date(Date.now() - INTERVALO_CONSULTA_MS).toISOString();
-  const {data, error} = await db.from("instagram_contatos")
-    .select("integracao_instagram_id,instagram_sender_id")
-    .eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
-    .or("username.is.null,nome_perfil.is.null")
-    .or("perfil_consultado_em.is.null,perfil_consultado_em.lt." + limiteIso)
-    .order("perfil_consultado_em", {ascending:true,nullsFirst:true})
-    .limit(Math.max(1,Math.min(limite,10)));
-  if (error) throw error;
-  let tentativas = 0;
-  for (const item of data || []) {
-    try {
-      await sincronizarPerfilContatoInstagram(
-        item.integracao_instagram_id,item.instagram_sender_id,
-      );
-    } catch (erro) {
-      console.warn("[INSTAGRAM PERFIL] Revisão não concluiu", {
-        integracaoId:item.integracao_instagram_id,
-        erro: erro instanceof Error ? erro.name : "inesperado",
-      });
-    }
-    tentativas++;
-  }
-  return tentativas;
-}

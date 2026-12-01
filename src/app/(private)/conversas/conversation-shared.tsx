@@ -45,6 +45,7 @@ export type Conversa = {
     id?: string;
     nome: string | null;
     whatsapp_profile_name?: string | null;
+    instagram_username?: string | null;
     telefone: string;
     email?: string | null;
     origem?: string | null;

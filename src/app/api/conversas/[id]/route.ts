@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { sincronizarPerfilContatoInstagram } from "@/lib/instagram/perfil-contato";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { usuarioPertenceAoSetor } from "@/lib/usuarios/setores";
 import { getUsuarioContexto, type UsuarioContexto } from "@/lib/auth/get-usuario-contexto";
@@ -1348,6 +1349,36 @@ export async function PUT(
     ? "conversa_atribuida"
     : "conversa_atualizada";
 
+  // A Meta é consultada apenas após uma alteração de status Instagram.
+  // Execução pós-resposta, sem prolongar a operação de atendimento.
+  if (conversaAtual.canal === "instagram" &&
+      data.status !== conversaAtual.status &&
+      conversaAtual.integracao_instagram_id) {
+    const integracaoId = conversaAtual.integracao_instagram_id;
+    const {data: perfil, error: erroPerfil} = await supabaseAdmin
+      .from("instagram_contatos")
+      .select("instagram_sender_id")
+      .eq("empresa_id",empresa_id)
+      .eq("integracao_instagram_id",integracaoId)
+      .eq("contato_id",contato_id)
+      .maybeSingle();
+    if (erroPerfil) {
+      console.warn("[INSTAGRAM PERFIL] Vínculo indisponível", {codigo:erroPerfil.code});
+    }
+    if (perfil?.instagram_sender_id) {
+      const senderId = perfil.instagram_sender_id;
+      after(async () => {
+        try {
+          await sincronizarPerfilContatoInstagram(integracaoId,senderId,{forcar:true});
+        } catch (erro) {
+          console.warn("[INSTAGRAM PERFIL] Falha isolada na mudança de status", {
+            causa:erro instanceof Error ? erro.name : "inesperada",
+          });
+        }
+      });
+    }
+  }
+
   await registrarLogAuditoriaSeguro({
     empresa_id,
     categoria: "conversas",
@@ -1388,11 +1419,28 @@ export async function PUT(
     user_agent: auditMeta.user_agent,
   });
 
+  // Manter o @ no objeto retornado após salvar o status, sem depender
+  // de nova atualização da lista na interface.
+  let usernameInstagram: string | null = null;
+  if (data.canal === "instagram" && data.integracao_instagram_id) {
+    const {data: vinculo, error: erroVinculo} = await supabaseAdmin
+      .from("instagram_contatos")
+      .select("username")
+      .eq("empresa_id",empresa_id)
+      .eq("contato_id",data.contato_id)
+      .eq("integracao_instagram_id",data.integracao_instagram_id)
+      .maybeSingle();
+    if (erroVinculo) console.warn("[INSTAGRAM PERFIL] Falha ao obter @ no retorno", {codigo:erroVinculo.code});
+    usernameInstagram = vinculo?.username || null;
+  }
+
   return NextResponse.json({
     ok: true,
     message: parandoAutomacaoEEncerrando
       ? "Automação parada e conversa encerrada com sucesso."
       : "Conversa atualizada com sucesso",
-    conversa: data,
+    conversa: data.canal === "instagram" && data.contatos
+      ? { ...data, contatos: { ...data.contatos, instagram_username: usernameInstagram } }
+      : data,
   });
 }
