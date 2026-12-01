@@ -145,7 +145,7 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       const anexoRecebido = anexo?.payload?.url && ["imagem","documento"].includes(tipo)
         ? { tipo, url: anexo.payload.url } : null;
       const urlAudio = tipo === "audio" ? anexo?.payload?.url : null;
-      if (!ephemeral && (texto.trim() || anexoRecebido || urlAudio)) {
+      if (!ephemeral && (texto.trim() || anexoRecebido || urlAudio || idsStoryWebhook.length)) {
         after(async () => {
           try {
             // A mesma transcrição do WhatsApp alimenta o texto interpretado
@@ -155,7 +155,7 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
                   mid, url: urlAudio, integracaoId,
                 })
               : texto;
-            if (!textoRecebido.trim() && !anexoRecebido) return;
+            if (!textoRecebido.trim() && !anexoRecebido && !idsStoryWebhook.length) return;
             const eventoFluxo = {
               integracaoId, senderId, mid, mensagem: textoRecebido,
               payload: payloadResposta, anexo: anexoRecebido,
@@ -170,9 +170,8 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             const entradaAgente = textoRecebido.trim() ||
               (anexoRecebido?.tipo==="imagem" ? "O contato enviou uma imagem para analisar." :
                anexoRecebido?.tipo==="documento" ? "O contato enviou um documento para analisar." : "");
-            // O fluxo já aguardando uma resposta sempre tem prioridade.
-            const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
-            if (respondeuFluxo) return;
+            // Verificar a origem antes de retomar nós pendentes: respostas
+            // a Stories configurados devem iniciar seu fluxo prioritário.
             // O webhook não preenche reply_to.story em todos os formatos
             // recebidos pelo Instagram. Quando há gatilhos de Story ativos,
             // verificar também a referência na própria mensagem da API Graph.
@@ -195,11 +194,15 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
                 origem:origemStory.origem,comStory:origemStory.ids.length>0,
                 idsCapturados:origemStory.ids.length,consultouGraph:origemStory.consultaGraph,
               });
-            if (origemStory.ids.length && textoRecebido.trim()) {
+            if (origemStory.ids.length) {
               const fluxoStory = await executarFluxoCompartilhadoInstagram(
                 eventoFluxo,{apenasStoryEspecifico:true});
               if (fluxoStory) return;
             }
+            // Sem gatilho de Story correspondente, retomar a pergunta
+            // pendente antes das palavras-chave e do agente de IA.
+            const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
+            if (respondeuFluxo) return;
             const agenteTratou = entradaAgente ? await rotearMensagemAgenteInstagram({
               integracaoId,senderId,mid,mensagem:entradaAgente,payload:payloadResposta,
               tipoMensagem:tipo==="imagem"?"imagem":tipo==="audio"?"audio":

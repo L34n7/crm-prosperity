@@ -204,12 +204,16 @@ async function carregarVars(ctx:Contexto) {
 async function salvarEstado(exec:Execucao,status:string,
   noId:string|null,estado:Estado,enviadas=0,observacao:string|null=null) {
   const db=getSupabaseAdmin();
-  const {error}=await db.from("instagram_fluxo_execucoes").update({
+  // Execuções interrompidas por um novo Story não podem voltar ao estado
+  // "aguardando" por conta de uma operação antiga ainda em andamento.
+  const {data:atualizada,error}=await db.from("instagram_fluxo_execucoes").update({
     status,no_atual_id:noId,estado_json:estado,
     quantidade_mensagens:exec.quantidade_mensagens+enviadas,
     observacao,updated_at:new Date().toISOString(),
-  }).eq("id",exec.id).eq("empresa_id",EMPRESA);
+  }).eq("id",exec.id).eq("empresa_id",EMPRESA)
+    .in("status",["aguardando","executando"]).select("id").maybeSingle();
   if(error)throw error;
+  if(!atualizada)return;
   exec.status=status;exec.no_atual_id=noId;
   exec.estado_json=estado;exec.quantidade_mensagens+=enviadas;
 }
@@ -645,17 +649,19 @@ export async function executarFluxoCompartilhadoInstagram(
   evento:EventoInstagram,
   opcoes:{apenasStoryEspecifico?:boolean}={},
 ):Promise<boolean> {
-  if(!evento.mid||!evento.mensagem.trim())return false;
+  if(!evento.mid||(!evento.mensagem.trim()&&!opcoes.apenasStoryEspecifico))return false;
   if(opcoes.apenasStoryEspecifico&&!evento.storyId&&!evento.storyIds?.length)return false;
   const ctx=await carregarContexto(evento);
   if(!ctx)return false;
   const db=getSupabaseAdmin();
-  // Não iniciar uma segunda automação enquanto aguarda resposta à primeira.
-  const {count:pendentes}=await db.from("instagram_fluxo_execucoes")
+  // Um Story com gatilho explícito pode interromper a execução anterior.
+  // Nos demais casos, manter a prioridade das respostas pendentes.
+  const {count:pendentes,error:erroPendentes}=await db.from("instagram_fluxo_execucoes")
     .select("id",{count:"exact",head:true})
     .eq("empresa_id",EMPRESA).eq("conversa_id",ctx.conversaId)
     .in("status",["aguardando","executando"]);
-  if((pendentes||0)>0)return true;
+  if(erroPendentes)throw erroPendentes;
+  if((pendentes||0)>0&&!opcoes.apenasStoryEspecifico)return true;
   const {data:fluxos,error}=await db.from("automacao_fluxos")
     .select("id,nome,canal,status,fluxo_padrao,configuracao_json")
     .eq("empresa_id",EMPRESA).eq("status","ativo")
@@ -682,11 +688,35 @@ export async function executarFluxoCompartilhadoInstagram(
     : opcoes.apenasStoryEspecifico ? null : elegiveis.find((f)=>f.fluxo_padrao);
   if(!fluxo)return false;
   if(fluxo.configuracao_json?.executar_apenas_uma_vez_por_conversa===true){
-    const {count}=await db.from("instagram_fluxo_execucoes")
+    const {count,error:erroRepeticao}=await db.from("instagram_fluxo_execucoes")
       .select("id",{count:"exact",head:true})
       .eq("empresa_id",EMPRESA).eq("conversa_id",ctx.conversaId)
       .eq("fluxo_id",fluxo.id);
+    if(erroRepeticao)throw erroRepeticao;
     if((count||0)>0)return true;
+  }
+  if(opcoes.apenasStoryEspecifico) {
+    // Não interromper um fluxo já iniciado por uma retransmissão do mesmo MID.
+    const {data:jaIniciado,error:erroDuplicado}=await db
+      .from("instagram_fluxo_execucoes").select("id")
+      .eq("empresa_id",EMPRESA)
+      .eq("integracao_instagram_id",evento.integracaoId)
+      .eq("mensagem_externa_id",evento.mid).maybeSingle();
+    if(erroDuplicado)throw erroDuplicado;
+    if(jaIniciado)return true;
+
+    // Story específico tem precedência inclusive sobre um nó Pergunta aguardando.
+    // Finalizar a execução antiga antes de iniciar a nova evita duas esperas.
+    const {error:erroInterrupcao}=await db.from("instagram_fluxo_execucoes")
+      .update({
+        status:"parcial",
+        observacao:"Interrompido por gatilho de resposta a Story do Instagram.",
+        updated_at:new Date().toISOString(),
+      })
+      .eq("empresa_id",EMPRESA).eq("conversa_id",ctx.conversaId)
+      .eq("integracao_instagram_id",evento.integracaoId)
+      .in("status",["aguardando","executando"]);
+    if(erroInterrupcao)throw erroInterrupcao;
   }
   const {data:registro,error:claimError}=await db.from("instagram_fluxo_execucoes")
     .insert({

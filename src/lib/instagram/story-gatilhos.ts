@@ -17,8 +17,8 @@ export function correspondePalavraInstagram(gatilho: GatilhoComStory, texto: str
   if (gatilho.tipo_gatilho !== "palavra_chave") return false;
   const palavra = normalizar(gatilho.valor);
   const recebido = normalizar(texto);
-  // Story com palavra opcional inicia ao receber qualquer resposta.
-  if (!palavra) return Boolean(gatilho.instagram_story_id && recebido);
+  // Palavras-chave são usadas apenas para mensagens gerais do Direct.
+  if (!palavra) return false;
   if (!recebido) return false;
   if (gatilho.condicao === "exata") return palavra === recebido;
   if (gatilho.condicao === "inicia_com") return recebido.startsWith(palavra);
@@ -27,6 +27,7 @@ export function correspondePalavraInstagram(gatilho: GatilhoComStory, texto: str
 }
 
 // Ordem: Story exato > qualquer Story da conta > palavra-chave geral.
+// O Story seleciona seu fluxo independentemente da palavra enviada.
 // Somente o ID recebido no webhook pode acionar um gatilho de Story.
 // Mensagens enviadas no Direct e no WhatsApp nunca acionam Story.
 export function escolherGatilhoInstagram(
@@ -41,12 +42,12 @@ export function escolherGatilhoInstagram(
     const exato = gatilhos.find((g) =>
       storyIds.includes(String(g.instagram_story_id || "")) &&
       g.instagram_integracao_id === entrada.integracaoId &&
-      correspondePalavraInstagram(g, entrada.texto));
+      g.tipo_gatilho === "palavra_chave");
     if (exato) return {gatilho:exato,prioridade:"story"};
     const qualquerStory = gatilhos.find((g) =>
       g.instagram_story_id === "*" &&
       g.instagram_integracao_id === entrada.integracaoId &&
-      correspondePalavraInstagram(g, entrada.texto));
+      g.tipo_gatilho === "palavra_chave");
     if (qualquerStory) return {gatilho:qualquerStory,prioridade:"story_geral"};
   }
   const geral = gatilhos.find((g) =>
