@@ -121,7 +121,9 @@ export async function analisarArquivoInstagram(
   if (!arquivo?.url || !/^https:\/\//i.test(arquivo.url)) {
     return { sucesso: false, status: "erro" as const, motivo: "Nenhum arquivo válido foi recebido.", dados_extraidos: {} };
   }
-  const isPdf = arquivo.tipo === "documento" && /\.pdf(?:\?|$)/i.test(arquivo.url.split("#")[0]);
+  // A Meta entrega arquivos PDF com URL temporária que não necessariamente
+  // termina em .pdf (CDN /lookaside). O webhook informa o tipo de anexo.
+  const isPdf = arquivo.tipo === "documento";
   const isImage = arquivo.tipo === "imagem";
   // O leitor compartilhado aceita imagens e PDF; arquivos Office passam pelo
   // extrator de documentos do CRM em outra ferramenta, não por input_image.

@@ -151,7 +151,7 @@ async function carregarContexto(evento:EventoInstagram):Promise<Contexto|null> {
   ]);
   if(!contato||!conversa||contato.automacoes_desabilitadas||
     (conversa.status==="em_atendimento"&&conversa.responsavel_id)||
-    conversa.bot_ativo===false)return null;
+    conversa.aguardando_atendente===true)return null;
   const {data:protocolo}=await db.from("conversa_protocolos").select("id")
     .eq("empresa_id",EMPRESA).eq("conversa_id",conversa.id)
     .eq("ativo",true).order("created_at",{ascending:false}).limit(1).maybeSingle();
