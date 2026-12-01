@@ -95,9 +95,9 @@ export async function GET(request: NextRequest) {
     const subscribed = await fetch(`${INSTAGRAM_GRAPH_URL}/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(profile.id)}/subscribed_apps`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token.access_token}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ subscribed_fields: "messages" }), cache: "no-store"
+      body: new URLSearchParams({ subscribed_fields: "messages,messaging_postbacks" }), cache: "no-store"
     });
-    if (!subscribed.ok) throw new Error("Assinatura do webhook messages não foi aceita pela Meta.");
+    if (!subscribed.ok) throw new Error("Assinatura dos webhooks messages e messaging_postbacks não foi aceita pela Meta.");
 
     const supabase = getSupabaseAdmin();
     const { data: proprietario, error: ownerError } = await supabase.from("integracoes_instagram")
