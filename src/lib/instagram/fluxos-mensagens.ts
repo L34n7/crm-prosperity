@@ -199,6 +199,11 @@ export async function enviarBotoesFluxoInstagram(
   opcoes: OpcaoInstagram[],
 ) {
   const pergunta = texto.trim() || "Selecione uma opção:";
+  // O postback exige assinatura do campo messaging_postbacks. Só usar o
+  // template após configurar o webhook e renovar autorização da conta.
+  if (process.env.INSTAGRAM_BUTTON_TEMPLATE_ENABLED !== "true") {
+    return enviarTextoFluxoInstagram(ctx, pergunta, opcoes);
+  }
   const permiteTemplate = pergunta.length <= 640 &&
     opcoes.length >= 1 && opcoes.length <= 3 &&
     opcoes.every((opcao) =>
