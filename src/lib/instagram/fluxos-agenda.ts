@@ -139,12 +139,18 @@ export async function cancelarAgendamentoInstagram(
 ) {
   if (!agenda.agendamentoId) throw new Error("Selecione o agendamento a cancelar.");
   const db=getSupabaseAdmin();
+  // A conversa pode ser nova, mas o contato precisa estar autenticado no
+  // vínculo Instagram e possuir este agendamento.
+  const {data:conversa}=await db.from("conversas").select("id")
+    .eq("empresa_id",EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("id",ctx.conversaId).eq("contato_id",ctx.contatoId)
+    .eq("canal","instagram").maybeSingle();
+  if(!conversa)throw new Error("Conversa Instagram não autorizada para este contato.");
   const {data,error}=await db.from("agenda_agendamentos")
     .update({status:"cancelado",cancelado_em:new Date().toISOString(),updated_at:new Date().toISOString()})
     .eq("empresa_id",EMPRESA_PILOTO_INSTAGRAM_ID)
     .eq("id",agenda.agendamentoId)
     .eq("contato_id",ctx.contatoId)
-    .eq("conversa_id",ctx.conversaId)
     .in("status",["agendado","confirmado"])
     .select("id").maybeSingle();
   if(error||!data)throw new Error("O agendamento já foi alterado ou não pertence a este contato.");

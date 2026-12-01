@@ -143,7 +143,7 @@ async function carregarContexto(evento:EventoInstagram):Promise<Contexto|null> {
   const [{data:contato},{data:conversa}]=await Promise.all([
     db.from("contatos").select("id,nome,automacoes_desabilitadas")
       .eq("empresa_id",EMPRESA).eq("id",vinculo.contato_id).maybeSingle(),
-    db.from("conversas").select("id,status,responsavel_id,bot_ativo")
+    db.from("conversas").select("id,status,responsavel_id,aguardando_atendente")
       .eq("empresa_id",EMPRESA).eq("contato_id",vinculo.contato_id)
       .eq("integracao_instagram_id",evento.integracaoId)
       .in("status",["fila","em_atendimento"])
