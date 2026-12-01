@@ -16,6 +16,9 @@ export function gatilhoCombinaComMensagem(
 
   if (!mensagem || !valor) return false;
 
+  // Story tem contexto exclusivo do Instagram. O motor WhatsApp e os
+  // gatilhos gerais do agente não podem disparar fluxo específico de Story.
+  if (gatilho.instagram_story_id) return false;
   if (gatilho.tipo_gatilho !== "palavra_chave") {
     return false;
   }

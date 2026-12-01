@@ -52,6 +52,9 @@ export type GatilhoFluxo = {
   valor: string;
   condicao: "contem" | "exata" | "inicia_com" | "regex";
   ativo: boolean;
+  instagram_story_id?: string | null;
+  instagram_integracao_id?: string | null;
+  instagram_story_rotulo?: string | null;
 };
 
 export type SetorOpcao = {
@@ -116,6 +119,8 @@ export type IntegracaoWhatsappOpcao = {
   status?: string | null;
   posicao?: number | null;
   waba_id?: string | null;
+  canal?: "whatsapp" | "instagram";
+  username?: string | null;
 };
 
 export type IntegracaoInstagramOpcao = {

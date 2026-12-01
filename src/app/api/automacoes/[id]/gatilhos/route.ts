@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
+import { podeAcessarInstagram } from "@/lib/instagram/config";
+import { validarStoryGatilhoInstagram } from "@/lib/instagram/stories";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { bloquearSemPermissao } from "@/lib/permissoes/servidor";
 import {
@@ -23,6 +26,9 @@ type AtualizacaoGatilho = {
   valor?: string;
   condicao?: string;
   ativo?: boolean;
+  instagram_story_id?: string | null;
+  instagram_integracao_id?: string | null;
+  instagram_story_rotulo?: string | null;
 };
 
 function obterMensagemErro(error: unknown, fallback = "Erro interno.") {
@@ -56,6 +62,7 @@ async function buscarPalavraChaveExistente(params: {
     .select("id, fluxo_id")
     .eq("empresa_id", params.empresaId)
     .eq("tipo_gatilho", "palavra_chave")
+    .is("instagram_story_id", null)
     .eq("valor", params.valor);
 
   if (params.excluirGatilhoId) {
@@ -267,12 +274,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const valor = String(body?.valor || "").trim().toLowerCase();
     const condicao = String(body?.condicao || "contem").trim();
     const tipoGatilho = String(body?.tipo_gatilho || "palavra_chave").trim();
+    const storyId = String(body?.instagram_story_id || "").trim();
+    const integracaoStoryId = String(body?.instagram_integracao_id || "").trim();
 
-    if (!valor) {
-      return NextResponse.json(
-        { ok: false, error: "Informe a palavra-chave do gatilho." },
-        { status: 400 }
-      );
+    if (!valor && !storyId) return NextResponse.json({ok:false,error:"Informe a palavra-chave ou selecione um Story."},{status:400});
+    if ((storyId && !integracaoStoryId) || (!storyId && integracaoStoryId) ||
+        (storyId && tipoGatilho !== "palavra_chave")) {
+      return NextResponse.json({ok:false,error:"Gatilho de Story inválido."},{status:400});
     }
 
     const condicoesPermitidas = ["contem", "exata", "inicia_com", "regex"];
@@ -301,7 +309,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
     const { data: fluxo, error: fluxoError } = await supabaseAdmin
       .from("automacao_fluxos")
-      .select("id")
+      .select("id,configuracao_json")
       .eq("id", fluxoId)
       .eq("empresa_id", usuario.empresa_id)
       .maybeSingle();
@@ -313,7 +321,16 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    if (tipoGatilho === "palavra_chave") {
+    let rotuloStory:string|null=null;
+    if(storyId){
+      if(!podeAcessarInstagram(usuario.empresa_id)||
+          !escopoInstagramDoFluxo(fluxo.configuracao_json).includes(integracaoStoryId))
+        return NextResponse.json({ok:false,error:"Conta Instagram não habilitada neste fluxo."},{status:400});
+      const validacao=await validarStoryGatilhoInstagram(usuario.empresa_id,integracaoStoryId,storyId);
+      if(!validacao)return NextResponse.json({ok:false,error:"Story indisponível. Atualize a lista."},{status:400});
+      rotuloStory=validacao.rotulo;
+    }
+    if (tipoGatilho === "palavra_chave" && !storyId) {
       const conflito = await buscarPalavraChaveExistente({
         empresaId: usuario.empresa_id,
         valor,
@@ -337,10 +354,15 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         valor,
         condicao,
         ativo: true,
+        instagram_story_id:storyId||null,
+        instagram_integracao_id:integracaoStoryId||null,
+        instagram_story_rotulo:rotuloStory,
       })
       .select("*")
       .single();
 
+    if(error?.code==="23505"&&String(error.message||"").includes("automacao_gatilhos_story_palavra_unica"))
+      return NextResponse.json({ok:false,error:"Este Story já tem um gatilho com essa palavra-chave."},{status:409});
     if (erroDePalavraChaveDuplicada(error)) {
       return respostaPalavraChaveDuplicada({
         valor,
@@ -452,14 +474,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     if (body?.valor !== undefined) {
       const valor = String(body.valor || "").trim().toLowerCase();
-
-      if (!valor) {
-        return NextResponse.json(
-          { ok: false, error: "Informe a palavra-chave do gatilho." },
-          { status: 400 }
-        );
+      const storyAtual = body?.instagram_story_id !== undefined
+        ? String(body.instagram_story_id || "").trim()
+        : String(gatilhoAntes.instagram_story_id || "").trim();
+      if (!valor && !storyAtual) {
+        return NextResponse.json({ok:false,error:"Informe uma palavra-chave ou selecione um Story."},{status:400});
       }
-
       atualizacao.valor = valor;
     }
 
@@ -481,19 +501,56 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       atualizacao.ativo = Boolean(body.ativo);
     }
 
+    if (body?.instagram_story_id !== undefined || body?.instagram_integracao_id !== undefined) {
+      const storyId=body?.instagram_story_id !== undefined
+        ? String(body.instagram_story_id || "").trim()
+        : String(gatilhoAntes.instagram_story_id || "").trim();
+      const integracaoId=body?.instagram_integracao_id !== undefined
+        ? String(body.instagram_integracao_id || "").trim()
+        : String(gatilhoAntes.instagram_integracao_id || "").trim();
+      if ((!storyId && integracaoId) || (storyId && !integracaoId) ||
+          (storyId && gatilhoAntes.tipo_gatilho !== "palavra_chave")) {
+        return NextResponse.json({ok:false,error:"Seleção de Story inválida."},{status:400});
+      }
+      if(storyId) {
+        const {data:fluxo,error:erroEscopo}=await supabaseAdmin.from("automacao_fluxos")
+          .select("configuracao_json").eq("empresa_id",usuario.empresa_id)
+          .eq("id",fluxoId).maybeSingle();
+        if(erroEscopo||!fluxo||!podeAcessarInstagram(usuario.empresa_id)||
+           !escopoInstagramDoFluxo(fluxo.configuracao_json).includes(integracaoId)){
+          return NextResponse.json({ok:false,error:"Esta conta Instagram não está no escopo do fluxo."},{status:400});
+        }
+        const validacao=await validarStoryGatilhoInstagram(usuario.empresa_id,integracaoId,storyId);
+        if(!validacao)return NextResponse.json({ok:false,error:"Story indisponível. Atualize a lista."},{status:400});
+        atualizacao.instagram_story_rotulo=validacao.rotulo;
+      }else {
+        atualizacao.instagram_story_rotulo=null;
+      }
+      atualizacao.instagram_story_id=storyId||null;
+      atualizacao.instagram_integracao_id=integracaoId||null;
+    }
+
+    const storyFinal=atualizacao.instagram_story_id !== undefined
+      ? atualizacao.instagram_story_id : gatilhoAntes.instagram_story_id;
+    const palavraFinal=String(atualizacao.valor ?? gatilhoAntes.valor ?? "").trim();
+    if(!palavraFinal&&!storyFinal)
+      return NextResponse.json({ok:false,error:"Informe uma palavra-chave ou escolha um Story."},{status:400});
+
     if (
-      atualizacao.valor !== undefined &&
+      (atualizacao.valor !== undefined || atualizacao.instagram_story_id !== undefined) &&
+      !storyFinal &&
+      palavraFinal &&
       gatilhoAntes.tipo_gatilho === "palavra_chave"
     ) {
       const conflito = await buscarPalavraChaveExistente({
         empresaId: usuario.empresa_id,
-        valor: atualizacao.valor,
+        valor: palavraFinal,
         excluirGatilhoId: gatilhoId,
       });
 
       if (conflito) {
         return respostaPalavraChaveDuplicada({
-          valor: atualizacao.valor,
+          valor: palavraFinal,
           fluxoIdAtual: fluxoId,
           conflito,
         });
@@ -521,6 +578,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       .select("*")
       .single();
 
+    if(error?.code==="23505"&&String(error.message||"").includes("automacao_gatilhos_story_palavra_unica"))
+      return NextResponse.json({ok:false,error:"Outro gatilho já utiliza este Story e esta palavra-chave."},{status:409});
     if (erroDePalavraChaveDuplicada(error)) {
       return respostaPalavraChaveDuplicada({
         valor: String(atualizacao.valor || gatilhoAntes.valor || ""),

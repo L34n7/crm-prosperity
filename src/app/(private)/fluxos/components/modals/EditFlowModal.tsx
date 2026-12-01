@@ -14,6 +14,7 @@ import type {
 } from "../../types";
 import InactivityFields from "../flow-settings/InactivityFields";
 import IntegrationScopeFields from "../flow-settings/IntegrationScopeFields";
+import StoryTriggerPicker from "../StoryTriggerPicker";
 import ServiceHoursFields from "../flow-settings/ServiceHoursFields";
 import styles from "../../fluxos.module.css";
 
@@ -34,6 +35,7 @@ type EditFlowModalProps = {
   gatilhos: GatilhoFluxo[];
   novoGatilhoValor: string;
   novoGatilhoCondicao: GatilhoFluxo["condicao"];
+  novoGatilhoStory: string;
   podeGerenciarGatilhos: boolean;
   podeEditar: boolean;
   erro: string;
@@ -50,8 +52,10 @@ type EditFlowModalProps = {
   onMensagemInatividadeChange: (value: string) => void;
   onNovoGatilhoValorChange: (value: string) => void;
   onNovoGatilhoCondicaoChange: (value: GatilhoFluxo["condicao"]) => void;
+  onNovoGatilhoStoryChange: (value: string) => void;
   onAdicionarGatilho: () => void;
   onAlternarGatilho: (gatilho: GatilhoFluxo) => void;
+  onStoryGatilhoChange: (gatilho: GatilhoFluxo, escolha: string) => void;
   onRemoverGatilho: (gatilhoId: string) => void;
   onCancelar: () => void;
   onSalvar: (horario: HorarioAtendimentoFluxo) => void;
@@ -74,6 +78,7 @@ export default function EditFlowModal({
   gatilhos,
   novoGatilhoValor,
   novoGatilhoCondicao,
+  novoGatilhoStory,
   podeGerenciarGatilhos,
   podeEditar,
   erro,
@@ -90,8 +95,10 @@ export default function EditFlowModal({
   onMensagemInatividadeChange,
   onNovoGatilhoValorChange,
   onNovoGatilhoCondicaoChange,
+  onNovoGatilhoStoryChange,
   onAdicionarGatilho,
   onAlternarGatilho,
+  onStoryGatilhoChange,
   onRemoverGatilho,
   onCancelar,
   onSalvar,
@@ -104,6 +111,7 @@ export default function EditFlowModal({
   }));
   const [carregandoHorario, setCarregandoHorario] = useState(true);
   const [erroHorario, setErroHorario] = useState("");
+  const [gatilhoStoryEditando, setGatilhoStoryEditando] = useState<string|null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -273,8 +281,8 @@ export default function EditFlowModal({
               <div>
                 <p className={styles.modalSectionTitle}>Gatilhos do fluxo</p>
                 <p className={styles.help}>
-                  Palavras que iniciam este fluxo quando o cliente envia uma
-                  mensagem.
+                  Configure palavras-chave gerais ou respostas a Stories.
+                  Um Story específico tem prioridade no Instagram.
                 </p>
               </div>
 
@@ -286,7 +294,15 @@ export default function EditFlowModal({
                     onChange={(event) =>
                       onNovoGatilhoValorChange(event.target.value)
                     }
-                    placeholder="Ex: suporte, login, senha"
+                    placeholder={novoGatilhoStory ? "Opcional: ex. Quero" : "Ex: suporte, login, senha"}
+                  />
+
+                  <StoryTriggerPicker
+                    integracoes={integracoes}
+                    modoEscopo={escopoModo}
+                    integracoesSelecionadas={integracoesIds}
+                    value={novoGatilhoStory}
+                    onChange={onNovoGatilhoStoryChange}
                   />
 
                   <div className={styles.gatilhoBottomRow}>
@@ -326,12 +342,38 @@ export default function EditFlowModal({
                     <div key={gatilho.id} className={styles.gatilhoItem}>
                       <div>
                         <strong className={styles.gatilhoValor}>
-                          {gatilho.valor}
+                          {gatilho.valor || "Qualquer resposta ao Story"}
                         </strong>
                         <p className={styles.gatilhoMeta}>
                           Condição: {gatilho.condicao} ·{" "}
                           {gatilho.ativo ? "Ativo" : "Inativo"}
+                          {gatilho.instagram_story_id
+                            ? " · "+(gatilho.instagram_story_rotulo || "Story específico")
+                            : " · WhatsApp / Direct"}
                         </p>
+                        {podeGerenciarGatilhos && (
+                          <button type="button" className={styles.secondaryButton}
+                            onClick={()=>setGatilhoStoryEditando(
+                              gatilhoStoryEditando===gatilho.id?null:gatilho.id)}>
+                            {gatilhoStoryEditando===gatilho.id?"Fechar seleção":"Alterar Story"}
+                          </button>
+                        )}
+                        {podeGerenciarGatilhos && gatilhoStoryEditando===gatilho.id && (
+                          <StoryTriggerPicker
+                            compacto
+                            integracoes={integracoes}
+                            modoEscopo={escopoModo}
+                            integracoesSelecionadas={integracoesIds}
+                            value={gatilho.instagram_story_id && gatilho.instagram_integracao_id
+                              ? gatilho.instagram_integracao_id+"|"+gatilho.instagram_story_id
+                              : ""}
+                            rotuloSalvo={gatilho.instagram_story_rotulo}
+                            onChange={(escolha)=>{
+                              onStoryGatilhoChange(gatilho,escolha);
+                              setGatilhoStoryEditando(null);
+                            }}
+                          />
+                        )}
                       </div>
 
                       {podeGerenciarGatilhos && (

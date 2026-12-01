@@ -12,6 +12,7 @@ import type {
 } from "../../types";
 import InactivityFields from "../flow-settings/InactivityFields";
 import IntegrationScopeFields from "../flow-settings/IntegrationScopeFields";
+import StoryTriggerPicker from "../StoryTriggerPicker";
 import ServiceHoursFields from "../flow-settings/ServiceHoursFields";
 import styles from "../../fluxos.module.css";
 
@@ -19,6 +20,8 @@ type GatilhoNovoFluxo = {
   valor: string;
   condicao: GatilhoFluxo["condicao"];
   ativo?: boolean;
+  instagram_story_id?: string | null;
+  instagram_integracao_id?: string | null;
 };
 
 type CreateFlowModalProps = {
@@ -38,6 +41,7 @@ type CreateFlowModalProps = {
   gatilhos: GatilhoNovoFluxo[];
   novoGatilhoValor: string;
   novoGatilhoCondicao: GatilhoFluxo["condicao"];
+  novoGatilhoStory: string;
   erro: string;
   rotuloIntegracao: (integracao: IntegracaoWhatsappOpcao) => string;
   onNomeChange: (value: string) => void;
@@ -52,6 +56,7 @@ type CreateFlowModalProps = {
   onMensagemInatividadeChange: (value: string) => void;
   onNovoGatilhoValorChange: (value: string) => void;
   onNovoGatilhoCondicaoChange: (value: GatilhoFluxo["condicao"]) => void;
+  onNovoGatilhoStoryChange: (value: string) => void;
   onAdicionarGatilho: () => void;
   onAlternarGatilho: (index: number) => void;
   onRemoverGatilho: (index: number) => void;
@@ -76,6 +81,7 @@ export default function CreateFlowModal({
   gatilhos,
   novoGatilhoValor,
   novoGatilhoCondicao,
+  novoGatilhoStory,
   erro,
   rotuloIntegracao,
   onNomeChange,
@@ -90,6 +96,7 @@ export default function CreateFlowModal({
   onMensagemInatividadeChange,
   onNovoGatilhoValorChange,
   onNovoGatilhoCondicaoChange,
+  onNovoGatilhoStoryChange,
   onAdicionarGatilho,
   onAlternarGatilho,
   onRemoverGatilho,
@@ -213,8 +220,8 @@ export default function CreateFlowModal({
               <div>
                 <p className={styles.modalSectionTitle}>Gatilhos do fluxo</p>
                 <p className={styles.help}>
-                  Palavras que iniciam este fluxo quando o cliente envia uma
-                  mensagem.
+                  Palavras-chave do WhatsApp/Direct ou respostas a Stories
+                  específicos do Instagram. O Story tem prioridade.
                 </p>
               </div>
 
@@ -225,7 +232,15 @@ export default function CreateFlowModal({
                   onChange={(event) =>
                     onNovoGatilhoValorChange(event.target.value)
                   }
-                  placeholder="Ex: suporte, login, senha"
+                  placeholder={novoGatilhoStory ? "Opcional: ex. Quero" : "Ex: suporte, login, senha"}
+                />
+
+                <StoryTriggerPicker
+                  integracoes={integracoes}
+                  modoEscopo={escopoModo}
+                  integracoesSelecionadas={integracoesIds}
+                  value={novoGatilhoStory}
+                  onChange={onNovoGatilhoStoryChange}
                 />
 
                 <div className={styles.gatilhoBottomRow}>
@@ -267,7 +282,7 @@ export default function CreateFlowModal({
                     >
                       <div>
                         <strong className={styles.gatilhoValor}>
-                          {gatilho.valor}
+                          {gatilho.valor || "Qualquer resposta ao Story"}
                         </strong>
                         <p className={styles.gatilhoMeta}>
                           Condição:{" "}
@@ -278,6 +293,9 @@ export default function CreateFlowModal({
                             : gatilho.condicao === "inicia_com"
                             ? "Começa com"
                             : gatilho.condicao}{" "}
+                          · {gatilho.instagram_story_id
+                            ? gatilho.instagram_story_id === "*" ? "Qualquer Story" : "Story específico"
+                            : "WhatsApp e Direct"}
                           · {gatilho.ativo === false ? "Inativo" : "Ativo"}
                         </p>
                       </div>

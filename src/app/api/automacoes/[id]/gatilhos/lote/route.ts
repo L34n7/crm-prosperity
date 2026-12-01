@@ -109,6 +109,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       .select("valor, fluxo_id")
       .eq("empresa_id", usuario.empresa_id)
       .eq("tipo_gatilho", "palavra_chave")
+      .is("instagram_story_id", null)
       .in("valor", palavras);
 
     if (existentesError) {

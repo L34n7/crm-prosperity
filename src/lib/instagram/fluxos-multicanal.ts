@@ -3,6 +3,7 @@ import { variaveisHorarioInstagram } from "@/lib/instagram/agenda-texto";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
+import { escolherGatilhoInstagram, type GatilhoComStory } from "@/lib/instagram/story-gatilhos";
 import {
   escopoInstagramDoFluxo, motivoNoInstagramIncompativel,
 } from "@/lib/instagram/compatibilidade-fluxo";
@@ -41,7 +42,7 @@ type Fluxo = {
   id: string; nome: string; canal: string; fluxo_padrao: boolean;
   configuracao_json: Record<string, unknown> | null; status: string;
 };
-type Gatilho = { fluxo_id: string; tipo_gatilho: string; valor: string; condicao: string };
+type Gatilho = GatilhoComStory;
 type Execucao = {
   id: string; conversa_id: string; fluxo_id: string; no_atual_id: string | null;
   status: string; estado_json: Estado | null; quantidade_mensagens: number;
@@ -61,6 +62,7 @@ type Estado = {
 type EventoInstagram = {
   integracaoId: string; senderId: string; mid: string;
   mensagem: string; payload?: string | null;
+  storyId?: string | null;
   anexo?: { tipo: string; url: string } | null;
 };
 type Contexto = {
@@ -81,15 +83,6 @@ function texto(v:unknown) {return String(v??"").trim();}
 function condicaoExigeResposta(c:Conexao) {
   const tipo=texto(c.condicao_json?.tipo);
   return c.usar_ia===true || (tipo.startsWith("resposta_") && tipo!=="resposta_sem_resposta");
-}
-function bateGatilho(g:Gatilho,mensagem:string) {
-  if(g.tipo_gatilho!=="palavra_chave")return false;
-  const valor=normalizar(g.valor), recebido=normalizar(mensagem);
-  if(!valor||!recebido)return false;
-  if(g.condicao==="exata")return recebido===valor;
-  if(g.condicao==="inicia_com")return recebido.startsWith(valor);
-  if(g.condicao==="regex")return false;
-  return recebido.includes(valor);
 }
 function opcoesResposta(no:No) {
   return opcoesInstagramDoNo(no.tipo_no,cfg(no.configuracao_json));
@@ -647,8 +640,12 @@ export async function retomarFluxoInstagram(evento:EventoInstagram):Promise<bool
   return true;
 }
 
-export async function executarFluxoCompartilhadoInstagram(evento:EventoInstagram):Promise<boolean> {
+export async function executarFluxoCompartilhadoInstagram(
+  evento:EventoInstagram,
+  opcoes:{apenasStoryEspecifico?:boolean}={},
+):Promise<boolean> {
   if(!evento.mid||!evento.mensagem.trim())return false;
+  if(opcoes.apenasStoryEspecifico&&!evento.storyId)return false;
   const ctx=await carregarContexto(evento);
   if(!ctx)return false;
   const db=getSupabaseAdmin();
@@ -670,14 +667,17 @@ export async function executarFluxoCompartilhadoInstagram(evento:EventoInstagram
   );
   if(!elegiveis.length)return false;
   const {data:gatilhos,error:errog}=await db.from("automacao_gatilhos")
-    .select("fluxo_id,tipo_gatilho,valor,condicao")
+    .select("fluxo_id,tipo_gatilho,valor,condicao,instagram_story_id,instagram_integracao_id")
     .eq("empresa_id",EMPRESA).eq("ativo",true)
     .in("fluxo_id",elegiveis.map((f)=>f.id)).limit(500);
   if(errog)throw errog;
-  const encontrado=((gatilhos||[]) as Gatilho[]).find((g)=>bateGatilho(g,evento.mensagem));
-  const fluxo=encontrado
-    ? elegiveis.find((f)=>f.id===encontrado.fluxo_id)
-    : elegiveis.find((f)=>f.fluxo_padrao);
+  const selecao=escolherGatilhoInstagram((gatilhos||[]) as Gatilho[],{
+    texto:evento.mensagem,integracaoId:evento.integracaoId,storyId:evento.storyId,
+  });
+  if(opcoes.apenasStoryEspecifico && (!selecao||selecao.prioridade==="palavra")) return false;
+  const fluxo=selecao
+    ? elegiveis.find((f)=>f.id===selecao.gatilho.fluxo_id)
+    : opcoes.apenasStoryEspecifico ? null : elegiveis.find((f)=>f.fluxo_padrao);
   if(!fluxo)return false;
   if(fluxo.configuracao_json?.executar_apenas_uma_vez_por_conversa===true){
     const {count}=await db.from("instagram_fluxo_execucoes")

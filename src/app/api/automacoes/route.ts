@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
+import { podeAcessarInstagram } from "@/lib/instagram/config";
+import { validarStoryGatilhoInstagram } from "@/lib/instagram/stories";
 import {
   getUsuarioContexto,
   type UsuarioContexto,
@@ -35,6 +37,9 @@ type GatilhoNovoFluxo = {
   valor: string;
   condicao: string;
   ativo: boolean;
+  instagram_story_id: string | null;
+  instagram_integracao_id: string | null;
+  instagram_story_rotulo: string | null;
 };
 
 type IntegracaoWhatsappMetaRow = {
@@ -119,6 +124,9 @@ function normalizarGatilhosNovoFluxo(valor: unknown): GatilhoNovoFluxo[] {
       valor: String(gatilho.valor || "").trim().toLowerCase(),
       condicao: String(gatilho.condicao || "contem").trim(),
       ativo: gatilho.ativo !== false,
+      instagram_story_id: String(gatilho.instagram_story_id || "").trim() || null,
+      instagram_integracao_id: String(gatilho.instagram_integracao_id || "").trim() || null,
+      instagram_story_rotulo: null,
     };
   });
 }
@@ -224,6 +232,7 @@ async function buscarConflitoPalavraChave(params: {
     .select("id, fluxo_id, valor")
     .eq("empresa_id", params.empresaId)
     .eq("tipo_gatilho", "palavra_chave")
+    .is("instagram_story_id", null)
     .in("valor", params.valores)
     .limit(1);
 
@@ -942,7 +951,9 @@ export async function POST(req: NextRequest) {
 
     const gatilhoInvalido = gatilhos.find(
       (gatilho) =>
-        !gatilho.valor ||
+        (!gatilho.valor && !gatilho.instagram_story_id) ||
+        (Boolean(gatilho.instagram_story_id) !== Boolean(gatilho.instagram_integracao_id)) ||
+        (gatilho.instagram_story_id && gatilho.tipo_gatilho !== "palavra_chave") ||
         !condicoesPermitidas.has(gatilho.condicao) ||
         !tiposGatilhoPermitidos.has(gatilho.tipo_gatilho)
     );
@@ -969,8 +980,26 @@ export async function POST(req: NextRequest) {
       return respostaFluxoAtivoSemGatilho();
     }
 
+    const gatilhosStory = gatilhos.filter(g => Boolean(g.instagram_story_id));
+    if(gatilhosStory.length && !podeAcessarInstagram(usuario.empresa_id))
+      return NextResponse.json({ok:false,error:"Instagram não liberado para esta empresa."},{status:403});
+    const storiesJaAdicionados=new Set<string>();
+    for (const gatilho of gatilhosStory) {
+      const integracaoId=String(gatilho.instagram_integracao_id||"");
+      const storyId=String(gatilho.instagram_story_id||"");
+      if(!escopoInstagramDoFluxo(configuracaoFluxo).includes(integracaoId)){
+        return NextResponse.json({ok:false,error:"A conta Instagram do Story deve estar no escopo do fluxo."},{status:400});
+      }
+      const chave=integracaoId+":"+storyId+":"+gatilho.valor;
+      if(storiesJaAdicionados.has(chave))
+        return NextResponse.json({ok:false,error:"O mesmo Story e palavra-chave foram adicionados mais de uma vez."},{status:409});
+      storiesJaAdicionados.add(chave);
+      const validado=await validarStoryGatilhoInstagram(usuario.empresa_id,integracaoId,storyId);
+      if(!validado)return NextResponse.json({ok:false,error:"Story não está disponível nesta conta. Atualize a seleção."},{status:400});
+      gatilho.instagram_story_rotulo=validado.rotulo;
+    }
     const palavrasChave = gatilhos
-      .filter((gatilho) => gatilho.tipo_gatilho === "palavra_chave")
+      .filter((gatilho) => gatilho.tipo_gatilho === "palavra_chave" && !gatilho.instagram_story_id)
       .map((gatilho) => gatilho.valor);
     const palavrasChaveUnicas = [...new Set(palavrasChave)];
 

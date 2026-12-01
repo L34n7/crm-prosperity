@@ -30,6 +30,8 @@ type GatilhoNovoFluxo = {
   valor: string;
   condicao: GatilhoFluxo["condicao"];
   ativo?: boolean;
+  instagram_story_id?: string | null;
+  instagram_integracao_id?: string | null;
 };
 
 type UnidadeInatividade = "minutos" | "horas";
@@ -271,12 +273,12 @@ export default function useFluxoForm({
 
       const fluxoPadraoFinal = novoFluxoPadrao;
       const gatilhosValidos = gatilhosNovoFluxo.filter((gatilho) =>
-        String(gatilho.valor || "").trim()
+        String(gatilho.valor || "").trim() || Boolean(gatilho.instagram_story_id)
       );
 
       if (!fluxoPadraoFinal && gatilhosValidos.length === 0) {
         onErroCriacao(
-          "Adicione pelo menos uma palavra-chave para iniciar o fluxo."
+          "Adicione uma palavra-chave ou Story para iniciar o fluxo."
         );
         return;
       }
@@ -342,6 +344,8 @@ export default function useFluxoForm({
                 valor: gatilho.valor,
                 condicao: gatilho.condicao,
                 ativo: gatilho.ativo !== false,
+                instagram_story_id:gatilho.instagram_story_id||null,
+                instagram_integracao_id:gatilho.instagram_integracao_id||null,
               })),
           configuracao_json: {
             executar_apenas_uma_vez_por_conversa:

@@ -826,7 +826,7 @@ function FluxosPageContent() {
     id: string; canal?: string; nome_conexao?: string | null; username?: string | null;
   }) => integracao.canal === "instagram"
     ? "@" + String(integracao.username || "").replace(/^@/, "")
-    : rotuloIntegracaoWhatsapp(integracao), []);
+    : rotuloIntegracaoWhatsapp({id:integracao.id,nome_conexao:integracao.nome_conexao}), []);
 
 
   const [erroCriacaoFluxo, setErroCriacaoFluxo] = useState("");
@@ -1016,12 +1016,15 @@ function FluxosPageContent() {
     setNovoGatilhoValor,
     novoGatilhoCondicao,
     setNovoGatilhoCondicao,
+    novoGatilhoStory,
+    setNovoGatilhoStory,
     gatilhosNovoFluxo,
     setGatilhosNovoFluxo,
     carregarGatilhosFluxo,
     criarGatilhoFluxo,
     removerGatilhoFluxo,
     alternarGatilhoFluxo,
+    atualizarStoryGatilhoFluxo,
     adicionarGatilhoNovoFluxo,
   } = useFluxoGatilhos({
     podeGerenciarGatilhos,
@@ -1037,7 +1040,8 @@ function FluxosPageContent() {
   const resetarNovoGatilhoForm = useCallback(() => {
     setNovoGatilhoValor("");
     setNovoGatilhoCondicao("contem");
-  }, [setNovoGatilhoValor, setNovoGatilhoCondicao]);
+    setNovoGatilhoStory("");
+  }, [setNovoGatilhoValor, setNovoGatilhoCondicao, setNovoGatilhoStory]);
 
   const navegarParaFluxoForm = useCallback(
     (fluxoId: string) => {
@@ -5970,6 +5974,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           gatilhos={gatilhosFluxo}
           novoGatilhoValor={novoGatilhoValor}
           novoGatilhoCondicao={novoGatilhoCondicao}
+           novoGatilhoStory={novoGatilhoStory}
           podeGerenciarGatilhos={podeGerenciarGatilhos}
           podeEditar={podeEditarFluxos}
           erro={erroEdicaoFluxo}
@@ -6028,6 +6033,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           onMensagemInatividadeChange={setEncerrarInatividadeMensagem}
           onNovoGatilhoValorChange={setNovoGatilhoValor}
           onNovoGatilhoCondicaoChange={setNovoGatilhoCondicao}
+           onNovoGatilhoStoryChange={setNovoGatilhoStory}
           onAdicionarGatilho={() => {
             void criarGatilhoFluxo(
               fluxoEmEdicao || fluxoSelecionado
@@ -6039,7 +6045,10 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
               fluxoEmEdicao || fluxoSelecionado
             );
           }}
-          onRemoverGatilho={(gatilhoId) => {
+          onStoryGatilhoChange={(gatilho,escolha)=>{
+             void atualizarStoryGatilhoFluxo(gatilho,escolha,fluxoEmEdicao || fluxoSelecionado);
+           }}
+           onRemoverGatilho={(gatilhoId) => {
             void removerGatilhoFluxo(
               gatilhoId,
               fluxoEmEdicao || fluxoSelecionado
@@ -6113,6 +6122,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           gatilhos={gatilhosNovoFluxo}
           novoGatilhoValor={novoGatilhoValor}
           novoGatilhoCondicao={novoGatilhoCondicao}
+           novoGatilhoStory={novoGatilhoStory}
           erro={erroCriacaoFluxo}
           rotuloIntegracao={rotuloIntegracaoMulticanal}
           onNomeChange={setNovoFluxoNome}
@@ -6165,6 +6175,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
           onMensagemInatividadeChange={setEncerrarInatividadeMensagem}
           onNovoGatilhoValorChange={setNovoGatilhoValor}
           onNovoGatilhoCondicaoChange={setNovoGatilhoCondicao}
+           onNovoGatilhoStoryChange={setNovoGatilhoStory}
           onAdicionarGatilho={adicionarGatilhoNovoFluxo}
           onAlternarGatilho={(index) => {
             setGatilhosNovoFluxo((atuais) =>

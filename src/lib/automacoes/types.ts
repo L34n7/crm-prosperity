@@ -31,6 +31,8 @@ export type AutomacaoGatilho = {
   valor: string | null;
   condicao: string | null;
   ativo: boolean;
+  instagram_story_id?: string | null;
+  instagram_integracao_id?: string | null;
 };
 
 export type AutomacaoNo = {

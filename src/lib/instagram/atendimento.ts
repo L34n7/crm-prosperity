@@ -120,6 +120,7 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       // A resposta a um nó aguardando tem prioridade sobre novos gatilhos.
       // O evento sempre é gravado ANTES; o fluxo roda em after() sem atrasar o 200.
       const integracaoId = integracao.id;
+      const storyId = String(message.reply_to?.story?.id || "").trim() || null;
       const evento = message.reply_to?.story ? "story_reply" as const : "direct" as const;
       const chaveEvento = "dm:" + message.mid;
       const texto = message.text || "";
@@ -154,6 +155,7 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             const eventoFluxo = {
               integracaoId, senderId, mid, mensagem: textoRecebido,
               payload: payloadResposta, anexo: anexoRecebido,
+              storyId,
             };
             // Arbitragem compartilhada: afinidade/agente Geral por gatilho,
             // ou Econômico quando a resposta saiu do nó aguardando.
@@ -163,14 +165,22 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
             const entradaAgente = textoRecebido.trim() ||
               (anexoRecebido?.tipo==="imagem" ? "O contato enviou uma imagem para analisar." :
                anexoRecebido?.tipo==="documento" ? "O contato enviou um documento para analisar." : "");
+            // O fluxo já aguardando uma resposta sempre tem prioridade.
+            const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
+            if (respondeuFluxo) return;
+            // Story selecionado no gatilho ganha da palavra-chave geral e
+            // do fallback da IA; uma resposta comum no Direct não é Story.
+            if (storyId && textoRecebido.trim()) {
+              const fluxoStory = await executarFluxoCompartilhadoInstagram(
+                eventoFluxo,{apenasStoryEspecifico:true});
+              if (fluxoStory) return;
+            }
             const agenteTratou = entradaAgente ? await rotearMensagemAgenteInstagram({
               integracaoId,senderId,mid,mensagem:entradaAgente,payload:payloadResposta,
               tipoMensagem:tipo==="imagem"?"imagem":tipo==="audio"?"audio":
                 tipo==="documento"?"documento":tipo==="video"?"video":"texto",
             }) : false;
             if (agenteTratou) return;
-            const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
-            if (respondeuFluxo) return;
             if (!textoRecebido.trim()) return;
             const tratadaPorRegra = await executarAutomacaoInstagram({
               integracaoId, evento, chaveEvento, texto: textoRecebido, senderId,
