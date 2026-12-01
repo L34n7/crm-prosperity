@@ -7,6 +7,7 @@ import {
   INSTAGRAM_GRAPH_VERSION,
   buscarIntegracaoInstagram,
   tokenInstagramAtivo,
+  type IntegracaoInstagram,
 } from "@/lib/instagram/config";
 
 export type OpcaoInstagram = {
@@ -71,15 +72,17 @@ export function opcaoDaRespostaInstagram(
   resposta: string,
   payload?: string | null,
 ) {
-  const normalizado = normalizarRespostaInstagram(resposta);
   const normalizadoPayload = normalizarRespostaInstagram(payload || "");
-  return opcoes.find((opcao) => {
-    const valor = normalizarRespostaInstagram(opcao.valor);
-    const titulo = normalizarRespostaInstagram(opcao.titulo);
-    return [normalizado,normalizadoPayload].some((v) =>
-      v.length > 0 && (v === valor || v === titulo)
-    );
-  }) || null;
+  if (normalizadoPayload) {
+    return opcoes.find((opcao) =>
+      normalizarRespostaInstagram(opcao.valor) === normalizadoPayload
+    ) || null;
+  }
+  const normalizado = normalizarRespostaInstagram(resposta);
+  return opcoes.find((opcao) =>
+    normalizarRespostaInstagram(opcao.valor) === normalizado ||
+    normalizarRespostaInstagram(opcao.titulo) === normalizado
+  ) || null;
 }
 
 function limparUrl(urlOriginal: unknown) {
@@ -91,12 +94,76 @@ function limparUrl(urlOriginal: unknown) {
   } catch { return ""; }
 }
 
-async function chamarSendApi(ctx: ContextoEnvioInstagram, message: Record<string, unknown>) {
+const inscricoesPostbacks = new Map<string, Promise<void>>();
+
+// Uma inscrição por instância; também autoriza contas conectadas antes da
+// evolução dos botões, sem exigir que o cliente desconecte a integração.
+async function garantirPostbacksInstagram(integracao: IntegracaoInstagram, token: string) {
+  let inscricao = inscricoesPostbacks.get(integracao.id);
+  if (!inscricao) {
+    inscricao = (async () => {
+      const response = await fetch(
+        INSTAGRAM_GRAPH_URL + "/" + INSTAGRAM_GRAPH_VERSION + "/" +
+          encodeURIComponent(integracao.instagram_user_id) + "/subscribed_apps",
+        {
+          method: "POST", cache: "no-store",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({ subscribed_fields: "messages,messaging_postbacks" }),
+          signal: AbortSignal.timeout(18_000),
+        },
+      );
+      const resultado = await response.json().catch(() => ({})) as {
+        success?: boolean; error?: { message?: string };
+      };
+      if (!response.ok || resultado.success === false) {
+        throw new Error(resultado.error?.message ||
+          "A Meta não autorizou o webhook messaging_postbacks do Instagram.");
+      }
+    })();
+    inscricoesPostbacks.set(integracao.id, inscricao);
+    void inscricao.catch(() => {
+      if (inscricoesPostbacks.get(integracao.id) === inscricao) {
+        inscricoesPostbacks.delete(integracao.id);
+      }
+    });
+  }
+  await inscricao;
+}
+
+function validarInterativoInstagram(
+  texto: string, opcoes: OpcaoInstagram[], limite: number, maxTexto: number,
+) {
+  if (!texto.trim() || texto.trim().length > maxTexto) {
+    throw new Error("Mensagem interativa do Instagram deve ter até " + maxTexto + " caracteres.");
+  }
+  if (opcoes.length < 1 || opcoes.length > limite) {
+    throw new Error("Este nó do Instagram exige de 1 a " + limite + " opções.");
+  }
+  const ids = new Set<string>();
+  for (const opcao of opcoes) {
+    const id = normalizarRespostaInstagram(opcao.valor);
+    if (!id || opcao.valor.length > 1000 ||
+        !opcao.titulo.trim() || opcao.titulo.trim().length > 20 || ids.has(id)) {
+      throw new Error("As opções do Instagram precisam de ID único e texto de até 20 caracteres.");
+    }
+    ids.add(id);
+  }
+}
+
+async function chamarSendApi(
+  ctx: ContextoEnvioInstagram,
+  message: Record<string, unknown>,
+  exigePostbacks = false,
+) {
   const integracao = await buscarIntegracaoInstagram(ctx.integracaoId, EMPRESA_PILOTO_INSTAGRAM_ID);
   if (!integracao || integracao.status !== "ativa") {
     throw new Error("A conta profissional Instagram está desconectada.");
   }
   const token = await tokenInstagramAtivo(integracao);
+  if (exigePostbacks) await garantirPostbacksInstagram(integracao, token);
   const response = await fetch(
     INSTAGRAM_GRAPH_URL + "/" + INSTAGRAM_GRAPH_VERSION + "/" +
       encodeURIComponent(integracao.instagram_user_id) + "/messages",
@@ -184,6 +251,72 @@ export async function enviarTextoFluxoInstagram(
     });
   }
   await registrarMensagem(ctx, { tipo: "texto", conteudo: textoFinal }, mid);
+  return mid;
+}
+
+// Nó Pergunta: respostas rápidas nativas, com payload de cada saída.
+export async function enviarPerguntaFluxoInstagram(
+  ctx: ContextoEnvioInstagram, pergunta: string, opcoes: OpcaoInstagram[],
+) {
+  validarInterativoInstagram(pergunta, opcoes, 13, 1000);
+  const corpo = {
+    text: pergunta.trim(),
+    quick_replies: opcoes.map((opcao) => ({
+      content_type: "text", title: opcao.titulo.trim(), payload: opcao.valor.trim(),
+    })),
+  };
+  const mid = await chamarSendApi(ctx, corpo);
+  await registrarMensagem(ctx, { tipo: "texto", conteudo: pergunta.trim() }, mid);
+  return mid;
+}
+
+// Nó Pergunta com Botões: cartão com até três botões postback do Direct.
+export async function enviarBotoesFluxoInstagram(
+  ctx: ContextoEnvioInstagram, pergunta: string, opcoes: OpcaoInstagram[],
+) {
+  validarInterativoInstagram(pergunta, opcoes, 3, 640);
+  const mid = await chamarSendApi(ctx, {
+    attachment: {
+      type: "template",
+      payload: {
+        template_type: "button",
+        text: pergunta.trim(),
+        buttons: opcoes.map((opcao) => ({
+          type: "postback", title: opcao.titulo.trim(), payload: opcao.valor.trim(),
+        })),
+      },
+    },
+  }, true);
+  await registrarMensagem(ctx, { tipo: "texto", conteudo: pergunta.trim() }, mid);
+  return mid;
+}
+
+// Nó Redirect: botão web_url nativo; a URL não é enviada em texto.
+export async function enviarRedirectFluxoInstagram(
+  ctx: ContextoEnvioInstagram, mensagem: string, botaoTexto: string, urlOriginal: string,
+) {
+  const titulo = botaoTexto.trim();
+  const url = urlOriginal.trim();
+  if (!mensagem.trim() || mensagem.trim().length > 640 || !titulo || titulo.length > 20) {
+    throw new Error("Redirect Instagram exige mensagem de até 640 caracteres e botão de até 20.");
+  }
+  let parsed: URL;
+  try { parsed = new URL(url); }
+  catch { throw new Error("O Redirect do Instagram exige uma URL HTTPS válida."); }
+  if (parsed.protocol !== "https:" || !parsed.hostname) {
+    throw new Error("O Redirect do Instagram exige uma URL HTTPS válida.");
+  }
+  const mid = await chamarSendApi(ctx, {
+    attachment: {
+      type: "template",
+      payload: {
+        template_type: "button",
+        text: mensagem.trim(),
+        buttons: [{ type: "web_url", title: titulo, url }],
+      },
+    },
+  });
+  await registrarMensagem(ctx, { tipo: "texto", conteudo: mensagem.trim() }, mid);
   return mid;
 }
 

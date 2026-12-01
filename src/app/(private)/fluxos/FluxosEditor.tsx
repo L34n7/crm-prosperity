@@ -5424,6 +5424,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
 
         {tipoNodeEdicao === "pergunta_opcoes" && (
                     <PerguntaOpcoesConfig
+                      instagramSelecionado={instagramAtivoNoFluxo}
                               opcoes={opcoesNode}
                               onAdicionar={adicionarOpcaoPergunta}
                               onAtualizar={atualizarOpcaoPergunta}

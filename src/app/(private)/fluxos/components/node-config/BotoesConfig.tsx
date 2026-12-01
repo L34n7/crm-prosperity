@@ -80,7 +80,7 @@ export default function BotoesConfig({
         Exemplo: ID “não” conecta com resposta esperada “não”.
       </p>
       <p className={styles.help}>
-        O WhatsApp permite até 20 caracteres no botão.
+        No Instagram, os botões aparecem no cartão da mensagem (até 3 botões de 20 caracteres).
       </p>
     </div>
   );

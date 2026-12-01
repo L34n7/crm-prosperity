@@ -9,7 +9,8 @@ import { fluxoEstaDentroHorarioAtendimento } from "@/lib/automacoes/normalizar-c
 import { interpretarConexaoComIA } from "@/lib/ia/interpretar-conexao";
 import {
   normalizarRespostaInstagram, opcoesInstagramDoNo, opcaoDaRespostaInstagram,
-  enviarTextoFluxoInstagram, enviarMidiaFluxoInstagram,
+  enviarTextoFluxoInstagram, enviarPerguntaFluxoInstagram,
+  enviarBotoesFluxoInstagram, enviarRedirectFluxoInstagram, enviarMidiaFluxoInstagram,
   type ContextoEnvioInstagram, type OpcaoInstagram,
 } from "@/lib/instagram/fluxos-mensagens";
 import {
@@ -268,14 +269,17 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           config.midia_url||config.arquivo_url);enviadas++;
         if(textoNo){await enviarTextoFluxoInstagram(enviador,textoNo);enviadas++}
       } else if(no.tipo_no==="botao_redirect") {
-        const url=texto(config.url);
-        if(!/^https:\/\//i.test(url)){parcial="O bloco Redirect não possui link HTTPS válido.";break}
-        await enviarTextoFluxoInstagram(enviador,[textoNo,url].filter(Boolean).join("\n\n"));
+        await enviarRedirectFluxoInstagram(
+          enviador, textoNo, texto(config.botao_texto) || "Acessar", texto(config.url),
+        );
         enviadas++;
       } else if(no.tipo_no==="pergunta_opcoes"||no.tipo_no==="enviar_botoes") {
         const opcoes=opcoesResposta(no);
-        if(!opcoes.length){parcial="O bloco de pergunta não possui opções.";break}
-        await enviarTextoFluxoInstagram(enviador,textoNo||"Selecione uma opção:",opcoes);
+        if(no.tipo_no==="enviar_botoes") {
+          await enviarBotoesFluxoInstagram(enviador,textoNo,opcoes);
+        } else {
+          await enviarPerguntaFluxoInstagram(enviador,textoNo,opcoes);
+        }
         enviadas++;
         await aguardar(ctx,exec,estado,no.id,"opcao",enviadas);
         return;

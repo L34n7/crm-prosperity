@@ -1,5 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
-import { motivoNoInstagramIncompativel } from "@/lib/instagram/compatibilidade-fluxo";
+import { escopoInstagramDoFluxo, motivoNoInstagramIncompativel } from "@/lib/instagram/compatibilidade-fluxo";
 import {
   RESULTADOS_ENCERRAMENTO,
   TIPOS_VALOR_CONVERSAO,
@@ -133,6 +133,21 @@ export function validarFluxoAntesDeAtivar({
   );
 
   if (!fluxo) return "Selecione um fluxo.";
+
+  // Em fluxos compartilhados, validar os formatos Instagram sem alterar as
+  // regras de nós do WhatsApp que não participam desta integração.
+  if (fluxo.canal === "instagram" || escopoInstagramDoFluxo(fluxo.configuracao_json).length > 0) {
+    for (const no of nodes) {
+      const tipo = String(no.data?.tipo_no || "");
+      if (!["pergunta_opcoes", "enviar_botoes", "botao_redirect"].includes(tipo)) continue;
+      const erroInstagram = motivoNoInstagramIncompativel(
+        tipo, no.data?.configuracao_json || {}, Number(no.data?.delay_segundos || 0),
+      );
+      if (erroInstagram) {
+        return "Nó \"" + String(no.data?.titulo || tipo) + "\": " + erroInstagram;
+      }
+    }
+  }
 
   // Fluxos exclusivamente Instagram são validados pelo executor multicanal.
   // Ele preserva ramificações e perguntas aguardando resposta, com as

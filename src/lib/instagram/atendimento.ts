@@ -70,14 +70,18 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
 
     for (const item of entry.messaging || []) {
       const postback = item.postback;
-      const postbackMid = postback ? (postback.mid || "pb:" + createHash("sha256")
-        .update([item.sender?.id, item.timestamp, postback.payload, postback.title].join(":"))
-        .digest("hex")) : undefined;
-      const message = item.message || (postback ? {
+      // O mid do postback pode identificar o cartão, não o clique recebido.
+      // Gerar chave por evento para distinguir opções e deduplicar retransmissões.
+      const postbackMid = postback ? "pb:" + createHash("sha256")
+        .update([item.sender?.id, item.recipient?.id, item.timestamp,
+          postback.mid, postback.payload, postback.title].join(":"))
+        .digest("hex") : undefined;
+      const message: InstagramWebhookEvent["message"] = postback ? {
         mid: postbackMid,
         text: postback.title || postback.payload || "",
+        is_echo: false,
         quick_reply: { payload: postback.payload },
-      } : undefined);
+      } : item.message;
       if (message?.is_echo || !item.sender?.id || !message?.mid) {
         ignoradas++;
         continue;
