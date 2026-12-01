@@ -4457,3 +4457,6 @@
   margin-top:2px;
   margin-bottom:2px;
 }
+
+/* React Flow: somente ícone de incompatibilidade, sem texto repetido no card. */
+.nodeInstagramWarning{display:none}

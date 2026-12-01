@@ -70,7 +70,7 @@ export default function NodeCustom({ data, dragging }: any) {
     <div
       className={`${styles.nodeBox} ${corTipoNo(data.tipo_no)} ${
         !dragging && data.isSelecionado ? styles.nodeSelecionado : ""
-      } ${data?.destaqueNovoPendente ? styles.nodeNovoPendente : ""} ${avisoInstagram ? styles.nodeInstagramExtended : ""}`}
+      } ${data?.destaqueNovoPendente ? styles.nodeNovoPendente : ""}`}
     >
       <Handle
         type="target"
@@ -135,12 +135,6 @@ export default function NodeCustom({ data, dragging }: any) {
           )}
         </div>
       </div>
-
-      {avisoInstagram && (
-        <p className={styles.nodeInstagramWarning}>
-          Não funciona no Instagram. Este bloco interrompe o fluxo nesse canal.
-        </p>
-      )}
 
       {saidasFixas ? (
         <>

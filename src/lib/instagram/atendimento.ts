@@ -1,16 +1,19 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
 import { executarAutomacaoInstagram } from "@/lib/instagram/automacoes";
-import { executarFluxoCompartilhadoInstagram } from "@/lib/instagram/fluxos-multicanal";
+import { executarFluxoCompartilhadoInstagram, retomarFluxoInstagram } from "@/lib/instagram/fluxos-multicanal";
 
 type InstagramWebhookEvent = {
   sender?: { id?: string };
   recipient?: { id?: string };
   timestamp?: number;
+  postback?: { mid?: string; title?: string; payload?: string };
   message?: {
     mid?: string; text?: string; is_echo?: boolean; is_unsupported?: boolean;
+    quick_reply?: { payload?: string };
     reply_to?: { story?: { id?: string; url?: string } };
     attachments?: Array<{ type?: string; payload?: { url?: string } }>;
   };
@@ -66,7 +69,15 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
     const recebidasNoInicio = recebidas;
 
     for (const item of entry.messaging || []) {
-      const message = item.message;
+      const postback = item.postback;
+      const postbackMid = postback ? (postback.mid || "pb:" + createHash("sha256")
+        .update([item.sender?.id, item.timestamp, postback.payload, postback.title].join(":"))
+        .digest("hex")) : undefined;
+      const message = item.message || (postback ? {
+        mid: postbackMid,
+        text: postback.title || postback.payload || "",
+        quick_reply: { payload: postback.payload },
+      } : undefined);
       if (message?.is_echo || !item.sender?.id || !message?.mid) {
         ignoradas++;
         continue;
@@ -99,28 +110,35 @@ export async function processarWebhookInstagram(payload: InstagramWebhookPayload
       if (registrarError) throw registrarError;
       recebidas++;
 
-      // O recebimento deve ser persistido e confirmado à Meta sem aguardar
-      // a execução dos fluxos (que podem ter delays, chamadas externas e mídias).
-      // after() mantém o trabalho no ciclo de vida da Function após o HTTP 200.
-      if (!ephemeral && message.text?.trim()) {
-        const integracaoId = integracao.id;
-        const evento = message.reply_to?.story ? "story_reply" as const : "direct" as const;
-        const chaveEvento = "dm:" + message.mid;
-        const texto = message.text;
-        const senderId = item.sender.id;
-        const mid = message.mid;
+      // A resposta a um nó aguardando tem prioridade sobre novos gatilhos.
+      // O evento sempre é gravado ANTES; o fluxo roda em after() sem atrasar o 200.
+      const integracaoId = integracao.id;
+      const evento = message.reply_to?.story ? "story_reply" as const : "direct" as const;
+      const chaveEvento = "dm:" + message.mid;
+      const texto = message.text || "";
+      const senderId = item.sender.id;
+      const mid = message.mid;
+      const payloadResposta = message.quick_reply?.payload || postback?.payload || null;
+      const anexoRecebido = anexo?.payload?.url && ["imagem","documento"].includes(tipo)
+        ? { tipo, url: anexo.payload.url } : null;
+      if (!ephemeral && (texto.trim() || anexoRecebido)) {
         after(async () => {
           try {
+            const eventoFluxo = {
+              integracaoId, senderId, mid, mensagem: texto,
+              payload: payloadResposta, anexo: anexoRecebido,
+            };
+            const respondeuFluxo = await retomarFluxoInstagram(eventoFluxo);
+            if (respondeuFluxo) return;
+            if (!texto.trim()) return;
             const tratadaPorRegra = await executarAutomacaoInstagram({
               integracaoId, evento, chaveEvento, texto, senderId,
             });
             if (!tratadaPorRegra) {
-              await executarFluxoCompartilhadoInstagram({
-                integracaoId, senderId, mid, mensagem: texto,
-              });
+              await executarFluxoCompartilhadoInstagram(eventoFluxo);
             }
           } catch (error) {
-            console.error("[INSTAGRAM WEBHOOK] Direct salvo; falha isolada na automação:", {
+            console.error("[INSTAGRAM WEBHOOK] Mensagem salva; falha isolada no fluxo:", {
               causa: error instanceof Error ? error.message : "inesperada",
             });
           }

@@ -1,4 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
+import { motivoNoInstagramIncompativel } from "@/lib/instagram/compatibilidade-fluxo";
 import {
   RESULTADOS_ENCERRAMENTO,
   TIPOS_VALOR_CONVERSAO,
@@ -133,69 +134,64 @@ export function validarFluxoAntesDeAtivar({
 
   if (!fluxo) return "Selecione um fluxo.";
 
-  // Canal Instagram utiliza um executor específico, sem templates/integrações WhatsApp.
-  // Nesta fase o fluxo deve ser linear: Início -> Texto(s) -> Encerrar.
+  // Fluxos exclusivamente Instagram são validados pelo executor multicanal.
+  // Ele preserva ramificações e perguntas aguardando resposta, com as
+  // restrições reais dos anexos da Meta.
   if (fluxo.canal === "instagram") {
-    if (nodes.length < 3 || nodes.length > 40) {
-      return "Use de 3 a 40 blocos no fluxo Instagram.";
+    if (nodes.length < 2 || nodes.length > 80) {
+      return "O fluxo Instagram deve conter entre 2 e 80 blocos.";
     }
-    const map = new Map(nodes.map((node) => [node.id, node]));
-    const inicios = nodes.filter((node) => node.data?.tipo_no === "inicio");
-    if (inicios.length !== 1) return "O Instagram precisa de um único bloco Início.";
+    const porId = new Map(nodes.map((no) => [no.id, no]));
+    const inicio = nodes.filter((no) => no.data?.tipo_no === "inicio");
+    if (inicio.length !== 1) return "O fluxo Instagram precisa de um único bloco Início.";
+    for (const edge of edges) {
+      if (!porId.has(edge.source) || !porId.has(edge.target)) {
+        return "O fluxo possui uma conexão inválida.";
+      }
+    }
     const saidas = new Map<string, string[]>();
     for (const edge of edges) {
-      if (!map.has(edge.source) || !map.has(edge.target)) {
-        return "Conexão inválida entre blocos do Instagram.";
-      }
-      const targets = saidas.get(edge.source) || [];
-      targets.push(edge.target);
-      saidas.set(edge.source, targets);
+      const destinos = saidas.get(edge.source) || [];
+      destinos.push(edge.target);
+      saidas.set(edge.source, destinos);
     }
     const visitados = new Set<string>();
-    let atual = inicios[0].id;
-    let mensagens = 0;
-    for (let i = 0; i < 12; i++) {
-      if (visitados.has(atual)) return "O fluxo Instagram não pode conter ciclos nesta fase.";
+    const fila = [inicio[0].id];
+    while (fila.length) {
+      const atual = fila.shift()!;
+      if (visitados.has(atual)) continue;
       visitados.add(atual);
-      const no = map.get(atual)!;
-      const tipo = String(no.data?.tipo_no || "");
-      if (!["inicio", "enviar_texto", "enviar_imagem", "enviar_video", "enviar_audio", "encerrar"].includes(tipo)) {
-        return `O bloco "${String(no.data?.titulo || tipo)}" não funciona no Instagram. Confira o aviso com X no card.`;
-      }
-      const next = saidas.get(atual) || [];
-      const config = (no.data?.configuracao_json || {}) as Record<string, unknown>;
-      if (tipo === "encerrar") {
-        if (next.length) return "O bloco Encerrar não pode ter conexões de saída.";
-        if (visitados.size !== nodes.length) return "Existem blocos desconectados no fluxo.";
-        const final = String(config.mensagem || "").trim();
-        if (final.length > 1000) return "A mensagem final deve ter até 1.000 caracteres.";
-        if (final) mensagens++;
-        return mensagens >= 1 && mensagens <= 12
-          ? ""
-          : "Use entre uma e doze mensagens no fluxo Instagram.";
-      }
-      if (next.length !== 1) return "Conecte cada bloco a apenas um próximo bloco.";
-      if (tipo === "enviar_texto") {
-        const mensagem = String(config.mensagem || "").trim();
-        if (!mensagem || mensagem.length > 1000) {
-          return "Preencha os textos do Instagram com no máximo 1.000 caracteres.";
-        }
-        mensagens++;
-        if (mensagens > 12) return "O Instagram aceita no máximo doze mensagens por execução nesta fase.";
-      }
-      if (["enviar_imagem","enviar_video","enviar_audio"].includes(tipo)) {
-        const url = String(config.midia_url || "").trim();
-        if (!url.startsWith("https://")) {
-          return "Selecione uma mídia HTTPS para o bloco Instagram.";
-        }
-        if (tipo === "enviar_audio" && !/\\.(m4a|mp4)(?:\\?|$)/i.test(url)) {
-          return "O áudio do Instagram precisa estar em M4A/AAC.";
-        }
-        mensagens += 1;
-      }
-      atual = next[0];
+      fila.push(...(saidas.get(atual) || []));
     }
-    return "Adicione o bloco Encerrar ao final do fluxo Instagram.";
+    if (visitados.size !== nodes.length) {
+      return "Conecte os blocos ao caminho iniciado pelo Início.";
+    }
+    for (const no of nodes) {
+      const tipo = String(no.data?.tipo_no || "");
+      const config = (no.data?.configuracao_json || {}) as Record<string, unknown>;
+      const delay = Number(no.data?.delay_segundos || 0);
+      const motivo = motivoNoInstagramIncompativel(tipo,config,delay);
+      if (motivo) return "Nó \"" + String(no.data?.titulo || tipo) + "\": " + motivo;
+      if (["pergunta_opcoes","enviar_botoes"].includes(tipo)) {
+        const opcoes = tipo === "pergunta_opcoes" ? config.opcoes : config.botoes;
+        if (!Array.isArray(opcoes) || !opcoes.length) {
+          return "Preencha as opções do bloco \"" + String(no.data?.titulo || tipo) + "\".";
+        }
+      }
+      if (["enviar_imagem","enviar_video","enviar_audio","enviar_arquivo"].includes(tipo)) {
+        if (!/^https:\/\//i.test(String(config.midia_url || config.arquivo_url || ""))) {
+          return "O nó de mídia \"" + String(no.data?.titulo || tipo) + "\" exige URL HTTPS.";
+        }
+      }
+      if (tipo === "enviar_texto" && !String(config.mensagem || "").trim()) {
+        return "Preencha a mensagem do nó \"" + String(no.data?.titulo || tipo) + "\".";
+      }
+      if (tipo === "transferir_setor" || tipo === "encerrar") continue;
+      if ((saidas.get(no.id)||[]).length === 0) {
+        return "Conecte a saída do bloco \"" + String(no.data?.titulo || tipo) + "\".";
+      }
+    }
+    return "";
   }
 
   const inicio = nodes.find((node) => node.data?.tipo_no === "inicio");

@@ -1,0 +1,180 @@
+import "server-only";
+
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { resolverAtribuicaoTransferencia } from "@/lib/conversas/resolver-atribuicao-transferencia";
+import { validarCaptura } from "@/lib/automacoes/captura-normalizacao";
+import { interpretarArquivoComIA } from "@/lib/ia/interpretar-arquivo";
+import { consultarEstoqueProduto } from "@/lib/estoque/consultar-estoque-produto";
+import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
+
+export type ContextoOperacoesInstagram = {
+  integracaoId: string;
+  conversaId: string;
+  contatoId: string;
+  fluxoId: string;
+  noId: string;
+  execucaoId: string;
+  protocoloId: string | null;
+  remetente: string;
+};
+
+export async function salvarVariavelInstagram(
+  ctx: ContextoOperacoesInstagram, chaveOriginal: string, valor: string,
+) {
+  const chave = chaveOriginal.trim().replace(/^\{\{\s*/, "").replace(/\s*\}\}$/, "")
+    .replace(/^variaveis\./i, "").trim().toLowerCase();
+  if (!/^[a-z0-9_]{1,100}$/.test(chave)) {
+    throw new Error("A variável do nó deve conter somente letras, números ou sublinhado.");
+  }
+  const db = getSupabaseAdmin();
+  const { error } = await db.from("instagram_fluxo_variaveis").upsert({
+    empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID,
+    contato_id: ctx.contatoId,
+    execucao_id: ctx.execucaoId,
+    chave,
+    valor: valor.slice(0,5000),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "empresa_id,contato_id,chave" });
+  if (error) throw error;
+  if (chave === "nome" || chave === "nome_contato") {
+    await db.from("contatos").update({ nome: valor.slice(0,120) })
+      .eq("id", ctx.contatoId).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID);
+  } else if (chave === "email" || chave === "email_contato") {
+    await db.from("contatos").update({ email: valor.slice(0,254) })
+      .eq("id", ctx.contatoId).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID);
+  }
+  return chave;
+}
+
+export async function capturarRespostaInstagram(
+  ctx: ContextoOperacoesInstagram, configuracao: Record<string, unknown>, resposta: string,
+) {
+  const tipo = String(configuracao.tipo_captura || "texto");
+  const result = validarCaptura(tipo, resposta);
+  if (!result.valido) return { valido: false, valor: "", chave: "" };
+  const valor = result.valorFormatado || result.valorLimpo;
+  const chave = await salvarVariavelInstagram(ctx, String(configuracao.variavel || ""), valor);
+  return { valido: true, valor, chave };
+}
+
+export async function transferirConversaInstagram(
+  ctx: ContextoOperacoesInstagram, configuracao: Record<string,unknown>,
+) {
+  const atribuicao = await resolverAtribuicaoTransferencia({
+    empresaId: EMPRESA_PILOTO_INSTAGRAM_ID,
+    setorId: String(configuracao.setor_id || "") || null,
+    escopoFila: configuracao.escopo_fila,
+    estrategia: configuracao.estrategia_transferencia,
+    atendenteId: configuracao.atendente_id,
+    incluirAdministradores: configuracao.incluir_administradores_distribuicao,
+  });
+  const db = getSupabaseAdmin();
+  const status = atribuicao.responsavelId ? "em_atendimento" : "fila";
+  const { error } = await db.from("conversas").update({
+    status,
+    responsavel_id: atribuicao.responsavelId,
+    setor_id: atribuicao.setorId,
+    escopo_fila: atribuicao.escopoFila,
+    aguardando_atendente: !atribuicao.responsavelId,
+    bot_ativo: false,
+    agente_ia_id: null,
+    updated_at: new Date().toISOString(),
+  }).eq("id", ctx.conversaId).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("integracao_instagram_id", ctx.integracaoId)
+    .in("status",["fila","em_atendimento"]);
+  if (error) throw new Error("Não foi possível transferir o atendimento do Instagram.");
+  return atribuicao;
+}
+
+export async function registrarAvaliacaoInstagram(
+  ctx: ContextoOperacoesInstagram,
+  configuracao: Record<string,unknown>,
+  resposta: string,
+) {
+  const nota = Number(resposta.trim());
+  const minimo = Number(configuracao.nota_minima ?? 1);
+  const maximo = Number(configuracao.nota_maxima ?? 5);
+  if (!Number.isInteger(nota) || nota < minimo || nota > maximo || nota < 0 || nota > 10) {
+    return { valido: false, nota: null };
+  }
+  const db = getSupabaseAdmin();
+  const { data: avaliacao, error } = await db.from("atendimento_avaliacoes").insert({
+    empresa_id: EMPRESA_PILOTO_INSTAGRAM_ID,
+    conversa_id: ctx.conversaId,
+    contato_id: ctx.contatoId,
+    conversa_protocolo_id: ctx.protocoloId,
+    automacao_fluxo_id: ctx.fluxoId,
+    automacao_no_id: ctx.noId,
+    nota,
+    origem: "automacao_instagram",
+    metadata_json: { canal: "instagram", execucao_instagram_id: ctx.execucaoId },
+  }).select("id").single();
+  if (error) throw error;
+  return { valido: true, nota, avaliacaoId: avaliacao.id };
+}
+
+export async function analisarArquivoInstagram(
+  ctx: ContextoOperacoesInstagram,
+  configuracao: Record<string,unknown>,
+  arquivo: { url: string; tipo: string } | null,
+) {
+  if (!arquivo?.url || !/^https:\/\//i.test(arquivo.url)) {
+    return { sucesso: false, status: "erro" as const, motivo: "Nenhum arquivo válido foi recebido.", dados_extraidos: {} };
+  }
+  const isPdf = arquivo.tipo === "documento" && /\.pdf(?:\?|$)/i.test(arquivo.url.split("#")[0]);
+  const isImage = arquivo.tipo === "imagem";
+  // O leitor compartilhado aceita imagens e PDF; arquivos Office passam pelo
+  // extrator de documentos do CRM em outra ferramenta, não por input_image.
+  if (!isPdf && !isImage) {
+    return { sucesso: false, status: "erro" as const, motivo: "Para análise automática, envie uma imagem ou PDF.", dados_extraidos: {} };
+  }
+  const resultado = await interpretarArquivoComIA({
+    instrucao: String(configuracao.instrucao_ia || "Analise o arquivo e informe os dados solicitados."),
+    arquivoUrl: arquivo.url,
+    mimeType: isPdf ? "application/pdf" : "image/jpeg",
+    camposExtracao: Array.isArray(configuracao.campos_extracao)
+      ? configuracao.campos_extracao.filter((v): v is string => typeof v === "string")
+      : [],
+    empresaId: EMPRESA_PILOTO_INSTAGRAM_ID,
+    metadata: { canal: "instagram", fluxo_id: ctx.fluxoId, no_id: ctx.noId, execucao_instagram_id: ctx.execucaoId },
+  });
+  const variavel = String(configuracao.salvar_variavel || "").trim();
+  if (variavel && resultado.status !== "erro") {
+    await salvarVariavelInstagram(ctx, variavel, JSON.stringify(resultado.dados_extraidos));
+  }
+  return resultado;
+}
+
+export async function consultarEstoqueInstagram(
+  ctx: ContextoOperacoesInstagram,
+  config: Record<string, unknown>,
+  termoRecebido: string,
+  vars: Record<string, string>,
+) {
+  const origem = String(config.origem_produto || "resposta_cliente");
+  const termo = origem === "resposta_cliente" ? termoRecebido :
+    origem === "variavel" ? String(vars[String(config.variavel_produto || "")] || "") : "";
+  const produtoId = String(config.produto_id || vars.estoque_produto_id || "").trim();
+  const modo = String(config.pesquisar_por || "automatico");
+  const modoPesquisa = (["automatico","nome","codigo_sku","codigo_barras"].includes(modo)
+    ? modo : "automatico") as "automatico"|"nome"|"codigo_sku"|"codigo_barras";
+  const depositoIds = Array.isArray(config.deposito_ids) ?
+    config.deposito_ids.filter((v): v is string => typeof v === "string") : [];
+  const resultado = await consultarEstoqueProduto({
+    empresaId: EMPRESA_PILOTO_INSTAGRAM_ID,
+    termo,
+    produtoId: produtoId || undefined,
+    modoPesquisa,
+    depositoIds,
+    usarEmbalagemVenda: config.usar_embalagem_venda !== false,
+    limiteCandidatos: Number(config.limite_candidatos || 15),
+  });
+  const escolhido = resultado.produto;
+  if (escolhido) {
+    await salvarVariavelInstagram(ctx, "estoque_produto_id", escolhido.id);
+    await salvarVariavelInstagram(ctx, "estoque_produto_nome", escolhido.nome);
+    await salvarVariavelInstagram(ctx, "estoque_produto_preco", String(escolhido.preco || 0));
+    await salvarVariavelInstagram(ctx, "estoque_quantidade_disponivel", String(resultado.quantidade_disponivel));
+  }
+  return resultado;
+}
