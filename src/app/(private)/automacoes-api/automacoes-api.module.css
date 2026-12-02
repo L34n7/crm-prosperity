@@ -1625,3 +1625,361 @@
     width: 100%;
   }
 }
+
+
+/* Integrações externas — cartões, edição e testes nativos */
+.externalLoading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 38px;
+  color: var(--crm-text-muted);
+  font-size: 14px;
+  font-weight: 650;
+}
+.externalCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+  margin-top: 20px;
+}
+.externalCard {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  min-width: 0;
+  padding: 21px;
+  border: 1px solid var(--crm-border-soft);
+  border-radius: 19px;
+  background: var(--crm-surface);
+  box-shadow: 0 8px 25px var(--crm-ui-private-shadow-rgb-13-38-56-0-08);
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+.externalCard:hover {
+  border-color: var(--crm-border-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--crm-shadow-lg);
+}
+.externalCardHeader {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+.externalCardIcon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--crm-primary-soft);
+  color: var(--crm-primary-text);
+}
+.externalCardKind {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.externalCardKind > span {
+  color: var(--crm-primary-text);
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: .075em;
+}
+.externalCardKind > strong {
+  overflow: hidden;
+  color: var(--crm-text-strong);
+  font-size: 18px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.externalCardStatusIcon {
+  color: var(--crm-text-muted);
+}
+.externalCardUrl {
+  min-width: 0;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--crm-surface-soft);
+  color: var(--crm-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.externalMetaRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.externalStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.externalStatusSuccess {
+  background: var(--crm-success-bg);
+  color: var(--crm-success-text);
+  border-color: var(--crm-success-border);
+}
+.externalStatusError {
+  background: var(--crm-danger-bg);
+  color: var(--crm-danger-text);
+  border-color: var(--crm-danger-border);
+}
+.externalStatusPending {
+  background: var(--crm-warning-bg);
+  color: var(--crm-warning-text);
+  border-color: var(--crm-warning-border);
+}
+.externalStatusMuted {
+  background: var(--crm-surface-muted);
+  color: var(--crm-text-muted);
+  border-color: var(--crm-border-soft);
+}
+.externalMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--crm-surface-muted);
+  color: var(--crm-text);
+  font-size: 13px;
+  line-height: 1.2;
+}
+.externalMeta strong {
+  font-weight: 800;
+  color: var(--crm-text-strong);
+}
+.externalCardError {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid var(--crm-danger-border);
+  border-radius: 10px;
+  background: var(--crm-danger-bg);
+  color: var(--crm-danger-text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.externalCardError svg {
+  flex: 0 0 auto;
+}
+.externalCardFooter {
+  margin-top: auto;
+  color: var(--crm-text-muted);
+  font-size: 12px;
+}
+.externalCardFooter span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.externalCardActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--crm-border-soft);
+}
+.externalCardActions > button,
+.externalCardSecondaryActions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 39px;
+  padding: 0 13px;
+  border: 1px solid var(--crm-border-input);
+  border-radius: 10px;
+  background: var(--crm-surface);
+  color: var(--crm-text-strong);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+.externalCardActions > button:first-child {
+  border-color: var(--crm-primary);
+  color: var(--crm-primary-text);
+  background: var(--crm-primary-soft);
+}
+.externalCardActions button:hover:not(:disabled) {
+  background: var(--crm-hover);
+  border-color: var(--crm-primary);
+}
+.externalCardActions button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.externalCardSecondaryActions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.externalCardSecondaryActions button {
+  width: 39px;
+  padding: 0;
+}
+.externalEmpty {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  grid-column: 1 / -1;
+  padding: 42px 22px;
+  border: 1px dashed var(--crm-border-strong);
+  border-radius: 18px;
+  color: var(--crm-text-muted);
+  text-align: center;
+}
+.externalEmpty h3 {
+  margin: 0;
+  color: var(--crm-text-strong);
+}
+.externalEmpty p {
+  margin: 0;
+  font-size: 13px;
+}
+.externalFieldFull {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.externalSecretInput {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 1px solid var(--crm-border-input);
+  border-radius: 11px;
+  background: var(--crm-surface-input);
+  overflow: hidden;
+  transition: border-color 150ms ease;
+}
+.externalSecretInput:focus-within {
+  border-color: var(--crm-primary);
+}
+.externalSecretInput input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+}
+.externalSecretInput input:focus {
+  outline: none;
+}
+.externalSecretInput button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 46px;
+  height: 44px;
+  border: 0;
+  border-left: 1px solid var(--crm-border-soft);
+  background: var(--crm-surface-soft);
+  color: var(--crm-text);
+  cursor: pointer;
+}
+.externalSecretInput button:hover {
+  color: var(--crm-primary-text);
+  background: var(--crm-primary-soft);
+}
+.externalFieldHint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--crm-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.externalModalError,
+.externalTestHint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 13px 15px;
+  border: 1px solid var(--crm-danger-border);
+  border-radius: 12px;
+  background: var(--crm-danger-bg);
+  color: var(--crm-danger-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.externalModalError > svg,
+.externalTestHint > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.externalModalError strong {
+  font-weight: 850;
+}
+.externalModalError p {
+  margin: 2px 0 0;
+}
+.externalTestHint {
+  border-color: var(--crm-border-soft);
+  background: var(--crm-surface-soft);
+  color: var(--crm-text);
+}
+.externalTestHint strong,
+.externalTestHint small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.integrationModal .connectionSuccess {
+  align-items: flex-start;
+  margin-top: 16px;
+  padding: 13px 15px;
+}
+.integrationModal .connectionSuccess b {
+  font-size: 13px;
+}
+.integrationModal .connectionSuccess small {
+  font-size: 12px;
+  line-height: 1.5;
+}
+@media (max-width: 980px) {
+  .externalCards {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 720px) {
+  .externalCard {
+    padding: 17px;
+  }
+  .externalCardKind > strong {
+    font-size: 16px;
+  }
+  .externalCardActions {
+    flex-wrap: wrap;
+  }
+  .externalCardActions > button {
+    flex: 1 1 auto;
+  }
+  .externalCardSecondaryActions {
+    margin-left: auto;
+  }
+  .externalStatus,
+  .externalMeta {
+    font-size: 12px;
+  }
+}
