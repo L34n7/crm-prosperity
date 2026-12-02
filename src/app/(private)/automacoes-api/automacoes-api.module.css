@@ -1328,6 +1328,11 @@
   gap: 9px;
   margin-top: 15px;
 }
+
+/* Tipografia discreta somente nos botões do modal de integração externa. */
+.integrationModal .connectorFormActions > button {
+  font-size: 12px;
+}
 .customConnectorBody {
   display: grid;
   grid-template-columns: auto 1fr auto;
