@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, MessageSquareText, Image as ImageIcon, Plus, Trash2, Power, Loader2 } from "lucide-react";
+import { MessageCircle, MessageSquareText, Image as ImageIcon, Plus, Trash2, Power, Loader2, Pencil } from "lucide-react";
 import styles from "./page.module.css";
 
 type Integracao = { id: string; username: string; status: string };
@@ -31,6 +31,8 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
 }) {
   const ativas = integracoes.filter((item) => item.status === "ativa");
   const [integracaoId, setIntegracaoId] = useState("");
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const formularioRef = useRef<HTMLFormElement>(null);
   const [regras, setRegras] = useState<Regra[]>([]);
   const [fluxos, setFluxos] = useState<FluxoInstagram[]>([]);
   const [modoResposta, setModoResposta] = useState<"texto" | "fluxo">("texto");
@@ -125,6 +127,30 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
     }
   }
 
+  function editarRegra(regra: Regra) {
+    if (!podeGerenciar || regra.evento !== "comment") return;
+    setEditandoId(regra.id);
+    setIntegracaoId(regra.integracao_instagram_id);
+    setNome(regra.nome);
+    setEvento("comment");
+    setCondicao(regra.condicao);
+    setTermo(regra.termo);
+    setResposta(regra.resposta);
+    setMediaId(regra.instagram_media_id || "");
+    setModoResposta(regra.fluxo_id ? "fluxo" : "texto");
+    setFluxoId(regra.fluxo_id || "");
+    setErro("");
+    setFeedback("");
+    formularioRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function cancelarEdicao() {
+    setEditandoId(null);
+    setNome(""); setTermo(""); setResposta("");
+    setMediaId(""); setFluxoId(""); setModoResposta("texto");
+    setErro("");
+  }
+
   async function criar(event: React.FormEvent) {
     event.preventDefault();
     if (!integracaoId || salvando || !podeGerenciar) return;
@@ -134,8 +160,10 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
     setSalvando(true); setErro(""); setFeedback("");
     try {
       const res = await fetch("/api/integracoes-instagram/automacoes", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: editandoId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id: editandoId,
           integracao_instagram_id: integracaoId, nome, evento, condicao, termo,
           instagram_media_id: evento === "comment" ? mediaId || null : null,
           resposta: evento === "comment" ? resposta : (modoResposta === "fluxo" ? "" : resposta),
@@ -144,9 +172,13 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Falha ao salvar automação.");
+      const foiEdicao = Boolean(editandoId);
       setNome(""); setTermo(""); setResposta(""); setMediaId("");
       setFluxoId(""); setModoResposta("texto");
-      setFeedback("Regra cadastrada em modo pausado. Ative-a quando quiser iniciar os testes.");
+      setEditandoId(null);
+      setFeedback(foiEdicao
+        ? "Automação atualizada. O fluxo será iniciado quando o contato responder ao Direct privado."
+        : "Regra cadastrada em modo pausado. Ative-a quando quiser iniciar os testes.");
       await carregar();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao criar.");
@@ -204,10 +236,11 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
       {feedback && <div className={styles.success} role="status">{feedback}</div>}
       <div className={styles.automationGrid}>
         <div className={styles.panel}>
-          <h3>Nova regra</h3>
-          <form onSubmit={criar} className={styles.automationForm}>
+          <h3>{editandoId ? "Editar automação de comentário" : "Nova regra"}</h3>
+          <form ref={formularioRef} onSubmit={criar} className={styles.automationForm}>
             <label>Conta Instagram
-              <select value={integracaoId} onChange={(e) => { setIntegracaoId(e.target.value); setMediaId(""); }} disabled={!podeGerenciar}>
+              <select value={integracaoId} onChange={(e) => { setIntegracaoId(e.target.value); setMediaId(""); }}
+                disabled={!podeGerenciar || Boolean(editandoId)}>
                 {!ativas.length && <option value="">Conecte uma conta para começar</option>}
                 {ativas.map((item) => <option key={item.id} value={item.id}>@{item.username}</option>)}
               </select>
@@ -217,7 +250,8 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                 placeholder="Ex.: Enviar catálogo pelo Direct" required minLength={3} disabled={!podeGerenciar}/>
             </label>
             <label>Quando executar
-              <select value={evento} onChange={(e) => { setEvento(e.target.value as Evento); setMediaId(""); setModoResposta("texto"); }} disabled={!podeGerenciar}>
+              <select value={evento} onChange={(e) => { setEvento(e.target.value as Evento); setMediaId(""); setModoResposta("texto"); }}
+                disabled={!podeGerenciar || Boolean(editandoId)}>
                 <option value="direct">Nova mensagem no Direct</option>
                 <option value="story_reply">Resposta a um Story</option>
                 <option value="comment">Comentário em post ou Reel</option>
@@ -323,8 +357,12 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
             {podeGerenciar && <button className={styles.primaryButton}
               disabled={salvando || !integracaoId} type="submit">
               {salvando ? <Loader2 size={16}/> : <Plus size={16}/>}
-              {salvando ? "Salvando..." : "Criar automação pausada"}
+              {salvando ? "Salvando..." : editandoId ? "Salvar alterações" : "Criar automação pausada"}
             </button>}
+            {editandoId && podeGerenciar && (
+              <button type="button" className={styles.outlineButton}
+                disabled={salvando} onClick={cancelarEdicao}>Cancelar edição</button>
+            )}
           </form>
         </div>
         <div className={styles.panel}>
@@ -365,6 +403,12 @@ export default function InstagramAutomacoes({ integracoes, podeGerenciar }: {
                     </p>
                   ) : regra.evento !== "comment" ? <p>{regra.resposta}</p> : null}
                   {podeGerenciar && <div className={styles.automationActions}>
+                    {regra.evento === "comment" && (
+                      <button type="button" className={styles.outlineButton}
+                        disabled={alterandoId === regra.id} onClick={() => editarRegra(regra)}>
+                        <Pencil size={15}/> Editar
+                      </button>
+                    )}
                     <button type="button" className={styles.outlineButton}
                       disabled={alterandoId === regra.id} onClick={() => void alternar(regra)}>
                       <Power size={15}/>{regra.ativo ? "Pausar" : "Ativar"}

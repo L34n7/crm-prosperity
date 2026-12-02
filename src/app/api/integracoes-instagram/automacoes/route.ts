@@ -157,8 +157,97 @@ export async function POST(request: NextRequest) {
     instagram_media_id: evento === "comment" ? (mediaId || null) : null,
     ativo: false, criado_por: auth.usuario!.id,
   }).select("id").single();
-  if (error) return NextResponse.json({ error: "Falha ao cadastrar regra Instagram." }, { status: 500 });
+  if (error) {
+    console.error("[INSTAGRAM AUTOMACOES] Erro ao cadastrar regra", {
+      codigo: error.code, evento, possuiFluxo: Boolean(fluxoId),
+    });
+    const mensagem = error.code === "23514"
+      ? "O banco de dados rejeitou a combinação da mensagem inicial e do fluxo. Verifique a configuração da automação."
+      : error.code === "23503"
+        ? "O fluxo selecionado não está mais disponível. Atualize a lista e selecione outro."
+        : "Não foi possível cadastrar a regra do Instagram. Tente novamente.";
+    return NextResponse.json({ error: mensagem }, { status: 500 });
+  }
   return NextResponse.json({ ok: true, id: data.id }, { status: 201 });
+}
+
+
+/**
+ * Edição nativa da automação de comentários, inclusive regras já ativadas.
+ * Preserva ID, eventos processados, escopo da integração e estado ativo.
+ * O usuário pode vincular um fluxo à regra de mensagem inicial já criada.
+ */
+export async function PUT(request: NextRequest) {
+  const auth = await autorizar(true);
+  if ("error" in auth) return auth.error;
+  const body = await request.json().catch(() => ({}));
+  const id = typeof body.id === "string" ? body.id : "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    return NextResponse.json({ error: "Regra inválida." }, { status: 400 });
+  }
+  const db = getSupabaseAdmin();
+  const { data: anterior, error: erroAnterior } = await db.from("instagram_regras_automacao")
+    .select("id,evento,integracao_instagram_id,ativo")
+    .eq("id", id).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("evento", "comment").maybeSingle();
+  if (erroAnterior || !anterior) {
+    return NextResponse.json({ error: "Automação de comentário não encontrada." }, { status: 404 });
+  }
+  const nome = String(body.nome || "").trim();
+  const condicao = String(body.condicao || "contem");
+  const termo = String(body.termo || "").trim();
+  const resposta = String(body.resposta || "").trim();
+  const mediaId = typeof body.instagram_media_id === "string" ? body.instagram_media_id.trim() : "";
+  const fluxoId = typeof body.fluxo_id === "string" ? body.fluxo_id.trim() : "";
+  if (nome.length < 3 || nome.length > 100 || !CONDICOES.has(condicao) ||
+    resposta.length < 1 || resposta.length > 1000 ||
+    Buffer.byteLength(resposta, "utf8") > 1000 ||
+    termo.length > 180 || (condicao !== "qualquer" && !termo) ||
+    (mediaId !== "" && !/^\d{8,30}$/.test(mediaId)) ||
+    (fluxoId && !/^[0-9a-f-]{36}$/i.test(fluxoId))) {
+    return NextResponse.json({
+      error: "Confira o nome, a publicação, a condição e a mensagem inicial (até 1000 caracteres).",
+    }, { status: 400 });
+  }
+  const integracao = await buscarIntegracaoInstagram(anterior.integracao_instagram_id);
+  if (!integracao || integracao.status !== "ativa") {
+    return NextResponse.json({ error: "Integração Instagram indisponível." }, { status: 400 });
+  }
+  try {
+    if (fluxoId) await validarFluxoDaRegra(fluxoId, "comment", anterior.integracao_instagram_id);
+    if (mediaId) {
+      const publicacoes = await listarPublicacoesInstagram(integracao);
+      if (!publicacoes.some(item => item.id === mediaId)) {
+        throw new Error("Esta publicação não está mais disponível na conta Instagram.");
+      }
+    }
+    if (anterior.ativo) await garantirWebhookComentarios(integracao);
+  } catch (err) {
+    return NextResponse.json({
+      error: err instanceof Error ? err.message : "Não foi possível validar o fluxo.",
+    }, { status: 400 });
+  }
+
+  const { data, error } = await db.from("instagram_regras_automacao")
+    .update({
+      nome, condicao, termo: condicao === "qualquer" ? "" : termo,
+      resposta, fluxo_id: fluxoId || null,
+      instagram_media_id: mediaId || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
+    .eq("evento", "comment").select("id").maybeSingle();
+  if (error || !data) {
+    console.error("[INSTAGRAM AUTOMACOES] Erro ao atualizar comentário", {
+      codigo: error?.code || "not_found", possuiFluxo: Boolean(fluxoId),
+    });
+    return NextResponse.json({
+      error: error?.code === "23514"
+        ? "O banco de dados rejeitou a combinação de mensagem inicial e fluxo."
+        : "Não foi possível atualizar esta automação. Tente novamente.",
+    }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, id: data.id });
 }
 
 export async function PATCH(request: NextRequest) {
