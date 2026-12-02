@@ -77,6 +77,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   const [token, setToken] = useState("");
   const [mostrarToken, setMostrarToken] = useState(false);
   const [cpfTeste, setCpfTeste] = useState("");
+  const [mostrarCpfTeste, setMostrarCpfTeste] = useState(false);
   const [conexaoTestada, setConexaoTestada] = useState(false);
   const [erroModal, setErroModal] = useState("");
   const [mensagemTeste, setMensagemTeste] = useState("");
@@ -103,6 +104,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     if (salvando || testando) return;
     setModalAberto(false);
     setCpfTeste("");
+    setMostrarCpfTeste(false);
     setToken("");
     setErroModal("");
   }
@@ -116,6 +118,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setToken("");
     setMostrarToken(false);
     setCpfTeste("");
+    setMostrarCpfTeste(false);
     setConexaoTestada(false);
     setErroModal("");
     setMensagemTeste("");
@@ -132,9 +135,10 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setToken("");
     setMostrarToken(false);
     setCpfTeste("");
+    setMostrarCpfTeste(testar && tipoDaIntegracao(integracao) === "sgp");
     setConexaoTestada(integracao.status === "ativa");
     setMensagemTeste(testar
-      ? "Informe os dados de teste abaixo e clique em Testar conexão. O token salvo será usado sem precisar digitá-lo novamente."
+      ? "Informe os dados de teste abaixo e clique em Executar teste. O token salvo será usado sem precisar digitá-lo novamente."
       : "");
     setErroModal("");
     onError("");
@@ -145,6 +149,16 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setConexaoTestada(false);
     setMensagemTeste("");
     setErroModal("");
+  }
+
+  function iniciarTeste() {
+    if (tipo === "sgp" && !mostrarCpfTeste) {
+      setMostrarCpfTeste(true);
+      setErroModal("");
+      setMensagemTeste("Informe um CPF ou CNPJ de teste e clique em Executar teste. O documento não será salvo.");
+      return;
+    }
+    void testarConexao();
   }
 
   async function testarConexao() {
@@ -172,6 +186,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
       }
       setConexaoTestada(true);
       setMensagemTeste(data.message || "Conexão validada com sucesso.");
+      setCpfTeste("");
+      setMostrarCpfTeste(false);
       if (editando && data.status_atualizado) await carregar();
     } catch (error) {
       setErroModal(error instanceof Error ? error.message : "Falha ao testar conexão.");
@@ -205,6 +221,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
       }
       setModalAberto(false);
       setCpfTeste("");
+      setMostrarCpfTeste(false);
       setToken("");
       setErroModal("");
       await carregar();
@@ -265,7 +282,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   const docTesteValido = [11, 14].includes(cpfTeste.replace(/\D/g, "").length);
   const permiteTestar = Boolean(
     podeGerenciar && !testando && !salvando && baseUrl.trim() &&
-    (!precisaCpf || (codigoEmpresa.trim() && docTesteValido)) &&
+    (!precisaCpf || !mostrarCpfTeste || (codigoEmpresa.trim() && docTesteValido)) &&
     (token.trim() || editando),
   );
   const permiteSalvar = Boolean(
@@ -364,12 +381,14 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                 <div className={styles.integrationFormGrid}>
                   <label className={styles.formField}>
                     <span>Nome da conexão *</span>
-                    <input value={nome} onChange={(event) => setNome(event.target.value)} placeholder="Ex.: SGP LP Conect" autoComplete="off" />
+                    <input value={nome} onChange={(event) => setNome(event.target.value)} placeholder="Ex.: SGP Prosperity" autoComplete="off" />
                   </label>
                   <label className={styles.formField}>
                     <span>Tipo de integração *</span>
                     <select value={tipo} onChange={(event) => {
                       setTipo(event.target.value as TipoConector);
+                      setMostrarCpfTeste(false);
+                      setCpfTeste("");
                       configuracaoAlterada();
                     }}>
                       <option value="api_rest">API REST genérica</option>
@@ -383,7 +402,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                       setBaseUrl(valor);
                       if (ehServidorSgp(valor)) setTipo("sgp");
                       configuracaoAlterada();
-                    }} placeholder={precisaCpf ? "https://lpconect.sgp.tsmx.com.br/api/ura/consultacliente/" : "https://api.sistema.com.br/v1"} spellCheck={false} />
+                    }} placeholder={precisaCpf ? "https://provedor.sgp.tsmx.com.br/br/api/ura/consultacliente/" : "https://api.sistema.com.br/v1"} spellCheck={false} />
                     {precisaCpf ? <small className={styles.externalFieldHint}>Use a URL que funcionou no Postman (incluindo /br, se houver). A consulta utiliza POST.</small> : null}
                   </label>
                   <label className={styles.formField + " " + styles.externalFieldFull}>
@@ -418,7 +437,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                     }} placeholder={precisaCpf ? "crmprosperity" : "Ex.: 001"} autoComplete="off" />
                     {precisaCpf ? <small className={styles.externalFieldHint}>Informe o nome técnico da aplicação vinculada ao token, não a descrição do token.</small> : null}
                   </label>
-                  {precisaCpf ? (
+                  {precisaCpf && mostrarCpfTeste ? (
                     <label className={styles.formField + " " + styles.externalFieldFull}>
                       <span>CPF ou CNPJ para testar a consulta</span>
                       <input
@@ -438,9 +457,9 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                 {mensagemTeste ? <div className={conexaoTestada ? styles.connectionSuccess : styles.externalTestHint} role="status">{conexaoTestada ? <CheckCircle2 size={19} /> : <Clock3 size={19} />}<div><strong>{conexaoTestada ? "Conexão validada" : "Pronta para testar"}</strong><small>{mensagemTeste}</small></div></div> : null}
 
                 <div className={styles.connectorFormActions}>
-                  <button className={styles.ghostButton} onClick={() => void testarConexao()} disabled={!permiteTestar}>
+                  <button className={styles.ghostButton} onClick={iniciarTeste} disabled={!permiteTestar}>
                     {testando ? <Loader2 size={17} className={styles.spinning} /> : <RotateCcw size={17} />}
-                    {testando ? "Testando..." : "Testar conexão"}
+                    {testando ? "Testando..." : precisaCpf && mostrarCpfTeste ? "Executar teste" : "Testar conexão"}
                   </button>
                   <button className={styles.primaryButton} onClick={() => void salvar()} disabled={!permiteSalvar}>
                     {salvando ? <Loader2 size={17} className={styles.spinning} /> : <CheckCircle2 size={17} />}
