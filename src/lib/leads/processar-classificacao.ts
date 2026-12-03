@@ -41,7 +41,8 @@ function textoDaMensagem(mensagem: MensagemLead) {
 
 async function classificarPelaIa(
   mensagem: MensagemLead,
-  classificacaoAtual: string
+  classificacaoAtual: string,
+  mensagensBloco: MensagemLead[] = [mensagem]
 ): Promise<DecisaoClassificacao | null> {
   if (!process.env.OPENAI_API_KEY?.trim()) return null;
   const saldo = await buscarSaldoTokensIa(mensagem.empresa_id);
@@ -61,6 +62,12 @@ async function classificarPelaIa(
     String(item.conteudo || "").slice(0, 400)
   )).join("\n");
 
+  // Mensagens consecutivas são interpretadas como uma única manifestação do cliente.
+  const bloco = mensagensBloco.length > 1
+    ? mensagensBloco.map((item) => textoDaMensagem(item)).filter(Boolean)
+      .map((texto) => `Cliente: ${texto.slice(0, 400)}`).join("\n")
+    : "";
+
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const resposta = await openai.chat.completions.create({
     model: MODELO,
@@ -71,7 +78,7 @@ async function classificarPelaIa(
       {
         role: "system",
         content: [
-          "Classifique a intenção comercial da ÚLTIMA mensagem do cliente.",
+          "Classifique a intenção comercial das mensagens consecutivas do cliente como um único bloco, considerando o estado final da conversa.",
           "Classes: novo, qualificado, convertido, perdido, manter.",
           "Convertido somente quando o cliente afirmar inequivocamente que comprou, contratou, pagou ou finalizou cadastro.",
           "Interesse, pedido de link ou promessa NÃO são conversão.",
@@ -83,7 +90,7 @@ async function classificarPelaIa(
           "Classificação atual: " + classificacaoAtual,
         ].join("\n"),
       },
-      { role: "user", content: "Histórico:\n" + contexto },
+      { role: "user", content: "Histórico:\n" + contexto + (bloco ? "\n\nBloco recente de mensagens:\n" + bloco : "") },
     ],
   });
 
@@ -220,24 +227,30 @@ export async function encerrarBotPorClassificacao(params: {
   return true;
 }
 
-export async function processarClassificacaoPendente(pendencia: Pendencia) {
+export async function processarClassificacaoPendente(pendencia: Pendencia, adicionais: Pendencia[] = []) {
+  const lote = [pendencia, ...adicionais];
+  const idsPendencias = lote.map((item) => item.id);
+  const idsMensagens = lote.map((item) => item.mensagem_id);
   const finalizar = async (status: "concluido" | "erro", erro?: string) => {
     const { error } = await db.from("lead_classificacao_pendencias")
       .update({ status, erro: erro?.slice(0, 350) || null,
         bloqueado_em: null, processado_em: new Date().toISOString() })
-      .eq("id", pendencia.id).eq("status", "processando");
+      .in("id", idsPendencias).eq("status", "processando");
     if (error) console.error("[LEADS] Falha ao finalizar pendência:", error);
   };
   try {
-    const [{ data: mensagem }, { data: conversa }, config] = await Promise.all([
+    const [{ data: mensagensSelecionadas }, { data: conversa }, config] = await Promise.all([
       db.from("mensagens")
         .select("id,empresa_id,conversa_id,conteudo,remetente_tipo,created_at")
-        .eq("empresa_id", pendencia.empresa_id).eq("id", pendencia.mensagem_id).maybeSingle(),
+        .eq("empresa_id", pendencia.empresa_id).in("id", idsMensagens)
+        .order("created_at", { ascending: true }),
       db.from("conversas")
         .select("id,contato_id,status,bot_ativo,responsavel_id,integracao_whatsapp_id")
         .eq("empresa_id", pendencia.empresa_id).eq("id", pendencia.conversa_id).maybeSingle(),
       obterConfig(pendencia.empresa_id),
     ]);
+    const mensagensGrupo = (mensagensSelecionadas || []) as MensagemLead[];
+    const mensagem = mensagensGrupo[mensagensGrupo.length - 1];
     if (!config.ativo || !mensagem || mensagem.remetente_tipo !== "contato" || !conversa?.contato_id) {
       await finalizar("concluido");
       return { ok: true, motivo: "nao_elegivel" };
@@ -271,10 +284,20 @@ export async function processarClassificacaoPendente(pendencia: Pendencia) {
       return { ok: true, motivo: "automacoes_desabilitadas" };
     }
 
-    const texto = textoDaMensagem(mensagem as MensagemLead);
-    let decisao = texto ? classificarMensagemPorRegras(texto) : null;
-    if (!decisao && config.modo === "hibrido" && texto) {
-      decisao = await classificarPelaIa(mensagem as MensagemLead, contato.classificacao || "novo");
+    // Aplicar regras individualmente preserva âncoras e negações já existentes.
+    // Caso haja sinais diferentes, a manifestação mais recente prevalece.
+    const avaliacoes = mensagensGrupo.map((item) => {
+      const texto = textoDaMensagem(item);
+      return texto ? classificarMensagemPorRegras(texto) : null;
+    });
+    const decisaoPorRegra = [...avaliacoes].reverse()
+      .find((resultado) => resultado?.classificacao) || null;
+    const somenteNeutras = avaliacoes.length > 0 &&
+      avaliacoes.every((resultado) => resultado?.motivo === "Mensagem neutra");
+    let decisao = decisaoPorRegra;
+    if (!decisao && !somenteNeutras && config.modo === "hibrido" &&
+        mensagensGrupo.some((item) => Boolean(textoDaMensagem(item)))) {
+      decisao = await classificarPelaIa(mensagem, contato.classificacao || "novo", mensagensGrupo);
     }
     if (decisao?.classificacao === "novo" && contato.classificacao !== "novo") {
       decisao = null;
