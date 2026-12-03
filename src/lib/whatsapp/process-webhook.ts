@@ -844,16 +844,17 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
         });
       }
 
-      const conversaEmAtendimentoHumano =
-        conversation.status === "em_atendimento" &&
-        !!conversation.responsavel_id &&
-        conversation.bot_ativo !== true;
-
-      // Aviso de áudio e transcrição são ações automáticas: não executar sob bloqueio.
+      // Transcrever automaticamente somente em conversa controlada pelo bot.
+      // Fila sem bot e atendimento humano continuam recebendo o áudio, sem custo
+      // de transcrição automática. A transcrição manual permanece disponível.
+      const botAtivoNaConversa =
+        conversation.status === "bot" &&
+        conversation.bot_ativo === true &&
+        !conversation.responsavel_id;
       const deveTranscreverAudioAutomaticamente =
-        !conversaEmAtendimentoHumano &&
-        (message.tipoMensagem !== "audio" ||
-          !(await automacoesEmpresaEstaoBloqueadas(integration.empresa_id)));
+        message.tipoMensagem === "audio" &&
+        botAtivoNaConversa &&
+        !(await automacoesEmpresaEstaoBloqueadas(integration.empresa_id));
 
       const { data: protocoloAtivo, error: protocoloAtivoError } =
         await supabaseAdmin
