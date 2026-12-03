@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:imoveis-webhook": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/imoveis-webhook.test.mts"
+    "test:imoveis-webhook": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/imoveis-webhook.test.mts",
+    "test:leads-conteudo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/leads-conteudo-classificavel.test.mts"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",

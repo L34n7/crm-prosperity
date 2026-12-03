@@ -7,6 +7,7 @@ import { envioAutomaticoEstaBloqueado } from "@/lib/whatsapp/bloqueio-automatico
 import { automacoesContatoEstaoDesabilitadas } from "@/lib/contatos/automacoes";
 import { classificarMensagemPorRegras, classificacaoAutomaticaProtegida, type DecisaoClassificacao } from "./classificacao-automatica";
 import type { ClassificacaoLead } from "./classificacao";
+import { extrairTextoClassificavel } from "./conteudo-classificavel";
 
 const db = getSupabaseAdmin();
 const MODELO = process.env.OPENAI_CLASSIFICACAO_MODEL?.trim() || "gpt-4o-mini";
@@ -17,6 +18,8 @@ type MensagemLead = {
   empresa_id: string;
   conversa_id: string;
   conteudo: string | null;
+  tipo_mensagem: string | null;
+  metadata_json: unknown;
   remetente_tipo: string;
   created_at: string;
 };
@@ -34,9 +37,7 @@ async function obterConfig(empresaId: string) {
 }
 
 function textoDaMensagem(mensagem: MensagemLead) {
-  const texto = String(mensagem.conteudo || "").trim();
-  if (!texto || /^\[(?:imagem|video|audio|documento|arquivo|midia|mídia)\]$/i.test(texto)) return "";
-  return texto.slice(0, 1800);
+  return extrairTextoClassificavel(mensagem);
 }
 
 async function classificarPelaIa(
@@ -49,18 +50,24 @@ async function classificarPelaIa(
   if (saldo.limite !== null && Number(saldo.restantes || 0) <= 0) return null;
 
   const { data: historico, error } = await db.from("mensagens")
-    .select("remetente_tipo,conteudo")
+    .select("remetente_tipo,conteudo,tipo_mensagem,metadata_json")
     .eq("empresa_id", mensagem.empresa_id)
     .eq("conversa_id", mensagem.conversa_id)
     .lte("created_at", mensagem.created_at)
     .order("created_at", { ascending: false })
-    .limit(6);
+    .limit(12);
   if (error) throw error;
 
-  const contexto = (historico || []).reverse().map((item) => (
-    (item.remetente_tipo === "contato" ? "Cliente: " : "Atendimento: ") +
-    String(item.conteudo || "").slice(0, 400)
-  )).join("\n");
+  // Marcadores vazios não fazem parte do contexto enviado à IA.
+  const contexto = (historico || []).reverse()
+    .map((item) => {
+      const texto = extrairTextoClassificavel(item);
+      return texto
+        ? (item.remetente_tipo === "contato" ? "Cliente: " : "Atendimento: ") + texto.slice(0, 400)
+        : null;
+    })
+    .filter((linha): linha is string => Boolean(linha))
+    .slice(-6).join("\n");
 
   // Mensagens consecutivas são interpretadas como uma única manifestação do cliente.
   const bloco = mensagensBloco.length > 1
@@ -241,8 +248,8 @@ export async function processarClassificacaoPendente(pendencia: Pendencia, adici
   try {
     const [{ data: mensagensSelecionadas }, { data: conversa }, config] = await Promise.all([
       db.from("mensagens")
-        .select("id,empresa_id,conversa_id,conteudo,remetente_tipo,created_at")
-        .eq("empresa_id", pendencia.empresa_id).in("id", idsMensagens)
+        .select("id,empresa_id,conversa_id,conteudo,tipo_mensagem,metadata_json,remetente_tipo,created_at")
+        .eq("empresa_id", pendencia.empresa_id).eq("conversa_id", pendencia.conversa_id).in("id", idsMensagens)
         .order("created_at", { ascending: true }),
       db.from("conversas")
         .select("id,contato_id,status,bot_ativo,responsavel_id,integracao_whatsapp_id")
@@ -286,17 +293,20 @@ export async function processarClassificacaoPendente(pendencia: Pendencia, adici
 
     // Aplicar regras individualmente preserva âncoras e negações já existentes.
     // Caso haja sinais diferentes, a manifestação mais recente prevalece.
-    const avaliacoes = mensagensGrupo.map((item) => {
-      const texto = textoDaMensagem(item);
-      return texto ? classificarMensagemPorRegras(texto) : null;
-    });
+    const textos = mensagensGrupo.map(textoDaMensagem);
+    if (textos.every((texto) => !texto)) {
+      // Só houve marcadores de mídia sem legenda/transcrição: concluir sem consumir IA.
+      await finalizar("concluido");
+      return { ok: true, motivo: "midia_sem_conteudo_textual" };
+    }
+
+    const avaliacoes = textos.map((texto) => texto ? classificarMensagemPorRegras(texto) : null);
     const decisaoPorRegra = [...avaliacoes].reverse()
       .find((resultado) => resultado?.classificacao) || null;
-    const somenteNeutras = avaliacoes.length > 0 &&
-      avaliacoes.every((resultado) => resultado?.motivo === "Mensagem neutra");
+    const somenteNeutras = avaliacoes.every((resultado, indice) =>
+      !textos[indice] || resultado?.motivo === "Mensagem neutra");
     let decisao = decisaoPorRegra;
-    if (!decisao && !somenteNeutras && config.modo === "hibrido" &&
-        mensagensGrupo.some((item) => Boolean(textoDaMensagem(item)))) {
+    if (!decisao && !somenteNeutras && config.modo === "hibrido") {
       decisao = await classificarPelaIa(mensagem, contato.classificacao || "novo", mensagensGrupo);
     }
     if (decisao?.classificacao === "novo" && contato.classificacao !== "novo") {
