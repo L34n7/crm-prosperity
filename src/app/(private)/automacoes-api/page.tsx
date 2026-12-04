@@ -158,6 +158,7 @@ export default function AutomacoesApiPage() {
       }
       if (acao.tipo_acao === "contato.adicionar_etiqueta") return !config.etiqueta_id;
       if (acao.tipo_acao === "conversa.transferir_setor") return !config.setor_id;
+      if (acao.tipo_acao === "integracao.sincronizar_clientes") return !config.integracao_id;
       if (acao.tipo_acao === "integracao.consultar_api") {
         return !config.integracao_id || !String(config.endpoint || "").trim().startsWith("/");
       }

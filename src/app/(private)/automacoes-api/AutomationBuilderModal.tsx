@@ -161,6 +161,60 @@ export default function AutomationBuilderModal({
   onSave,
 }: Props) {
   const [etapa, setEtapa] = useState(1);
+  const [validandoLista, setValidandoLista] = useState(false);
+  const [erroLista, setErroLista] = useState("");
+  const [conexoesLista, setConexoesLista] = useState<Record<string, {
+    validada: boolean; campos: string[]; total: number | null;
+  }>>({});
+
+  useEffect(() => {
+    let ativo = true;
+    void fetch("/api/integracoes/clientes", { cache: "no-store" })
+      .then((resposta) => resposta.json())
+      .then((dados) => {
+        if (!ativo || !dados.ok) return;
+        const mapa: Record<string, {validada: boolean; campos: string[]; total: number | null}> = {};
+        for (const conexao of dados.conexoes || []) {
+          mapa[conexao.id] = {
+            validada: Boolean(conexao.clientes_listagem_validada_em &&
+              conexao.clientes_mapeamento_json?.paginacao_confirmada),
+            campos: conexao.clientes_mapeamento_json?.campos || [],
+            total: conexao.clientes_mapeamento_json?.total_informado ?? null,
+          };
+        }
+        setConexoesLista(mapa);
+      }).catch(() => {});
+    return () => { ativo = false; };
+  }, []);
+
+  async function validarConsultaEmMassa(integracaoId: string) {
+    setValidandoLista(true);
+    setErroLista("");
+    try {
+      const resposta = await fetch("/api/integracoes/clientes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "diagnostico", integracao_id: integracaoId }),
+      });
+      const dados = await resposta.json();
+      if (!resposta.ok || !dados.ok) {
+        throw new Error(dados.error || "Falha ao testar a listagem.");
+      }
+      setConexoesLista((atual) => ({
+        ...atual,
+        [integracaoId]: {
+          validada: dados.validado === true,
+          campos: dados.campos || [],
+          total: dados.total_informado ?? null,
+        },
+      }));
+      if (!dados.validado) setErroLista(dados.mensagem || "A paginação não foi confirmada.");
+    } catch (error) {
+      setErroLista(error instanceof Error ? error.message : "Não foi possível validar a lista de clientes.");
+    } finally {
+      setValidandoLista(false);
+    }
+  }
   const [interrupcaoSugerida, setInterrupcaoSugerida] = useState(false);
   const gatilhos = gatilhosPorCategoria[form.categoria];
   const campos = camposPorCategoria[form.categoria];
@@ -345,7 +399,10 @@ export default function AutomationBuilderModal({
   }
 
   function selecionarCategoria(categoria: Categoria) {
-    const primeiro = gatilhosPorCategoria[categoria][0];
+    const primeiro = categoria === "integracoes"
+      ? (gatilhosPorCategoria.integracoes.find((item) => item.evento === "integracao.agendamento") ||
+          gatilhosPorCategoria.integracoes[0])
+      : gatilhosPorCategoria[categoria][0];
     onChange({
       ...form,
       categoria,
@@ -353,7 +410,9 @@ export default function AutomationBuilderModal({
         tipo: primeiro.tipo,
         evento: primeiro.evento,
         entidade_tipo: categoria === "agenda" ? "agenda_agendamento" : categoria,
-        configuracao_json: configuracaoIntegracaoBase(),
+        configuracao_json: categoria === "integracoes"
+          ? { frequencia: "diaria", horario_local: "07:00", dia_semana: 1 }
+          : configuracaoIntegracaoBase(),
         ativo: true,
       },
       condicoes: [],
@@ -393,7 +452,13 @@ export default function AutomationBuilderModal({
                   }
                 : {}),
             }
-          : configuracaoIntegracaoBase(),
+          : evento === "integracao.agendamento"
+            ? {
+                frequencia: "diaria",
+                horario_local: "07:00",
+                dia_semana: 1,
+              }
+            : configuracaoIntegracaoBase(),
       },
     });
   }
@@ -885,6 +950,54 @@ export default function AutomationBuilderModal({
       );
     }
 
+    if (acao.tipo_acao === "integracao.sincronizar_clientes") {
+      const disponiveis = opcoes.integracoes_api.filter((item) =>
+        item.tipo === "sgp" && item.status === "ativa");
+      const integracaoId = String(config.integracao_id || "");
+      const validacao = conexoesLista[integracaoId];
+      return (
+        <div style={{ marginTop: 12, display: "grid", gap: 10 }}>
+          <label className={styles.formField}>
+            <span>Integração de clientes *</span>
+            <select value={integracaoId} onChange={(event) => {
+              configAcao(index, "integracao_id", event.target.value);
+              setErroLista("");
+            }}>
+              <option value="">Selecione um ERP conectado</option>
+              {disponiveis.map((item) =>
+                <option key={item.id} value={item.id}>{item.nome} · SGP</option>)}
+            </select>
+          </label>
+          <div className={styles.infoBox}>
+            <Database size={18} />
+            <div><b>Cadastro e atualização automática</b>
+              <p>Consulta a base em páginas, cria clientes não existentes e atualiza os já cadastrados, sem disparar mensagens. O ERP deve permitir listagem paginada.</p>
+            </div>
+          </div>
+          <button className={styles.secondaryButton} type="button"
+            disabled={!integracaoId || validandoLista}
+            onClick={() => void validarConsultaEmMassa(integracaoId)}>
+            {validandoLista ? <Loader2 size={15} className={styles.spinning} /> : <Database size={15} />}
+            {validandoLista ? "Validando consulta..." : "Validar consulta em massa"}
+          </button>
+          {integracaoId && (
+            <div className={styles.infoBox} style={{ marginTop: 0 }}>
+              {validacao?.validada ? <Check size={18} /> : <AlertTriangle size={18} />}
+              <div>
+                <b>{validacao?.validada ? "Listagem e paginação validadas" : "Sincronização geral ainda não validada"}</b>
+                <p>{validacao?.total == null ? "A API não informou o total de registros." : `Total informado pela API: ${validacao.total}.`}</p>
+                {validacao?.campos?.length ? <p>Campos identificados: {validacao.campos.join(", ")}.</p> : null}
+              </div>
+            </div>
+          )}
+          {erroLista && <div className={styles.infoBox} role="alert"
+            style={{ borderColor: "var(--crm-danger-border)", color: "var(--crm-danger-text)" }}>
+            <AlertTriangle size={17} /><div><p>{erroLista}</p></div>
+          </div>}
+        </div>
+      );
+    }
+
     if (acao.tipo_acao === "integracao.consultar_api") {
       return (
         <>
@@ -1022,6 +1135,57 @@ export default function AutomationBuilderModal({
               <label className={styles.formField}><span>Gatilho *</span><select value={form.gatilho.evento} onChange={(event) => selecionarEvento(event.target.value)}>{gatilhos.map((item) => <option key={item.evento} value={item.evento}>{item.nome}</option>)}</select></label>
               {form.categoria === "agenda" ? <label className={styles.formField} style={{ marginTop: 12 }}><span>Calendário</span><select value={String(form.gatilho.configuracao_json.calendario_id || "")} onChange={(event) => onChange({ ...form, gatilho: { ...form.gatilho, configuracao_json: { ...form.gatilho.configuracao_json, calendario_id: event.target.value || null } } })}><option value="">Todos os calendários</option>{opcoes.calendarios.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></label> : null}
               {form.gatilho.tipo === "data_relativa" ? <div className={styles.scheduleGrid}><label className={styles.formField}><span>Antecedência / intervalo</span><input type="number" min="1" value={quantidadeOffset(form.gatilho)} onChange={(event) => alterarOffset(Number(event.target.value || 1))} /></label><label className={styles.formField}><span>Unidade</span><select value={unidadeOffset(form.gatilho)} onChange={(event) => alterarOffset(quantidadeOffset(form.gatilho), event.target.value)}><option value="minutos">Minutos</option><option value="horas">Horas</option><option value="dias">Dias</option></select></label></div> : null}
+              {form.gatilho.evento === "integracao.agendamento" ? (
+                <div className={styles.scheduleGrid} style={{ marginTop: 12 }}>
+                  <label className={styles.formField}>
+                    <span>Frequência</span>
+                    <select
+                      value={String(form.gatilho.configuracao_json.frequencia || "diaria")}
+                      onChange={(event) =>
+                        onChange({ ...form, gatilho: {
+                          ...form.gatilho,
+                          configuracao_json: { ...form.gatilho.configuracao_json, frequencia: event.target.value },
+                        } })}
+                    >
+                      <option value="diaria">Todos os dias</option>
+                      <option value="semanal">Uma vez por semana</option>
+                    </select>
+                  </label>
+                  <label className={styles.formField}>
+                    <span>Horário da empresa</span>
+                    <input type="time"
+                      value={String(form.gatilho.configuracao_json.horario_local || "07:00")}
+                      onChange={(event) =>
+                        onChange({ ...form, gatilho: {
+                          ...form.gatilho,
+                          configuracao_json: { ...form.gatilho.configuracao_json, horario_local: event.target.value },
+                        } })}
+                    />
+                  </label>
+                  {form.gatilho.configuracao_json.frequencia === "semanal" ? (
+                    <label className={styles.formField}>
+                      <span>Dia da semana</span>
+                      <select
+                        value={Number(form.gatilho.configuracao_json.dia_semana ?? 1)}
+                        onChange={(event) =>
+                          onChange({ ...form, gatilho: {
+                            ...form.gatilho,
+                            configuracao_json: { ...form.gatilho.configuracao_json, dia_semana: Number(event.target.value) },
+                          } })}
+                      >
+                        {["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"]
+                          .map((nome, dia) => <option key={dia} value={dia}>{nome}</option>)}
+                      </select>
+                    </label>
+                  ) : null}
+                  <div className={styles.infoBox}>
+                    <CalendarClock size={18} />
+                    <div><b>Agendamento periódico</b>
+                      <p>Utiliza o fuso horário cadastrado na empresa. A execução é iniciada pelo agendador do CRM.</p>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               {gatilhoAssinaturaRelativa ? (
                 <div className={styles.scheduleGrid} style={{ marginTop: 12 }}>
                   <div className={styles.formField}>
@@ -1117,15 +1281,23 @@ export default function AutomationBuilderModal({
             <div className={styles.stepContent}>
               <div className={styles.stepHeading}><span>ETAPA 3 DE 4</span><h3>Existe alguma condição?</h3><p>Sem condições, todo evento que atender ao gatilho poderá iniciar a rotina.</p></div>
               <div className={styles.reviewGrid}>{form.condicoes.map((condicao, index) => <div key={`${condicao.campo}-${index}`}><span>CONDIÇÃO {index + 1}</span><label className={styles.formField}><span>Campo</span><select value={condicao.campo} onChange={(event) => atualizarCondicao(index, { campo: event.target.value })}>{campos.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label className={styles.formField} style={{ marginTop: 8 }}><span>Operador</span><select value={condicao.operador} onChange={(event) => atualizarCondicao(index, { operador: event.target.value as Operador })}>{operadores.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>{permiteValor(condicao.operador) ? <label className={styles.formField} style={{ marginTop: 8 }}><span>Valor</span><input value={valorComoTexto(condicao.valor_json)} onChange={(event) => atualizarCondicao(index, { valor_json: event.target.value })} placeholder="Valor esperado" /></label> : null}<button className={styles.ghostButton} style={{ marginTop: 10 }} onClick={() => removerCondicao(index)}><Trash2 size={15} /> Remover</button></div>)}</div>
-              <button className={styles.secondaryButton} style={{ marginTop: 15 }} onClick={adicionarCondicao}><Plus size={16} /> Adicionar condição</button>
+              {form.gatilho.evento === "integracao.agendamento" &&
+                form.acoes.some((acao) => acao.tipo_acao === "integracao.sincronizar_clientes")
+                ? <div className={styles.infoBox}><Filter size={18} /><div>
+                    <b>Importar toda a base</b>
+                    <p>Esta operação não utiliza condições por cliente. Os registros são mapeados e atualizados pelo conector da integração.</p>
+                  </div></div>
+                : <button className={styles.secondaryButton} style={{ marginTop: 15 }} onClick={adicionarCondicao}><Plus size={16} /> Adicionar condição</button>}
             </div>
           ) : null}
 
           {etapa === 4 ? (
             <div className={styles.stepContent}>
               <div className={styles.stepHeading}><span>ETAPA 4 DE 4</span><h3>O que o CRM deve fazer?</h3><p>Combine uma ou mais ações. A ordem será preservada pelo motor.</p></div>
-              <div className={styles.reviewGrid}>{form.acoes.map((acao, index) => <div key={`${acao.tipo_acao}-${index}`}><span>AÇÃO {index + 1}</span><div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}><AcaoIcon tipo={acao.tipo_acao} /><strong>{acaoLabelBuilder(acao.tipo_acao)}</strong></div><label className={styles.formField}><span>Tipo de ação</span><select value={acao.tipo_acao} onChange={(event) => atualizarAcao(index, { tipo_acao: event.target.value, configuracao_json: configuracaoAoSelecionarAcao(event.target.value) })}>{ACOES_DISPONIVEIS_BUILDER.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>{renderConfigAcao(acao, index)}<button className={styles.ghostButton} style={{ marginTop: 10 }} onClick={() => removerAcao(index)} disabled={form.acoes.length === 1}><Trash2 size={15} /> Remover</button></div>)}</div>
-              <button className={styles.secondaryButton} style={{ marginTop: 15 }} onClick={adicionarAcao}><Plus size={16} /> Adicionar ação</button>
+              <div className={styles.reviewGrid}>{form.acoes.map((acao, index) => <div key={`${acao.tipo_acao}-${index}`}><span>AÇÃO {index + 1}</span><div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}><AcaoIcon tipo={acao.tipo_acao} /><strong>{acaoLabelBuilder(acao.tipo_acao)}</strong></div><label className={styles.formField}><span>Tipo de ação</span><select value={acao.tipo_acao} onChange={(event) => atualizarAcao(index, { tipo_acao: event.target.value, configuracao_json: configuracaoAoSelecionarAcao(event.target.value) })}>{ACOES_DISPONIVEIS_BUILDER.filter((item) => item.value !== "integracao.sincronizar_clientes" || opcoes.integracoes_api.some((c) => c.status === "ativa" && c.tipo === "sgp")).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>{renderConfigAcao(acao, index)}<button className={styles.ghostButton} style={{ marginTop: 10 }} onClick={() => removerAcao(index)} disabled={form.acoes.length === 1}><Trash2 size={15} /> Remover</button></div>)}</div>
+              {!form.acoes.some((acao) => acao.tipo_acao === "integracao.sincronizar_clientes") ?
+                <button className={styles.secondaryButton} style={{ marginTop: 15 }}
+                  onClick={adicionarAcao}><Plus size={16} /> Adicionar ação</button> : null}
               <div className={styles.scheduleSummary}><Zap size={19} /><div><b>Resumo</b><p>{resumo}.</p></div></div>
               {alertaDisparosMultiIntegracao ? (
                 <div className={styles.infoBox} style={{ marginTop: 12, borderColor: "rgba(245, 158, 11, .45)", background: "rgba(245, 158, 11, .08)" }}>

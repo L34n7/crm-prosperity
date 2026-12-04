@@ -1,3 +1,4 @@
+import { validarConfiguracaoSincronizacao } from "@/lib/integracoes/validar-automacao-clientes";
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestAuditMetadata, registrarLogAuditoriaSeguro } from "@/lib/auditoria/logs";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
@@ -60,6 +61,34 @@ export async function PATCH(
       { ok: false, error: "Automação não encontrada." },
       { status: 404 },
     );
+  }
+
+  if (status === "ativa") {
+    const [gatilhos, acoes, condicoes] = await Promise.all([
+      supabase.from("rotina_automacao_gatilhos")
+        .select("tipo,evento,configuracao_json").eq("empresa_id", usuario.empresa_id).eq("automacao_id", id),
+      supabase.from("rotina_automacao_acoes")
+        .select("tipo_acao,configuracao_json").eq("empresa_id", usuario.empresa_id).eq("automacao_id", id),
+      supabase.from("rotina_automacao_condicoes")
+        .select("id").eq("empresa_id", usuario.empresa_id).eq("automacao_id", id),
+    ]);
+    if (gatilhos.error || acoes.error || condicoes.error) {
+      return NextResponse.json({ ok: false, error: "Erro ao validar a automação." }, { status: 500 });
+    }
+    try {
+      await validarConfiguracaoSincronizacao({
+        empresaId: usuario.empresa_id,
+        gatilhos: gatilhos.data || [],
+        acoes: acoes.data || [],
+        condicoes: condicoes.data || [],
+        exigirListagemValidada: true,
+      });
+    } catch (error) {
+      return NextResponse.json({
+        ok: false,
+        error: error instanceof Error ? error.message : "Não foi possível ativar a sincronização.",
+      }, { status: 400 });
+    }
   }
 
   const { data: resultado, error: rpcError } = await supabase.rpc(

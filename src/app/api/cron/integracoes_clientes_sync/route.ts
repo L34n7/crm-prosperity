@@ -10,18 +10,19 @@ export const dynamic = "force-dynamic";
 
 const supabase = getSupabaseAdmin();
 
-type Rotina = {
-  id: string; empresa_id: string; integracao_id: string; frequencia: string;
-  horario_local: string; dia_semana: number | null;
-  ultimo_agendamento_local: string | null;
+type Gatilho = {
+  id: string;
+  empresa_id: string;
+  automacao_id: string;
+  configuracao_json: Record<string, unknown> | null;
 };
 type Execucao = {
-  id: string; empresa_id: string; integracao_id: string; rotina_id: string | null;
+  id: string; empresa_id: string; integracao_id: string;
+  automacao_id: string | null; automacao_execucao_id: string | null;
   offset_atual: number; pagina_tamanho: number;
   total_previsto: number | null; total_recebidos: number; total_criados: number;
   total_atualizados: number; total_ignorados: number; cursor_assinatura: string | null;
 };
-
 function dataLocal(timezone: string, agora: Date) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
@@ -33,47 +34,127 @@ function dataLocal(timezone: string, agora: Date) {
   const diaSemana = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(valor("weekday"));
   return { dia, hora, diaSemana };
 }
+function minutos(hora: string) {
+  const [h, m] = hora.split(":").map(Number);
+  return h * 60 + m;
+}
 
 async function enfileirarRotinas(agora: Date) {
-  const { data, error } = await supabase.from("integracao_clientes_rotinas")
-    .select("id,empresa_id,integracao_id,frequencia,horario_local,dia_semana,ultimo_agendamento_local")
-    .eq("ativo", true).limit(500);
+  const { data, error } = await supabase.from("rotina_automacao_gatilhos")
+    .select("id,empresa_id,automacao_id,configuracao_json")
+    .eq("evento", "integracao.agendamento").eq("tipo", "agendamento")
+    .eq("ativo", true).limit(1000);
   if (error) throw error;
-  const rotinas = (data || []) as Rotina[];
-  if (!rotinas.length) return 0;
-  const empresasIds = [...new Set(rotinas.map((x) => x.empresa_id))];
-  const { data: empresas, error: errEmpresas } = await supabase.from("empresas")
-    .select("id,timezone").in("id", empresasIds);
-  if (errEmpresas) throw errEmpresas;
-  const timezones = new Map((empresas || []).map((e) => [e.id, e.timezone || "America/Sao_Paulo"]));
+  const gatilhos = (data || []) as Gatilho[];
+  if (!gatilhos.length) return 0;
+  const automacaoIds = [...new Set(gatilhos.map((r) => r.automacao_id))];
+  const empresaIds = [...new Set(gatilhos.map((r) => r.empresa_id))];
+  const [automacoes, acoes, empresas] = await Promise.all([
+    supabase.from("rotina_automacoes")
+      .select("id,empresa_id,status,updated_at").in("id", automacaoIds).eq("status", "ativa"),
+    supabase.from("rotina_automacao_acoes")
+      .select("automacao_id,tipo_acao,configuracao_json,ativo")
+      .in("automacao_id", automacaoIds).eq("ativo", true),
+    supabase.from("empresas").select("id,timezone").in("id", empresaIds),
+  ]);
+  if (automacoes.error || acoes.error || empresas.error) {
+    throw new Error("Não foi possível carregar os agendamentos de clientes.");
+  }
+  const automacoesAtivas = new Map((automacoes.data || []).map((a) => [a.id, a]));
+  const acoesPorAutomacao = new Map<string, Array<{
+    tipo_acao: string; configuracao_json: Record<string, unknown>;
+  }>>();
+  for (const acao of acoes.data || []) {
+    const atual = acoesPorAutomacao.get(acao.automacao_id) || [];
+    atual.push({ tipo_acao: acao.tipo_acao, configuracao_json: acao.configuracao_json || {} });
+    acoesPorAutomacao.set(acao.automacao_id, atual);
+  }
+  const timezones = new Map((empresas.data || []).map((e) => [e.id, e.timezone || "America/Sao_Paulo"]));
   let agendadas = 0;
-  for (const rotina of rotinas) {
+  for (const gatilho of gatilhos) {
+    const automacao = automacoesAtivas.get(gatilho.automacao_id);
+    const acoesAutomacao = acoesPorAutomacao.get(gatilho.automacao_id) || [];
+    if (!automacao || acoesAutomacao.length !== 1 ||
+        acoesAutomacao[0].tipo_acao !== "integracao.sincronizar_clientes") continue;
+
+    const config = gatilho.configuracao_json || {};
+    const horario = String(config.horario_local || "07:00");
+    const frequencia = String(config.frequencia || "diaria");
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(horario)) continue;
+    const fuso = timezones.get(gatilho.empresa_id) || "America/Sao_Paulo";
     let local;
-    try { local = dataLocal(timezones.get(rotina.empresa_id) || "America/Sao_Paulo", agora); }
+    try { local = dataLocal(fuso, agora); } catch { continue; }
+    const atraso = minutos(local.hora) - minutos(horario);
+    // Evita executar retroativamente rotinas criadas depois do horário.
+    if (atraso < 0 || atraso >= 15 ||
+        (frequencia === "semanal" && local.diaSemana !== Number(config.dia_semana ?? 1))) continue;
+    if (automacao.updated_at) {
+      try {
+        const ativacao = dataLocal(fuso, new Date(automacao.updated_at));
+        if (ativacao.dia === local.dia && minutos(ativacao.hora) > minutos(horario)) continue;
+      } catch { continue; }
+    }
+
+    const integracaoId = String(acoesAutomacao[0].configuracao_json.integracao_id || "").trim();
+    if (!integracaoId) continue;
+    let conexao;
+    try { conexao = await carregarConexaoClientes(gatilho.empresa_id, integracaoId); }
     catch { continue; }
-    if (local.hora < String(rotina.horario_local || "07:00").slice(0, 5) ||
-      rotina.ultimo_agendamento_local === local.dia ||
-      (rotina.frequencia === "semanal" && rotina.dia_semana !== local.diaSemana)) {
+    if (!conexao.clientes_listagem_validada_em ||
+      conexao.clientes_mapeamento_json?.paginacao_confirmada !== true) continue;
+
+    // Índice único automacao_id+dia_programado impede a duplicação por cron.
+    const { data: pendente, error: erroFila } = await supabase
+      .from("integracao_clientes_execucoes")
+      .insert({
+        empresa_id: gatilho.empresa_id,
+        integracao_id: integracaoId,
+        automacao_id: gatilho.automacao_id,
+        dia_programado: local.dia,
+        origem: "rotina",
+        status: "pendente",
+      }).select("id").single();
+    if (erroFila || !pendente) continue;
+    const { data: execucao, error: erroExecucao } = await supabase
+      .from("rotina_automacao_execucoes").insert({
+        empresa_id: gatilho.empresa_id,
+        automacao_id: gatilho.automacao_id,
+        gatilho_id: gatilho.id,
+        status: "iniciada",
+        evento_chave: "sincronizar_clientes:" + integracaoId + ":" + local.dia,
+        contexto_json: { integracao_id: integracaoId, acao: "integracao.sincronizar_clientes" },
+      }).select("id").single();
+    if (erroExecucao || !execucao) {
+      await supabase.from("integracao_clientes_execucoes")
+        .delete().eq("id", pendente.id).eq("status", "pendente");
       continue;
     }
-    // Evita duplicar a mesma rotina se duas instâncias do cron competirem.
-    let claim = supabase.from("integracao_clientes_rotinas")
-      .update({ ultimo_agendamento_local: local.dia, atualizado_em: agora.toISOString() })
-      .eq("id", rotina.id).eq("empresa_id", rotina.empresa_id).eq("ativo", true);
-    claim = rotina.ultimo_agendamento_local
-      ? claim.eq("ultimo_agendamento_local", rotina.ultimo_agendamento_local)
-      : claim.is("ultimo_agendamento_local", null);
-    const { data: travada, error: erroClaim } = await claim.select("id").maybeSingle();
-    if (erroClaim || !travada) continue;
-    const { error: erroFila } = await supabase.from("integracao_clientes_execucoes")
-      .insert({
-        empresa_id: rotina.empresa_id, integracao_id: rotina.integracao_id,
-        rotina_id: rotina.id, origem: "rotina", status: "pendente",
-      });
-    if (!erroFila) agendadas += 1;
-    // Se uma execução ainda está ativa, não cria uma segunda.
+    await supabase.from("integracao_clientes_execucoes")
+      .update({ automacao_execucao_id: execucao.id })
+      .eq("id", pendente.id);
+    agendadas += 1;
   }
   return agendadas;
+}
+
+async function atualizarExecucaoAutomacao(
+  job: Execucao,
+  status: "concluida" | "erro",
+  resultado?: Record<string, unknown>,
+  erro?: string,
+) {
+  if (!job.automacao_execucao_id) return;
+  const { error } = await supabase.from("rotina_automacao_execucoes")
+    .update({
+      status,
+      resultado_json: resultado || {},
+      erro: erro || null,
+      finalizada_em: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", job.automacao_execucao_id)
+    .eq("empresa_id", job.empresa_id);
+  if (error) throw error;
 }
 
 async function processarExecucao(job: Execucao) {
@@ -91,6 +172,14 @@ async function processarExecucao(job: Execucao) {
 
   // Lotes pequenos evitam timeout de funções e mantêm progresso persistente.
   for (let p = 0; p < 3; p += 1) {
+    if (job.automacao_id) {
+      const { data: automacao } = await supabase.from("rotina_automacoes")
+        .select("status").eq("id", job.automacao_id)
+        .eq("empresa_id", job.empresa_id).maybeSingle();
+      if (automacao?.status !== "ativa") {
+        throw new Error("A automação foi pausada ou arquivada durante a sincronização.");
+      }
+    }
     const pagina = await listarPaginaClientes(conexao, { offset, limite: job.pagina_tamanho });
     if (pagina.total !== null) total = pagina.total;
     const assinaturaAtual = createHash("sha256")
@@ -127,10 +216,10 @@ async function processarExecucao(job: Execucao) {
     await supabase.from("integracao_clientes_execucoes")
       .update({ bloqueado_ate: null }).eq("id", job.id).eq("empresa_id", job.empresa_id);
   }
-  if (finalizada && job.rotina_id) {
-    await supabase.from("integracao_clientes_rotinas")
-      .update({ ultima_execucao_em: new Date().toISOString() })
-      .eq("id", job.rotina_id).eq("empresa_id", job.empresa_id);
+  if (finalizada) {
+    await atualizarExecucaoAutomacao(job, "concluida", {
+      total_previsto: total, recebidos, criados, atualizados, ignorados,
+    });
   }
   return { finalizada, recebidos, criados, atualizados, ignorados };
 }
@@ -144,7 +233,7 @@ export async function GET(request: Request) {
   try {
     agendadas = await enfileirarRotinas(agora);
     const { data: jobs, error } = await supabase.from("integracao_clientes_execucoes")
-      .select("id,empresa_id,integracao_id,rotina_id,offset_atual,pagina_tamanho,total_previsto,total_recebidos,total_criados,total_atualizados,total_ignorados,cursor_assinatura")
+      .select("id,empresa_id,integracao_id,automacao_id,automacao_execucao_id,offset_atual,pagina_tamanho,total_previsto,total_recebidos,total_criados,total_atualizados,total_ignorados,cursor_assinatura")
       .in("status", ["pendente", "executando"])
       .or("bloqueado_ate.is.null,bloqueado_ate.lt." + agora.toISOString())
       .order("iniciado_em", { ascending: true }).limit(4);
@@ -168,6 +257,10 @@ export async function GET(request: Request) {
             status: "erro", bloqueado_ate: null, encerrado_em: new Date().toISOString(),
             erro: mensagem.slice(0, 280),
           }).eq("id", job.id);
+        await atualizarExecucaoAutomacao(job, "erro", {
+          recebidos: job.total_recebidos, criados: job.total_criados,
+          atualizados: job.total_atualizados, ignorados: job.total_ignorados,
+        }, mensagem.slice(0, 280));
       }
     }
     return NextResponse.json({ ok: true, agendadas, executadas, concluidas, erros });
