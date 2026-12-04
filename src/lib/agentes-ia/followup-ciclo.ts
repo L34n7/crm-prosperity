@@ -57,51 +57,63 @@ export function calcularProximaExecucaoFollowupMs(params: {
   );
 }
 
-/** Restringe mensagens de retomada a um intervalo diário opcional e local. */
-export type JanelaEnvioFollowup = {
-  ativo?: boolean;
-  inicio?: string;
-  fim?: string;
-  timezone?: string;
+/** Os horários novos são de bloqueio; janelas antigas, sem modo, eram permitidas.
+ * Converter ao complemento preserva o comportamento de todos os agentes existentes.
+ */
+export type JanelaEnvioFollowup={
+  ativo?:boolean;inicio?:string;fim?:string;timezone?:string;modo?:"bloquear"|"permitir";
 };
-
-function minutosLocais(instanteMs: number, timezone: string): number {
-  const partes = new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date(instanteMs));
-  return Number(partes.find((x) => x.type === "hour")?.value || 0) * 60
-    + Number(partes.find((x) => x.type === "minute")?.value || 0);
+export function normalizarJanelaEnvioFollowup(valor:unknown):Required<JanelaEnvioFollowup> {
+  const v=valor&&typeof valor==="object"&&!Array.isArray(valor)?valor as Record<string,unknown>:{};
+  const ativo=v.ativo===true,legado=ativo&&v.modo!=="bloquear";
+  return {ativo,modo:"bloquear",
+    inicio:legado?String(v.fim||"20:00"):v.modo==="bloquear"?String(v.inicio||"22:00"):"22:00",
+    fim:legado?String(v.inicio||"09:00"):v.modo==="bloquear"?String(v.fim||"07:00"):"07:00",
+    timezone:String(v.timezone||"America/Sao_Paulo"),
+  };
 }
-
-function limitesDaJanela(janela: JanelaEnvioFollowup | null | undefined) {
-  if (!janela?.ativo) return null;
-  const inicio = String(janela.inicio || ""), fim = String(janela.fim || "");
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inicio) ||
-      !/^([01]\d|2[0-3]):[0-5]\d$/.test(fim)) return null;
-  const inicioMin = Number(inicio.slice(0,2)) * 60 + Number(inicio.slice(3));
-  const fimMin = Number(fim.slice(0,2)) * 60 + Number(fim.slice(3));
-  if (fimMin <= inicioMin) return null;
-  return {inicioMin, fimMin, timezone: janela.timezone || "America/Sao_Paulo"};
+function minutosLocais(ms:number,timezone:string){
+  const p=new Intl.DateTimeFormat("en-GB",{
+    timeZone:timezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23",
+  }).formatToParts(new Date(ms));
+  return Number(p.find(x=>x.type==="hour")?.value||0)*60+Number(p.find(x=>x.type==="minute")?.value||0);
 }
-
-export function envioFollowupDentroDoHorario(instanteMs: number, janela: JanelaEnvioFollowup | null | undefined) {
-  const limites = limitesDaJanela(janela);
-  if (!limites) return true;
-  const minutos = minutosLocais(instanteMs, limites.timezone);
-  return minutos >= limites.inicioMin && minutos < limites.fimMin;
+export function envioFollowupDentroDoHorario(ms:number,janela:JanelaEnvioFollowup|null|undefined){
+  const j=normalizarJanelaEnvioFollowup(janela);
+  if(!j.ativo)return true;
+  const inicio=String(j.inicio||""),fim=String(j.fim||"");
+  const hhmm=/^([01]\d|2[0-3]):[0-5]\d$/;
+  if(!hhmm.test(inicio)||!hhmm.test(fim)||inicio===fim)return true;
+  const a=Number(inicio.slice(0,2))*60+Number(inicio.slice(3));
+  const b=Number(fim.slice(0,2))*60+Number(fim.slice(3));
+  const h=minutosLocais(ms,j.timezone||"America/Sao_Paulo");
+  const bloqueado=a<b?h>=a&&h<b:h>=a||h<b;
+  return !bloqueado;
 }
-
-export function ajustarEnvioFollowupParaHorario(instanteMs: number, janela: JanelaEnvioFollowup | null | undefined) {
-  const limites = limitesDaJanela(janela);
-  if (!limites) return instanteMs;
-  let futuroMs = instanteMs;
-  for (let tentativa = 0; tentativa < 4; tentativa++) {
-    const minutos = minutosLocais(futuroMs, limites.timezone);
-    if (minutos >= limites.inicioMin && minutos < limites.fimMin) return futuroMs;
-    const espera = minutos < limites.inicioMin
-      ? limites.inicioMin - minutos
-      : 24 * 60 - minutos + limites.inicioMin;
-    futuroMs += espera * 60_000;
+/** Pula definitivamente as tentativas previstas dentro do silêncio, sem fila de amanhecer. */
+export function selecionarProximaTentativaFollowup(q:{
+  referenciaInatividadeMs:number;intervalosMinutos:number[];tentativaInicial:number;
+  limiteJanelaMs:number;janela:JanelaEnvioFollowup|null|undefined;
+  intervaloAnteriorEnviadoMinutos?:number;ultimaTentativaEnviadaMs?:number|null;agoraMs?:number;
+}):{tentativa:number;executarEmMs:number;ignoradas:number[]}|null {
+  const ignoradas:number[]=[],agora=q.agoraMs??Date.now();
+  for(let n=Math.max(1,q.tentativaInicial);n<=q.intervalosMinutos.length;n++){
+    const intervalo=q.intervalosMinutos[n-1];
+    if(!Number.isFinite(intervalo)||intervalo<=0)continue;
+    const nominal=q.referenciaInatividadeMs+intervalo*60_000;
+    if(nominal>=q.limiteJanelaMs)return null;
+    const estimado=calcularProximaExecucaoFollowupMs({
+      referenciaInatividadeMs:q.referenciaInatividadeMs,intervaloMinutos:intervalo,
+      intervaloAnteriorMinutos:q.intervaloAnteriorEnviadoMinutos||0,
+      ultimaTentativaEnviadaMs:q.ultimaTentativaEnviadaMs,
+    });
+    const executarEmMs=Math.max(agora+1000,estimado);
+    if(!envioFollowupDentroDoHorario(nominal,q.janela)||
+       !envioFollowupDentroDoHorario(executarEmMs,q.janela)){
+      ignoradas.push(n);continue;
+    }
+    if(executarEmMs>=q.limiteJanelaMs)return null;
+    return {tentativa:n,executarEmMs,ignoradas};
   }
-  return futuroMs;
+  return null;
 }

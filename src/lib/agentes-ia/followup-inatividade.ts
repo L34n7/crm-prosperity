@@ -6,7 +6,7 @@ import { ajustarFollowupGerado, instrucaoTamanhoMensagens } from "./tamanho-mens
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { classificacaoBloqueiaFollowup } from "@/lib/leads/classificacao-automatica";
 import { envioAutomaticoEstaBloqueado, MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 } from "@/lib/whatsapp/bloqueio-automatico-conversa";
-import { mensagemPermiteAcompanhamento, contatoPediuPausaExplicita, calcularProximaExecucaoFollowupMs, ajustarEnvioFollowupParaHorario, envioFollowupDentroDoHorario, type JanelaEnvioFollowup } from "./followup-ciclo";
+import { mensagemPermiteAcompanhamento, contatoPediuPausaExplicita, selecionarProximaTentativaFollowup, envioFollowupDentroDoHorario, type JanelaEnvioFollowup } from "./followup-ciclo";
 import { automacoesContatoEstaoDesabilitadas } from "@/lib/contatos/automacoes";
 import { buscarSaldoTokensIa, registrarUsoTokensIa } from "@/lib/ia/tokens";
 import { enviarTextoCanalAgente, enviarMidiaCanalAgente } from "@/lib/agentes-ia/canal-envio";
@@ -359,7 +359,7 @@ export async function agendarFollowupAgenteIa(params: {
   if (await envioAutomaticoEstaBloqueado({ empresaId: params.empresaId, conversaId: params.conversaId })) {
     return { agendado: false, motivo: MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 };
   }
-  const tentativa = numeroInteiro(params.tentativa, 1, 1, MAX_TENTATIVAS);
+  let tentativa = numeroInteiro(params.tentativa, 1, 1, MAX_TENTATIVAS);
   const { data: agente, error: agenteError } = await supabaseAdmin
     .from("agentes_ia")
     .select("id, status, metadata_json")
@@ -451,39 +451,26 @@ export async function agendarFollowupAgenteIa(params: {
     });
   }
 
-  const etapa = config.etapas[tentativa - 1] || config.etapas[0];
-  const intervaloMinutos =
-    etapa?.intervalo_minutos ||
-    config.intervalos_minutos[tentativa - 1] ||
-    30;
-  const referenciaInatividadeMs = new Date(ultimaEntrada.created_at).getTime();
-  const intervaloAnteriorMinutos = tentativa > 1
-    ? config.etapas[tentativa - 2]?.intervalo_minutos ||
-      config.intervalos_minutos[tentativa - 2] ||
-      0
-    : 0;
-  const ultimaSaidaMetadata = (ultimaSaida?.metadata_json || {}) as Record<string, unknown>;
-  const ultimaTentativaEnviadaMs =
-    tentativa > 1 &&
-    String(ultimaSaidaMetadata.origem || "") === "agente_ia_followup" &&
-    Number(ultimaSaidaMetadata.followup_tentativa || 0) === tentativa - 1
-      ? new Date(String(ultimaSaida?.created_at || "")).getTime()
-      : null;
-  const executarEmMs = calcularProximaExecucaoFollowupMs({
-    referenciaInatividadeMs,
-    intervaloMinutos,
-    intervaloAnteriorMinutos,
-    ultimaTentativaEnviadaMs,
+  const referenciaInatividadeMs=new Date(ultimaEntrada.created_at).getTime();
+  const limiteJanelaMs=referenciaInatividadeMs+JANELA_WHATSAPP_MS-MARGEM_JANELA_MS;
+  const ultimaSaidaMetadata=(ultimaSaida?.metadata_json||{}) as Record<string,unknown>;
+  const indiceAnterior=String(ultimaSaidaMetadata.origem||"")==="agente_ia_followup"
+    ? Number(ultimaSaidaMetadata.followup_tentativa||0):0;
+  const ultimaTentativaEnviadaMs=indiceAnterior>0
+    ? new Date(String(ultimaSaida?.created_at||"")).getTime():null;
+  const intervaloAnteriorEnviadoMinutos=indiceAnterior>0
+    ? config.etapas[indiceAnterior-1]?.intervalo_minutos||0:0;
+  const janelaEnvio=(agente.metadata_json as Record<string,unknown>|null)?.followup_janela_envio as JanelaEnvioFollowup|undefined;
+  const proxima=selecionarProximaTentativaFollowup({
+    referenciaInatividadeMs,limiteJanelaMs,tentativaInicial:tentativa,janela:janelaEnvio,
+    intervalosMinutos:config.etapas.slice(0,config.tentativas).map(x=>x.intervalo_minutos),
+    intervaloAnteriorEnviadoMinutos,ultimaTentativaEnviadaMs,
   });
-  const janelaEnvio = (agente.metadata_json as Record<string, unknown> | null)?.followup_janela_envio as JanelaEnvioFollowup | undefined;
-  const executarNoHorarioMs = ajustarEnvioFollowupParaHorario(
-    Math.max(Date.now() + 1000, executarEmMs), janelaEnvio,
-  );
-  const limiteJanelaMs =
-    referenciaInatividadeMs + JANELA_WHATSAPP_MS - MARGEM_JANELA_MS;
-  if (executarNoHorarioMs >= limiteJanelaMs) {
-    return { agendado: false, motivo: "proxima_tentativa_fora_janela_24h" };
-  }
+  if(!proxima)return {agendado:false,motivo:"nenhuma_tentativa_valida_no_horario"};
+  tentativa=proxima.tentativa;
+  const etapa=config.etapas[tentativa-1];
+  const executarNoHorarioMs=proxima.executarEmMs;
+  const tentativasIgnoradas=proxima.ignoradas;
 
   const payload = {
     origem: "agente_ia_followup",
@@ -492,6 +479,7 @@ export async function agendarFollowupAgenteIa(params: {
     numero_destino: params.numeroDestino,
     tentativa,
     followup_tipo: etapa?.tipo || "ia",
+    tentativas_ignoradas_horario: tentativasIgnoradas,
     ultima_mensagem_contato_id: params.ultimaMensagemContatoId,
     referencia_execucao_id: params.referenciaExecucaoId || null,
     proxima_acao: proximaAcao.slice(0, 500) || null,
@@ -959,9 +947,6 @@ export async function processarFollowupAgenteIa(agendamento: {
   const config = configDoAgente(agente);
   if (!config.ativo || tentativa > config.tentativas) return { ok: true, cancelado: true, motivo: "followup_desativado_ou_limite" };
   const janelaEnvio = (agente.metadata_json as Record<string, unknown> | null)?.followup_janela_envio as JanelaEnvioFollowup | undefined;
-  if (!envioFollowupDentroDoHorario(Date.now(), janelaEnvio)) {
-    return { ok: true, cancelado: true, motivo: "fora_do_horario_de_envio" };
-  }
   const etapa = config.etapas[tentativa - 1];
   if (!etapa) {
     return { ok: true, cancelado: true, motivo: "tentativa_sem_configuracao" };
@@ -1069,6 +1054,18 @@ export async function processarFollowupAgenteIa(agendamento: {
       cancelado: true,
       motivo: "objetivo_agenda_ja_concluido",
     };
+  }
+
+  // Agendamentos legados podiam ter sido adiados: validar o horário ORIGINAL.
+  const horarioOriginal=new Date(ultimaEntrada.created_at).getTime()+etapa.intervalo_minutos*60_000;
+  if(!envioFollowupDentroDoHorario(horarioOriginal,janelaEnvio)||
+     !envioFollowupDentroDoHorario(Date.now(),janelaEnvio)){
+    if(tentativa<config.tentativas)await agendarFollowupAgenteIa({
+      empresaId:agendamento.empresa_id,agenteId,conversaId,numeroDestino,
+      ultimaMensagemContatoId,proximaAcao,tentativa:tentativa+1,
+      referenciaExecucaoId:String(payload.referencia_execucao_id||"")||null,cancelarAnteriores:false,
+    });
+    return {ok:true,cancelado:true,motivo:"tentativa_ignorada_horario_restrito"};
   }
 
   const { data: execucao, error: execucaoError } = await supabaseAdmin
@@ -1236,16 +1233,8 @@ export async function processarFollowupAgenteIa(agendamento: {
       tokensOutput = Number(response.usage?.output_tokens || 0);
       tokensTotal = Number(response.usage?.total_tokens || 0);
     } else if (etapa.tipo === "texto") {
-      // Texto principal tem prioridade. A alternativa só é utilizada quando
-      // estiver ausente ou for rejeitado pela validação do conteúdo do canal.
-      const alternativa = mensagemAlternativaFollowup(
-        agente.metadata_json?.followup_fallback_textos, tentativa,
-      );
-      texto = textoFollowupSeguro(String(etapa.texto || "").trim()) ||
-        textoFollowupSeguro(alternativa);
-      if (!texto) {
-        throw new Error("Texto e mensagem alternativa não configurados ou inválidos.");
-      }
+      texto=textoFollowupSeguro(String(etapa.texto||"").trim());
+      if(!texto)throw new Error("Texto do acompanhamento não configurado ou inválido.");
     } else {
       texto = `[Áudio] ${etapa.midia_nome || "Acompanhamento"}`;
       if (!etapa.midia_id) {
@@ -1352,11 +1341,17 @@ export async function processarFollowupAgenteIa(agendamento: {
       }))[0] || texto;
     }
 
-    if (!envioFollowupDentroDoHorario(Date.now(), janelaEnvio)) {
-      await supabaseAdmin.from("agente_ia_execucoes")
-        .update({status:"cancelado",finished_at:new Date().toISOString(),updated_at:new Date().toISOString()})
-        .eq("id",execucao.id);
-      return { ok: true, cancelado: true, motivo: "fora_do_horario_antes_do_envio" };
+    if(!envioFollowupDentroDoHorario(Date.now(),janelaEnvio)){
+      await supabaseAdmin.from("agente_ia_execucoes").update({
+        status:"cancelado",finished_at:new Date().toISOString(),updated_at:new Date().toISOString(),
+        metadata_json:{origem:"followup_inatividade",followup_tentativa:tentativa,motivo_cancelamento:"horario_restrito"},
+      }).eq("id",execucao.id);
+      if(tentativa<config.tentativas)await agendarFollowupAgenteIa({
+        empresaId:agendamento.empresa_id,agenteId,conversaId,numeroDestino,
+        ultimaMensagemContatoId,proximaAcao,tentativa:tentativa+1,
+        referenciaExecucaoId:execucao.id,cancelarAnteriores:false,
+      });
+      return {ok:true,cancelado:true,motivo:"tentativa_ignorada_horario_restrito"};
     }
     if (etapa.tipo === "audio") {
       await enviarFollowupAudio({

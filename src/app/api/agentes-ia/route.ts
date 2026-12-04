@@ -14,6 +14,7 @@ import {
   normalizarFollowupInatividade,
 } from "@/lib/agentes-ia/followup-config";
 import { listarGruposDistribuicao } from "@/lib/agendas/capacidade";
+import { normalizarJanelaEnvioFollowup } from "@/lib/agentes-ia/followup-ciclo";
 import { DELAY_DINAMICO_PADRAO, normalizarDelayDinamico } from "@/lib/agentes-ia/delay-dinamico";
 import { TAMANHO_MENSAGENS_PADRAO, normalizarTamanhoMensagens } from "@/lib/agentes-ia/tamanho-mensagens";
 import { obterGrupoDistribuicao } from "@/lib/agendas/distribuicao";
@@ -1307,22 +1308,15 @@ export async function PATCH(request: Request) {
     );
     // Campos configuráveis por agente; não existem regras de empresa no código.
     const janelaEntrada = body.followup_janela_envio ?? metadataAtual.followup_janela_envio;
-    const janelaBruta = janelaEntrada && typeof janelaEntrada === "object" && !Array.isArray(janelaEntrada)
-      ? janelaEntrada as Record<string, unknown> : {};
-    const janelaFollowup = {
-      ativo: booleano(janelaBruta.ativo),
-      inicio: String(janelaBruta.inicio || "09:00"),
-      fim: String(janelaBruta.fim || "20:00"),
-      timezone: String(janelaBruta.timezone || "America/Sao_Paulo"),
-    };
+    const janelaFollowup = normalizarJanelaEnvioFollowup(janelaEntrada);
     if (janelaFollowup.ativo) {
       const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/;
       let fusoValido = true;
       try { new Intl.DateTimeFormat("pt-BR", { timeZone: janelaFollowup.timezone }); }
       catch { fusoValido = false; }
       if (!horaValida.test(janelaFollowup.inicio) || !horaValida.test(janelaFollowup.fim) ||
-        janelaFollowup.fim <= janelaFollowup.inicio || !fusoValido) {
-        return NextResponse.json({ok:false,error:"Configure horário inicial anterior ao final e um fuso válido para os follow-ups."},{status:400});
+        janelaFollowup.fim === janelaFollowup.inicio || !fusoValido) {
+        return NextResponse.json({ok:false,error:"Configure dois horários diferentes e um fuso válido para o período sem follow-ups."},{status:400});
       }
     }
     const fallbackRecebido = body.followup_fallback_textos ?? metadataAtual.followup_fallback_textos;
@@ -1330,7 +1324,7 @@ export async function PATCH(request: Request) {
       ? fallbackRecebido.slice(0,6).map((texto) => String(texto || "").slice(0,900)) : [];
     const delayDinamico = normalizarDelayDinamico(body.delay_dinamico ?? metadataAtual.delay_dinamico);
     const tamanhoMensagens = normalizarTamanhoMensagens(body.tamanho_mensagens ?? metadataAtual.tamanho_mensagens);
-    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade, fallbackTextos);
+    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade);
     if (erroFollowup) {
       return NextResponse.json(
         { ok: false, error: erroFollowup },

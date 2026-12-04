@@ -244,7 +244,6 @@ export function mensagemAlternativaFollowup(alternativas: unknown, tentativa: nu
 
 export function erroValidacaoFollowupInatividade(
   valor: unknown,
-  alternativas: unknown = [],
 ): string | null {
   const config = normalizarFollowupInatividade(valor);
   if (!config.ativo) return null;
@@ -259,9 +258,8 @@ export function erroValidacaoFollowupInatividade(
     }
     intervaloAnterior = etapa.intervalo_minutos;
 
-    if (etapa.tipo === "texto" && !etapa.texto.trim() &&
-        !mensagemAlternativaFollowup(alternativas, numero)) {
-      return `Informe o texto da ${numero}ª tentativa ou uma mensagem alternativa do acompanhamento automático.`;
+    if (etapa.tipo === "texto" && !etapa.texto.trim()) {
+      return `Informe o texto da ${numero}ª tentativa do acompanhamento automático.`;
     }
 
     if (etapa.tipo === "audio" && !etapa.midia_id) {

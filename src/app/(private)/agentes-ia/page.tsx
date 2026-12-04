@@ -29,6 +29,7 @@ import {
 } from "@/lib/agentes-ia/ferramentas-por-nicho";
 import HorarioAtendimentoEditor from "@/components/agentes-ia/HorarioAtendimentoEditor";
 import { FUSOS_HORARIOS_AMERICA_LATINA } from "@/lib/agentes-ia/horario-atendimento";
+import { normalizarJanelaEnvioFollowup } from "@/lib/agentes-ia/followup-ciclo";
 import AgenteTesteModal from "./components/AgenteTesteModal";
 import LeituraArquivoFerramentaModal from "./components/LeituraArquivoFerramentaModal";
 import ConhecimentoEditorModal from "./components/ConhecimentoEditorModal";
@@ -422,11 +423,7 @@ function normalizarAgente(
   clone.metadata_json = {
     ...metadata,
     followup_inatividade: normalizarFollowupInatividade(metadata.followup_inatividade),
-    followup_janela_envio: {
-      ativo: false, inicio: "09:00", fim: "20:00", timezone: "America/Sao_Paulo",
-      ...(metadata.followup_janela_envio && typeof metadata.followup_janela_envio === "object"
-        ? metadata.followup_janela_envio as Record<string, unknown> : {}),
-    },
+    followup_janela_envio: normalizarJanelaEnvioFollowup(metadata.followup_janela_envio),
     followup_fallback_textos: Array.isArray(metadata.followup_fallback_textos)
       ? metadata.followup_fallback_textos : [],
     delay_dinamico: normalizarDelayDinamico(metadata.delay_dinamico),
@@ -590,11 +587,7 @@ export default function AgentesIaPage() {
     [editor?.metadata_json]
   );
 
-  const janelaFollowup = {
-    ativo: false, inicio: "09:00", fim: "20:00", timezone: "America/Sao_Paulo",
-    ...(editor?.metadata_json?.followup_janela_envio && typeof editor.metadata_json.followup_janela_envio === "object"
-      ? editor.metadata_json.followup_janela_envio as Record<string, unknown> : {}),
-  };
+  const janelaFollowup = normalizarJanelaEnvioFollowup(editor?.metadata_json?.followup_janela_envio);
   const fallbackTextosFollowup = Array.isArray(editor?.metadata_json?.followup_fallback_textos)
     ? editor.metadata_json.followup_fallback_textos as string[] : [];
   const configTransferir = editor?.ferramentas?.find((item) => item.tipo === "transferir_humano")?.config_json || {};
@@ -795,18 +788,9 @@ export default function AgentesIaPage() {
   function atualizarJanelaFollowup(chave: "ativo" | "inicio" | "fim" | "timezone", valor: string | boolean) {
     setEditor((atual) => {
       if (!atual) return atual;
-      const anterior = atual.metadata_json?.followup_janela_envio &&
-        typeof atual.metadata_json.followup_janela_envio === "object"
-        ? atual.metadata_json.followup_janela_envio as Record<string, unknown> : {};
-      return {
-        ...atual,
-        metadata_json: { ...(atual.metadata_json || {}),
-          followup_janela_envio: {
-            ativo: false, inicio: "09:00", fim: "20:00", timezone: "America/Sao_Paulo",
-            ...anterior, [chave]: valor,
-          },
-        },
-      };
+      const anterior=normalizarJanelaEnvioFollowup(atual.metadata_json?.followup_janela_envio);
+      return {...atual,metadata_json:{...(atual.metadata_json||{}),
+        followup_janela_envio:{...anterior,modo:"bloquear",[chave]:valor}}};
     });
   }
 
@@ -1013,7 +997,7 @@ export default function AgentesIaPage() {
 
   async function salvar() {
     if (!editor) return;
-    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade, fallbackTextosFollowup);
+    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade);
     if (erroFollowup) {
       setErro(erroFollowup);
       setSucesso("");
@@ -1764,20 +1748,20 @@ export default function AgentesIaPage() {
                           <input type="checkbox" checked={janelaFollowup.ativo === true}
                             onChange={(event) => atualizarJanelaFollowup("ativo", event.target.checked)} />
                           <span>
-                            <strong>Restringir horário dos follow-ups</strong>
-                            <small>Adia envios fora do período permitido. Cancela se ultrapassar a janela de 24 horas do WhatsApp.</small>
+                            <strong>Não executar follow-ups entre os horários</strong>
+                            <small>Se uma tentativa cair nesse período, é cancelada e não adiada. As demais mantêm seu horário original, sem acúmulo.</small>
                           </span>
                         </label>
                         {janelaFollowup.ativo === true && (
                           <div className={styles.formGrid}>
                             <label className={styles.field}>
-                              <span>Início</span>
-                              <input type="time" value={String(janelaFollowup.inicio || "09:00")}
+                              <span>Não enviar a partir das</span>
+                              <input type="time" value={String(janelaFollowup.inicio || "22:00")}
                                 onChange={(event) => atualizarJanelaFollowup("inicio", event.target.value)} />
                             </label>
                             <label className={styles.field}>
-                              <span>Fim</span>
-                              <input type="time" value={String(janelaFollowup.fim || "20:00")}
+                              <span>Voltar a permitir às</span>
+                              <input type="time" value={String(janelaFollowup.fim || "07:00")}
                                 onChange={(event) => atualizarJanelaFollowup("fim", event.target.value)} />
                             </label>
                             <label className={styles.field}>
