@@ -157,7 +157,7 @@ export async function GET(request: Request) {
           ${relacaoPaciente}
           ${nicho.codigo === "provedor_internet" && (statusErp || planoErp)
             ? ", integracao_clientes_vinculos!inner (status_externo, plano_nome)" : ""}
-        `,
+        ` as string,
         { count: "exact" }
       )
       .eq("empresa_id", usuario.empresa_id);
