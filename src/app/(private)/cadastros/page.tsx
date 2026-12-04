@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronDown,
   Check,
+  CalendarDays,
   CreditCard,
   Database,
   Filter,
@@ -46,8 +47,30 @@ type Pessoa = PessoaCadastro & {
     status_externo: string | null;
     plano_nome: string | null;
     contrato_referencia: string | null;
+    integracao_clientes_contratos?: Array<{
+      contrato_externo_id: string;
+      plano_nome: string | null;
+      status_externo: string | null;
+    }>;
   }>;
 };
+
+function formatarDocumento(value: string): string {
+  const raw = value.trim();
+  const digits = raw.replace(/\D/g, "");
+  if (![11, 14].includes(digits.length) ||
+      [...raw].some((char) => !"0123456789.-/ ".includes(char))) return value;
+  if (digits.length === 11) {
+    return digits.slice(0, 3) + "." + digits.slice(3, 6) + "." +
+      digits.slice(6, 9) + "-" + digits.slice(9);
+  }
+  return digits.slice(0, 2) + "." + digits.slice(2, 5) + "." +
+    digits.slice(5, 8) + "/" + digits.slice(8, 12) + "-" + digits.slice(12);
+}
+function formatarDataNascimento(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? match[3] + "/" + match[2] + "/" + match[1] : value;
+}
 
 function getIniciais(nome: string) {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
@@ -414,6 +437,9 @@ export default function CadastrosPage() {
       item.id === vinculo?.integracao_id
     )?.nome || "ERP vinculado";
     const status = arquivada ? "Arquivado" : pessoa.status === "inativo" ? "Inativo" : "Ativo";
+    const statusErp = vinculo?.status_externo || "";
+    const situacaoErpCritica = /cancelad|suspens|bloquead|inativ/i.test(statusErp);
+    const contratos = vinculo?.integracao_clientes_contratos || [];
 
     return (
       <article key={pessoa.id}
@@ -428,7 +454,13 @@ export default function CadastrosPage() {
               </span>
               <span className={[styles.personStatus,
                 status === "Ativo" ? styles.personStatusActive : styles.personStatusInactive
-              ].join(" ")}>{status}</span>
+              ].join(" ")}>{`CRM: ${status}`}</span>
+              {statusErp ? (
+                <span className={[styles.personStatus, situacaoErpCritica
+                  ? styles.personStatusErpInactive : styles.personStatusErpActive].join(" ")}>
+                  ERP: {statusErp}
+                </span>
+              ) : null}
               {ehSaude && pessoa.paciente?.numero_prontuario ? (
                 <span className={styles.recordBadge}>
                   Prontuário {pessoa.paciente.numero_prontuario}
@@ -465,7 +497,7 @@ export default function CadastrosPage() {
           <div className={styles.personDetail}>
             <CreditCard size={16} aria-hidden="true" />
             <div><small>{pessoa.tipo_pessoa === "juridica" ? "CNPJ" : "CPF"}</small>
-              <strong>{pessoa.cpf_cnpj || "Não informado"}</strong></div>
+              <strong>{pessoa.cpf_cnpj ? formatarDocumento(pessoa.cpf_cnpj) : "Não informado"}</strong></div>
           </div>
           <div className={styles.personDetail}>
             <Phone size={16} aria-hidden="true" />
@@ -489,6 +521,19 @@ export default function CadastrosPage() {
               <div><small>Localização</small><strong>{endereco}</strong></div>
             </div>
           ) : null}
+          {pessoa.data_nascimento ? (
+            <div className={styles.personDetail}>
+              <CalendarDays size={16} aria-hidden="true" />
+              <div><small>Nascimento</small>
+                <strong>{formatarDataNascimento(pessoa.data_nascimento)}</strong></div>
+            </div>
+          ) : null}
+          {vinculo?.plano_nome ? (
+            <div className={styles.personDetail}>
+              <Database size={16} aria-hidden="true" />
+              <div><small>Plano contratado</small><strong>{vinculo.plano_nome}</strong></div>
+            </div>
+          ) : null}
         </div>
 
         {(vinculo || pessoa.interesse || (ehSaude && pessoa.paciente?.convenio)) ? (
@@ -498,11 +543,11 @@ export default function CadastrosPage() {
                 <span className={styles.integrationChip}>
                   <Database size={14} aria-hidden="true" /> {nomeIntegracao}
                 </span>
-                {vinculo.plano_nome ? (
-                  <span className={styles.metaChip}>Plano: {vinculo.plano_nome}</span>
+                {contratos.length > 1 ? (
+                  <span className={styles.metaChip}>{contratos.length} contratos no ERP</span>
                 ) : null}
-                {vinculo.status_externo ? (
-                  <span className={styles.metaChip}>ERP: {vinculo.status_externo}</span>
+                {vinculo.contrato_referencia ? (
+                  <span className={styles.metaChip}>Contrato {vinculo.contrato_referencia}</span>
                 ) : null}
               </>
             ) : null}
@@ -548,7 +593,7 @@ export default function CadastrosPage() {
               <Search className={styles.searchIcon} size={19} aria-hidden="true" />
               <input
                 value={busca}
-                onChange={(event) => setBusca(event.target.value)}
+                onChange={(event) => setBusca(formatarDocumento(event.target.value))}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") void executarBusca();
                 }}
@@ -560,6 +605,34 @@ export default function CadastrosPage() {
                 {consultandoErp ? "Consultando..." : "Buscar"}
               </button>
             </div>
+            {integracoesClientes.length > 0 ? (
+              <div className={styles.integrationInline}>
+                {consultarIntegracao && integracoesClientes.length > 1 ? (
+                  <select className={styles.integrationSelect}
+                    aria-label="Escolher integração externa"
+                    value={integracaoAtiva?.id || ""}
+                    onChange={(event) => setIntegracaoSelecionada(event.target.value)}>
+                    {integracoesClientes.map((item) =>
+                      <option key={item.id} value={item.id}>{item.nome}</option>)}
+                  </select>
+                ) : null}
+                <button type="button" role="switch"
+                  className={[styles.integrationSwitch, consultarIntegracao && styles.integrationSwitchOn]
+                    .filter(Boolean).join(" ")}
+                  aria-checked={consultarIntegracao}
+                  aria-label="Consultar integração"
+                  disabled={consultandoErp || (!podeCriar && !podeEditar)}
+                  title={consultarIntegracao
+                    ? "Pesquisa no ERP com cadastro ou atualização automática"
+                    : "Ativar pesquisa no ERP e atualizar cliente no CRM"}
+                  onClick={() => setConsultarIntegracao((atual) => !atual)}>
+                  <span className={styles.switchDot} aria-hidden="true">
+                    {consultarIntegracao ? <Check size={11} strokeWidth={3} /> : null}
+                  </span>
+                  Consultar integração
+                </button>
+              </div>
+            ) : null}
             <button type="button"
               className={[styles.filterToggle, (filtrosAbertos || filtrosAtivos) && styles.filterToggleActive]
                 .filter(Boolean).join(" ")}
@@ -571,40 +644,6 @@ export default function CadastrosPage() {
             </button>
           </div>
 
-          {integracoesClientes.length > 0 ? (
-            <div className={styles.integrationPanel}>
-              <div className={styles.integrationDescription}>
-                <span>Busca integrada</span>
-                <small>{consultarIntegracao
-                  ? "Consulta no ERP e sincroniza o " + tituloSingular.toLowerCase() + " encontrado com o CRM."
-                  : "Consultando somente os cadastros do CRM."}</small>
-              </div>
-              <div className={styles.integrationControls}>
-                {consultarIntegracao && integracoesClientes.length > 1 ? (
-                  <select className={styles.integrationSelect}
-                    aria-label="Escolher integração externa"
-                    value={integracaoAtiva?.id || ""}
-                    onChange={(event) => setIntegracaoSelecionada(event.target.value)}>
-                    {integracoesClientes.map((item) =>
-                      <option value={item.id} key={item.id}>{item.nome}</option>)}
-                  </select>
-                ) : null}
-                <button type="button" role="switch"
-                  className={[styles.integrationSwitch, consultarIntegracao && styles.integrationSwitchOn]
-                    .filter(Boolean).join(" ")}
-                  aria-checked={consultarIntegracao}
-                  aria-label="Consultar integração"
-                  disabled={consultandoErp || (!podeCriar && !podeEditar)}
-                  title={consultarIntegracao ? "Desativar consulta externa" : "Ativar consulta e sincronização com o ERP"}
-                  onClick={() => setConsultarIntegracao((atual) => !atual)}>
-                  <span className={styles.switchDot} aria-hidden="true">
-                    {consultarIntegracao ? <Check size={11} strokeWidth={3} /> : null}
-                  </span>
-                  Consultar integração
-                </button>
-              </div>
-            </div>
-          ) : null}
 
           {filtrosAbertos ? (
             <div className={styles.filtersPanel} id="filtros-cadastros">

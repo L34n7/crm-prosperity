@@ -156,8 +156,8 @@ export async function GET(request: Request) {
           ),
           ${relacaoPaciente}
           ${nicho.codigo === "provedor_internet" && (statusErp || planoErp)
-            ? ", integracao_clientes_vinculos!inner (integracao_id, status_externo, plano_nome, contrato_referencia)"
-            : ", integracao_clientes_vinculos (integracao_id, status_externo, plano_nome, contrato_referencia)"}
+            ? ", integracao_clientes_vinculos!inner (integracao_id, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"
+            : ", integracao_clientes_vinculos (integracao_id, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"}
         ` as string,
         { count: "exact" }
       )
@@ -179,9 +179,19 @@ export async function GET(request: Request) {
     }
 
     if (busca) {
-      query = query.or(
-        `nome.ilike.%${busca}%,cpf_cnpj.ilike.%${busca}%,email.ilike.%${busca}%,cidade.ilike.%${busca}%`
-      );
+      const digitos = busca.replace(/\D/g, "");
+      const buscaDocumento = [11, 14].includes(digitos.length) &&
+        [...busca].every((char) => "0123456789.-/ ".includes(char));
+      if (buscaDocumento) {
+        const formatado = digitos.length === 11
+          ? digitos.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4")
+          : digitos.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+        query = query.or(`cpf_cnpj.eq.${digitos},cpf_cnpj.eq.${formatado}`);
+      } else {
+        query = query.or(
+          `nome.ilike.%${busca}%,cpf_cnpj.ilike.%${busca}%,email.ilike.%${busca}%,cidade.ilike.%${busca}%`
+        );
+      }
     }
 
     const [{ data, error, count }, camposPersonalizados] = await Promise.all([
