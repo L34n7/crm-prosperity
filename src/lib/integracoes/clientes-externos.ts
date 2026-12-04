@@ -87,7 +87,11 @@ function normalizarTelefoneSgp(value: string): string {
   return "";
 }
 function telefonesCliente(row: Json, contratos: Json[]): string[] {
+  const contatosAgrupados = objeto(row.contatos);
   const fontes: unknown[] = [
+    ...listaValores(contatosAgrupados.telefones),
+    ...listaValores(contatosAgrupados.celulares),
+    ...listaValores(contatosAgrupados.telefone),
     ...listaValores(row.contatos),
     ...listaValores(row.telefones),
     ...listaValores(row.celulares),
@@ -114,7 +118,10 @@ function telefonesCliente(row: Json, contratos: Json[]): string[] {
   return [...new Set(todos.map(normalizarTelefoneSgp).filter(Boolean))].slice(0, 3);
 }
 function emailsCliente(row: Json, contratos: Json[]): string {
+  const contatosAgrupados = objeto(row.contatos);
   const candidatos: unknown[] = [
+    contatosAgrupados.email,
+    ...listaValores(contatosAgrupados.emails),
     row.email, row.email1, row.email_1,
     ...listaValores(row.emails),
     ...listaValores(row.contatos),
@@ -154,10 +161,11 @@ function statusContrato(row: Json): string {
     "contratoStatusDisplay", "statusDisplay", "status_nome", "situacao", "status_descricao",
   ]);
   if (descricao) return descricao.trim().replace(/\s+/g, " ");
-  const codigo = primeiro(row, ["contratoStatus", "contrato_status"]);
+  const codigo = primeiro(row, ["contratoStatus", "contrato_status", "status"]);
   if (codigo === "1") return "Ativo";
   if (codigo === "3") return "Cancelado";
   if (codigo === "4") return "Suspenso";
+  if (codigo && !/^\d+$/.test(codigo)) return codigo;
   if (codigo) return "Status " + codigo;
   const textoStatus = primeiro(row, ["status"]);
   return /^[A-Za-zÀ-ÿ ]+$/.test(textoStatus) ? textoStatus : "";
@@ -181,7 +189,7 @@ function detalhesContratos(row: Json): ContratoExterno[] {
 }
 function statusPrincipal(contratos: ContratoExterno[], row: Json): string {
   if (!contratos.length) {
-    const val = primeiro(row, ["status_nome", "situacao", "status_cliente"]);
+    const val = primeiro(row, ["status_nome", "situacao", "status_cliente", "status"]);
     return val && !/^\d+$/.test(val) ? val : "";
   }
   const ativo = contratos.find((c) => /^ativ[oa]$/i.test(c.status.trim()));
