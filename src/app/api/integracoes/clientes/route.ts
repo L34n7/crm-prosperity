@@ -4,6 +4,7 @@ import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { can } from "@/lib/permissoes/frontend";
 import {
   carregarConexaoClientes,
+  buscarClientesIntegracao,
   importarClientes,
   listarConexoesClientes,
   listarPaginaClientes,
@@ -107,20 +108,7 @@ export async function POST(request: NextRequest) {
       }
       const doc = consulta.replace(/\D/g, "");
       const porDocumento = [11, 14].includes(doc.length);
-      const pagina = await listarPaginaClientes(conexao, {
-        limite: 20,
-        ...(porDocumento ? { cpfcnpj: doc } : { nome: consulta }),
-      });
-      // Algumas instalações ignoram filtros opcionais de listagem.
-      // Nunca importar registros que não correspondam à pesquisa do usuário.
-      const normalizar = (valor: string) => valor.normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
-      const nomePesquisa = normalizar(consulta);
-      const correspondentes = pagina.clientes.filter((cliente) =>
-        porDocumento
-          ? cliente.documento === doc
-          : normalizar(cliente.nome).includes(nomePesquisa),
-      );
+      const correspondentes = await buscarClientesIntegracao(conexao, consulta);
       const importacao = await importarClientes(empresaId, integracaoId, correspondentes);
       return NextResponse.json({
         ok: true,

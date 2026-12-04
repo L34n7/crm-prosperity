@@ -41,6 +41,17 @@ export type PessoaCadastro = {
   observacoes: string | null;
   dados_personalizados: Record<string, unknown>;
   status: "ativo" | "inativo" | "arquivado";
+  integracao_clientes_vinculos?: Array<{
+    integracao_id: string;
+    status_externo: string | null;
+    plano_nome: string | null;
+    contrato_referencia: string | null;
+    integracao_clientes_contratos?: Array<{
+      contrato_externo_id: string;
+      status_externo: string | null;
+      plano_nome: string | null;
+    }>;
+  }>;
   contatos: Array<{
     id: string;
     telefone: string;
@@ -486,6 +497,30 @@ export default function PessoaCadastroModal({
             ))}
           </div>
 
+          {pessoa?.integracao_clientes_vinculos?.length ? (
+            <>
+              <div className={styles.sectionTitle}>
+                <h3>Dados dos sistemas integrados</h3>
+                <small>Informações atualizadas pelo ERP, somente leitura</small>
+              </div>
+              <div className={styles.erpInfoGrid}>
+                {pessoa.integracao_clientes_vinculos.map((vinculo) => (
+                  <div key={vinculo.integracao_id} className={styles.erpInfoCard}>
+                    <div><span>Situação no ERP</span><strong>{vinculo.status_externo || "Não informada"}</strong></div>
+                    <div><span>Plano principal</span><strong>{vinculo.plano_nome || "Não informado"}</strong></div>
+                    <div><span>Contrato principal</span><strong>{vinculo.contrato_referencia || "Não informado"}</strong></div>
+                    {vinculo.integracao_clientes_contratos?.map((contrato) => (
+                      <div key={contrato.contrato_externo_id} className={styles.erpContract}>
+                        <span>Contrato {contrato.contrato_externo_id}</span>
+                        <strong>{contrato.plano_nome || "Plano não informado"}
+                          {contrato.status_externo ? " · " + contrato.status_externo : ""}</strong>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
           <div className={styles.sectionTitle}><h3>Endereço</h3></div>
           <div className={styles.formGrid}>
             {([

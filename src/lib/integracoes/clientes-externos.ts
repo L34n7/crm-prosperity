@@ -3,7 +3,6 @@ import { createDecipheriv, createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { normalizarTelefoneBrasilParaWhatsApp } from "@/lib/contatos/normalizar-telefone";
 
 const supabase = getSupabaseAdmin();
 
@@ -20,16 +19,23 @@ export type ConexaoClientes = {
   clientes_listagem_validada_em?: string | null;
   clientes_mapeamento_json?: Record<string, unknown> | null;
 };
+export type ContratoExterno = {
+  id: string;
+  plano: string;
+  status: string;
+};
 export type ClienteExterno = {
   id: string;
   nome: string;
   documento: string;
   email: string;
+  nascimento: string;
   telefones: string[];
   tipoPessoa: "fisica" | "juridica";
   status: string;
   plano: string;
   contrato: string;
+  contratosDetalhes: ContratoExterno[];
   endereco: {
     cep: string; logradouro: string; numero: string;
     bairro: string; cidade: string; estado: string; complemento: string;
@@ -60,48 +66,205 @@ function primeiro(row: Json, keys: string[]): string {
   }
   return "";
 }
-function numeros(valor: unknown) {
-  return texto(valor).replace(/\D/g, "");
+function apenasDigitos(value: unknown): string {
+  return texto(value).replace(/\D/g, "");
+}
+function listaObjetos(value: unknown): Json[] {
+  if (Array.isArray(value)) return value.map(objeto).filter((v) => Object.keys(v).length);
+  return Object.keys(objeto(value)).length ? [objeto(value)] : [];
+}
+function listaValores(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : value === null || value === undefined ? [] : [value];
+}
+function contatoValor(raw: unknown, keys: string[]): string {
+  return typeof raw === "object" && raw !== null ? primeiro(objeto(raw), keys) : texto(raw);
+}
+function normalizarTelefoneSgp(value: string): string {
+  const n = apenasDigitos(value).replace(/^00/, "");
+  if (n.length === 10 || n.length === 11) return "55" + n;
+  if ((n.length === 12 || n.length === 13) && n.startsWith("55")) return n;
+  // Sem DDD não podemos inventar um telefone. Evita associar a outra pessoa.
+  return "";
+}
+function telefonesCliente(row: Json, contratos: Json[]): string[] {
+  const fontes: unknown[] = [
+    ...listaValores(row.contatos),
+    ...listaValores(row.telefones),
+    ...listaValores(row.celulares),
+    ...listaValores(row.fones),
+    ...contratos.flatMap((c) => [
+      ...listaValores(c.telefones),
+      ...listaValores(c.contatos),
+    ]),
+    row.telefone, row.telefone1, row.telefone2, row.celular, row.celular1,
+    row.fone, row.fone1, row.fone2, row.telefone_principal,
+  ];
+  const keys = [
+    "telefone", "telefone1", "telefone2", "celular", "numero",
+    "numeroTelefone", "numero_telefone", "valor", "contato", "descricao", "fone",
+    "telefoneFixo", "telefoneCelular", "numero_contato",
+  ];
+  const todos = fontes.flatMap((item) => {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      const v = objeto(item);
+      return keys.map((key) => texto(v[key])).filter(Boolean);
+    }
+    return [contatoValor(item, keys)];
+  });
+  return [...new Set(todos.map(normalizarTelefoneSgp).filter(Boolean))].slice(0, 3);
+}
+function emailsCliente(row: Json, contratos: Json[]): string {
+  const candidatos: unknown[] = [
+    row.email, row.email1, row.email_1,
+    ...listaValores(row.emails),
+    ...listaValores(row.contatos),
+    ...contratos.flatMap((c) => [
+      ...listaValores(c.emails),
+      ...listaValores(c.contatos),
+      c.email,
+    ]),
+  ];
+  for (const contato of candidatos) {
+    const data = objeto(contato);
+    const valores = typeof contato === "object" && contato !== null
+      ? ["email", "email1", "valor", "contato", "descricao", "endereco"].map((key) => texto(data[key]))
+      : [texto(contato)];
+    for (const v of valores) {
+      const email = v.match(/[\w.+%-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0];
+      if (email) return email.toLowerCase();
+    }
+  }
+  return "";
+}
+function dataNascimento(valor: unknown): string {
+  const v = texto(valor).trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(v);
+  const date = iso ? iso[1] + "-" + iso[2] + "-" + iso[3]
+    : br ? br[3] + "-" + br[2] + "-" + br[1] : "";
+  if (!date) return "";
+  const parsed = new Date(date + "T12:00:00Z");
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date ||
+      Number(date.slice(0, 4)) < 1900 ||
+      Number(date.slice(0, 4)) > new Date().getUTCFullYear()) return "";
+  return date;
+}
+function statusContrato(row: Json): string {
+  const descricao = primeiro(row, [
+    "contratoStatusDisplay", "statusDisplay", "status_nome", "situacao", "status_descricao",
+  ]);
+  if (descricao) return descricao.trim().replace(/\s+/g, " ");
+  const codigo = primeiro(row, ["contratoStatus", "contrato_status"]);
+  if (codigo === "1") return "Ativo";
+  if (codigo === "3") return "Cancelado";
+  if (codigo === "4") return "Suspenso";
+  if (codigo) return "Status " + codigo;
+  const textoStatus = primeiro(row, ["status"]);
+  return /^[A-Za-zÀ-ÿ ]+$/.test(textoStatus) ? textoStatus : "";
+}
+function planoContrato(row: Json): string {
+  const servico = objeto(row.servico);
+  const plano = objeto(row.plano);
+  return primeiro(row, ["servico_plano", "planointernet", "plano_nome", "nomePlano", "nome_plano"])
+    || primeiro(plano, ["nome", "descricao"])
+    || primeiro(servico, ["plano", "plano_nome"])
+    || (typeof row.plano === "string" ? texto(row.plano) : "");
+}
+function detalhesContratos(row: Json): ContratoExterno[] {
+  const itens = listaObjetos(row.contratos);
+  if (!itens.length && (row.contratoId || row.contrato_id)) itens.push(row);
+  return itens.map((contrato) => ({
+    id: primeiro(contrato, ["contratoId", "contrato_id", "id", "numero", "codigo"]),
+    plano: planoContrato(contrato),
+    status: statusContrato(contrato),
+  })).filter((x) => x.id);
+}
+function statusPrincipal(contratos: ContratoExterno[], row: Json): string {
+  if (!contratos.length) {
+    const val = primeiro(row, ["status_nome", "situacao", "status_cliente"]);
+    return val && !/^\d+$/.test(val) ? val : "";
+  }
+  const ativo = contratos.find((c) => /^ativ[oa]$/i.test(c.status.trim()));
+  if (ativo) return ativo.status;
+  const suspenso = contratos.find((c) => /suspens/i.test(c.status));
+  if (suspenso) return suspenso.status;
+  const cancelado = contratos.find((c) => /cancelad/i.test(c.status));
+  if (cancelado) return cancelado.status;
+  return contratos.find((c) => c.status)?.status || "";
 }
 function tratarCliente(row: Json): ClienteExterno | null {
   const id = primeiro(row, ["id", "clienteId", "cliente_id", "cliente", "codigo", "cod_cliente"]);
-  const nome = primeiro(row, ["nome", "nome_razao", "razao_social", "razaoSocial", "nomeFantasia", "nome_fantasia"]);
+  const nome = primeiro(row, [
+    "nome", "nome_razao", "razao_social", "razaoSocial", "nomeFantasia", "nome_fantasia",
+  ]);
   if (!id || !nome) return null;
-  const documento = numeros(primeiro(row, ["cpfCnpj", "cpfcnpj", "cpf_cnpj", "documento", "cpf", "cnpj"]));
-  const contato = objeto(row.contatos);
+  const contratoRows = listaObjetos(row.contratos);
+  const contratosDetalhes = detalhesContratos(row);
+  const principal = contratosDetalhes.find((c) => /^ativ[oa]$/i.test(c.status))
+    || contratosDetalhes.find((c) => /suspens/i.test(c.status))
+    || contratosDetalhes[0];
   const endereco = objeto(row.endereco || row.endereco_cadastro);
-  const telefonesRaw = Array.isArray(contato.telefones) ? contato.telefones : Array.isArray(row.telefones) ? row.telefones : [];
-  const candidatos = [
-    ...telefonesRaw.map((item) => typeof item === "object" && item !== null
-      ? primeiro(objeto(item), ["numero", "telefone", "celular"]) : texto(item)),
-    primeiro(row, ["telefone", "telefone1", "telefone_1", "celular", "fone"]),
-    primeiro(row, ["telefone2", "telefone_2", "fone2"]),
-    primeiro(contato, ["celular", "telefone", "telefone1", "telefone_1"]),
-  ];
-  const telefones = [...new Set(candidatos.map((item) =>
-    normalizarTelefoneBrasilParaWhatsApp(item),
-  ).filter((item) => item.length >= 12 && item.length <= 15))].slice(0, 3);
-
+  const documento = apenasDigitos(primeiro(row, [
+    "cpfCnpj", "cpfcnpj", "cpf_cnpj", "documento", "cpf", "cnpj",
+  ]));
+  const nascimento = dataNascimento(
+    row.dataNascimento ?? row.data_nascimento ?? row.nascimento
+    ?? contratoRows.find((c) => c.dataNascimento)?.dataNascimento,
+  );
   return {
     id, nome,
     documento: [11, 14].includes(documento.length) ? documento : "",
-    email: primeiro(row, ["email", "email1", "email_1"]) || primeiro(contato, ["email"]),
-    telefones,
-    tipoPessoa: documento.length === 14 || /jur[ií]dica/i.test(primeiro(row, ["tipo_pessoa", "tipo"]))
+    email: emailsCliente(row, contratoRows),
+    nascimento,
+    telefones: telefonesCliente(row, contratoRows),
+    tipoPessoa: documento.length === 14 ||
+      /jur[ií]dica/i.test(primeiro(row, ["tipo_pessoa", "tipo"]))
       ? "juridica" : "fisica",
-    status: primeiro(row, ["status", "status_nome", "situacao", "status_cliente"]),
-    plano: primeiro(row, ["plano", "plano_nome", "nome_plano"]),
-    contrato: primeiro(row, ["contrato", "contratoId", "contrato_id"]),
+    status: statusPrincipal(contratosDetalhes, row),
+    plano: principal?.plano || planoContrato(row),
+    contrato: principal?.id || "",
+    contratosDetalhes,
     endereco: {
-      cep: primeiro(endereco, ["cep"]) || primeiro(row, ["cep"]),
-      logradouro: primeiro(endereco, ["logradouro", "endereco", "rua"]) || primeiro(row, ["logradouro"]),
-      numero: primeiro(endereco, ["numero"]) || primeiro(row, ["numero"]),
-      bairro: primeiro(endereco, ["bairro"]) || primeiro(row, ["bairro"]),
-      cidade: primeiro(endereco, ["cidade"]) || primeiro(row, ["cidade"]),
-      estado: primeiro(endereco, ["uf", "estado"]) || primeiro(row, ["estado", "uf"]),
-      complemento: primeiro(endereco, ["complemento"]) || primeiro(row, ["complemento"]),
+      cep: primeiro(endereco, ["cep"]) || primeiro(row, ["cep", "endereco_cep"]),
+      logradouro: primeiro(endereco, ["logradouro", "endereco", "rua"]) ||
+        primeiro(row, ["logradouro", "endereco_logradouro"]),
+      numero: primeiro(endereco, ["numero"]) || primeiro(row, ["numero", "endereco_numero"]),
+      bairro: primeiro(endereco, ["bairro"]) || primeiro(row, ["bairro", "endereco_bairro"]),
+      cidade: primeiro(endereco, ["cidade"]) || primeiro(row, ["cidade", "endereco_cidade"]),
+      estado: primeiro(endereco, ["uf", "estado"]) || primeiro(row, ["estado", "uf", "endereco_uf"]),
+      complemento: primeiro(endereco, ["complemento"]) || primeiro(row, ["complemento", "endereco_complemento"]),
     },
   };
+}
+function mesclarClientes(clientes: ClienteExterno[]): ClienteExterno[] {
+  const porId = new Map<string, ClienteExterno>();
+  for (const item of clientes) {
+    const anterior = porId.get(item.id);
+    if (!anterior) { porId.set(item.id, item); continue; }
+    const contratos = [...anterior.contratosDetalhes];
+    for (const contrato of item.contratosDetalhes) {
+      if (!contratos.some((c) => c.id === contrato.id)) contratos.push(contrato);
+    }
+    const principal = contratos.find((c) => /^ativ[oa]$/i.test(c.status))
+      || contratos.find((c) => /suspens/i.test(c.status)) || contratos[0];
+    porId.set(item.id, {
+      ...anterior,
+      documento: anterior.documento || item.documento,
+      email: anterior.email || item.email,
+      nascimento: anterior.nascimento || item.nascimento,
+      telefones: [...new Set([...anterior.telefones, ...item.telefones])].slice(0, 3),
+      contratosDetalhes: contratos,
+      plano: principal?.plano || "",
+      status: statusPrincipal(contratos, objeto({})),
+      contrato: principal?.id || "",
+      endereco: Object.fromEntries(
+        Object.entries(anterior.endereco).map(([key, value]) => [
+          key, value || item.endereco[key as keyof ClienteExterno["endereco"]],
+        ]),
+      ) as ClienteExterno["endereco"],
+    });
+  }
+  return [...porId.values()];
 }
 
 function descriptografarToken(criptografado: string): string {
@@ -245,6 +408,93 @@ export async function listarPaginaClientes(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Consulta detalhada URA. O retorno pode conter dados de autenticação de contratos:
+ * somente o mapeador seguro é usado; o JSON original nunca é persistido ou enviado.
+ */
+async function consultarUra(
+  conexao: ConexaoClientes,
+  filtro: { nome?: string; cpfcnpj?: string },
+): Promise<ClienteExterno[]> {
+  const destino = destinoSgp(conexao);
+  destino.pathname = destino.pathname.replace(/\/clientes\/$/, "/consultacliente/");
+  await validarDestino(destino);
+  const token = descriptografarToken(conexao.token_criptografado || "");
+  const app = String(conexao.codigo_empresa || "").trim();
+  if (!token || !app) throw new Error("Token ou App não configurado no SGP.");
+  const body = new URLSearchParams({ token, app });
+  if (filtro.cpfcnpj) body.set("cpfcnpj", filtro.cpfcnpj.replace(/\D/g, ""));
+  if (filtro.nome) body.set("nome", filtro.nome.trim());
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 16_000);
+  try {
+    const resposta = await fetch(destino, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: body.toString(),
+      cache: "no-store", redirect: "manual", signal: controller.signal,
+    });
+    if (!resposta.ok) throw new Error("Consulta detalhada indisponível (HTTP " + resposta.status + ").");
+    const dados: unknown = await resposta.json().catch(() => null);
+    const root = objeto(dados);
+    const itens = Array.isArray(root.contratos) ? root.contratos
+      : Array.isArray(root.clientes) ? root.clientes : Array.isArray(dados) ? dados : [];
+    return mesclarClientes(itens.map((row) => tratarCliente(objeto(row)))
+      .filter((row): row is ClienteExterno => row !== null));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function semAcentos(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
+}
+function correspondeBusca(cliente: ClienteExterno, query: string, porDocumento: boolean): boolean {
+  return porDocumento
+    ? cliente.documento === query.replace(/\D/g, "")
+    : semAcentos(cliente.nome).includes(semAcentos(query));
+}
+export async function buscarClientesIntegracao(
+  conexao: ConexaoClientes, consulta: string,
+): Promise<ClienteExterno[]> {
+  const doc = consulta.replace(/\D/g, "");
+  const porDocumento = [11, 14].includes(doc.length);
+  let detalhados: ClienteExterno[] = [];
+  try {
+    detalhados = await consultarUra(conexao, porDocumento ? { cpfcnpj: doc } : { nome: consulta });
+  } catch {
+    // Algumas versões não habilitam a pesquisa por nome na URA.
+    // A lista paginada será usada como fallback sem confiar em filtro não confirmado.
+  }
+  const achados = detalhados.filter((x) => correspondeBusca(x, consulta, porDocumento));
+  if (achados.length) return achados;
+
+  // Consulta de lista filtrada em servidores que suportam nome/cpfcnpj.
+  // Quando o SGP ignora os filtros, a varredura prossegue até a última página.
+  const limite = 100;
+  let offset = 0;
+  let total: number | null = null;
+  let ultimoPrimeiroId = "";
+  const lista: ClienteExterno[] = [];
+  for (let pagina = 0; pagina < 20; pagina += 1) {
+    const retorno = await listarPaginaClientes(conexao, {
+      offset, limite, ...(porDocumento ? { cpfcnpj: doc } : { nome: consulta }),
+    });
+    if (retorno.total !== null) total = retorno.total;
+    if (!retorno.recebidos) return mesclarClientes(lista);
+    const primeiroId = retorno.clientes[0]?.id || "";
+    if (ultimoPrimeiroId && primeiroId === ultimoPrimeiroId) {
+      throw new Error("O ERP repetiu a mesma página durante a busca; confira a paginação.");
+    }
+    ultimoPrimeiroId = primeiroId;
+    lista.push(...retorno.clientes.filter((x) => correspondeBusca(x, consulta, porDocumento)));
+    offset += retorno.recebidos;
+    if (retorno.recebidos < limite || (total !== null && offset >= total)) {
+      return mesclarClientes(lista);
+    }
+  }
+  throw new Error("A consulta por nome atingiu o limite de páginas. Configure a pesquisa filtrada do ERP.");
 }
 
 export type ResultadoImportacao = { criados: number; atualizados: number; ignorados: number; pessoaIds: string[] };
