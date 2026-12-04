@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:imoveis-webhook": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/imoveis-webhook.test.mts",
-    "test:leads-conteudo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/leads-conteudo-classificavel.test.mts"
+    "test:leads-conteudo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/leads-conteudo-classificavel.test.mts",
+    "test:followup-janela": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/followup-janela-envio.test.mts"
   },
   "dependencies": {
     "@ffmpeg/ffmpeg": "^0.12.15",

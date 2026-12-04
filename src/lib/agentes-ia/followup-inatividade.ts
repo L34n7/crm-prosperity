@@ -6,7 +6,7 @@ import { ajustarFollowupGerado, instrucaoTamanhoMensagens } from "./tamanho-mens
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { classificacaoBloqueiaFollowup } from "@/lib/leads/classificacao-automatica";
 import { envioAutomaticoEstaBloqueado, MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 } from "@/lib/whatsapp/bloqueio-automatico-conversa";
-import { mensagemPermiteAcompanhamento, contatoPediuPausaExplicita, calcularProximaExecucaoFollowupMs } from "./followup-ciclo";
+import { mensagemPermiteAcompanhamento, contatoPediuPausaExplicita, calcularProximaExecucaoFollowupMs, ajustarEnvioFollowupParaHorario, envioFollowupDentroDoHorario, type JanelaEnvioFollowup } from "./followup-ciclo";
 import { automacoesContatoEstaoDesabilitadas } from "@/lib/contatos/automacoes";
 import { buscarSaldoTokensIa, registrarUsoTokensIa } from "@/lib/ia/tokens";
 import { enviarTextoCanalAgente, enviarMidiaCanalAgente } from "@/lib/agentes-ia/canal-envio";
@@ -474,9 +474,13 @@ export async function agendarFollowupAgenteIa(params: {
     intervaloAnteriorMinutos,
     ultimaTentativaEnviadaMs,
   });
+  const janelaEnvio = (agente.metadata_json as Record<string, unknown> | null)?.followup_janela_envio as JanelaEnvioFollowup | undefined;
+  const executarNoHorarioMs = ajustarEnvioFollowupParaHorario(
+    Math.max(Date.now() + 1000, executarEmMs), janelaEnvio,
+  );
   const limiteJanelaMs =
     referenciaInatividadeMs + JANELA_WHATSAPP_MS - MARGEM_JANELA_MS;
-  if (executarEmMs >= limiteJanelaMs) {
+  if (executarNoHorarioMs >= limiteJanelaMs) {
     return { agendado: false, motivo: "proxima_tentativa_fora_janela_24h" };
   }
 
@@ -520,7 +524,7 @@ export async function agendarFollowupAgenteIa(params: {
       fluxo_id: null,
       no_id: null,
       tipo_agendamento: "followup_agente_ia",
-      executar_em: new Date(Math.max(Date.now() + 1000, executarEmMs)).toISOString(),
+      executar_em: new Date(executarNoHorarioMs).toISOString(),
       status: "pendente",
       payload_json: payload,
     })
@@ -625,6 +629,18 @@ function followupFallbackSeguro(proximaAcao: string, tentativa = 1) {
   if (terceira) return "Quando quiser retomar, sigo por aqui. Quer deixar para outro momento?";
   if (segunda) return "Posso ir direto ao ponto e te mostrar só o que faz sentido para sua necessidade. Quer?";
   return "Quer que eu continue de onde paramos?";
+}
+
+/** Respostas de segurança específicas do agente quando o gerador não produz texto válido. */
+function followupFallbackPorAgente(
+  metadata: Record<string, unknown> | null | undefined,
+  proximaAcao: string,
+  tentativa: number,
+) {
+  const modelos = metadata?.followup_fallback_textos;
+  const resposta = Array.isArray(modelos)
+    ? String(modelos[tentativa - 1] || "").trim() : "";
+  return resposta || followupFallbackSeguro(proximaAcao, tentativa);
 }
 
 function followupAgendaSemConsultaMencionaDataHora(
@@ -943,6 +959,10 @@ export async function processarFollowupAgenteIa(agendamento: {
   if (!agente || agente.status !== "ativo") return { ok: true, cancelado: true, motivo: "agente_inativo" };
   const config = configDoAgente(agente);
   if (!config.ativo || tentativa > config.tentativas) return { ok: true, cancelado: true, motivo: "followup_desativado_ou_limite" };
+  const janelaEnvio = (agente.metadata_json as Record<string, unknown> | null)?.followup_janela_envio as JanelaEnvioFollowup | undefined;
+  if (!envioFollowupDentroDoHorario(Date.now(), janelaEnvio)) {
+    return { ok: true, cancelado: true, motivo: "fora_do_horario_de_envio" };
+  }
   const etapa = config.etapas[tentativa - 1];
   if (!etapa) {
     return { ok: true, cancelado: true, motivo: "tentativa_sem_configuracao" };
@@ -1146,7 +1166,7 @@ export async function processarFollowupAgenteIa(agendamento: {
     } as any);
       texto = textoFollowupSeguro(response.output_text);
     if (!texto) {
-      texto = followupFallbackSeguro(proximaAcao, tentativa);
+      texto = followupFallbackPorAgente(agente.metadata_json, proximaAcao, tentativa);
     }
 
     if (
@@ -1157,11 +1177,11 @@ export async function processarFollowupAgenteIa(agendamento: {
         promptPersonalizado: Boolean(etapa.prompt_adicional?.trim()),
       })
     ) {
-      texto = followupFallbackSeguro(proximaAcao, tentativa);
+      texto = followupFallbackPorAgente(agente.metadata_json, proximaAcao, tentativa);
     }
 
     if (followupRepeteHistorico(texto, historico)) {
-      const fallback = followupFallbackSeguro(proximaAcao, tentativa);
+      const fallback = followupFallbackPorAgente(agente.metadata_json, proximaAcao, tentativa);
       if (
         normalizarValidadeFollowup(fallback) ===
           normalizarValidadeFollowup(texto) ||
@@ -1210,7 +1230,7 @@ export async function processarFollowupAgenteIa(agendamento: {
       texto = ajustarFollowupGerado(
         texto,
         agente.metadata_json?.tamanho_mensagens,
-        followupFallbackSeguro(proximaAcao, tentativa),
+        followupFallbackPorAgente(agente.metadata_json, proximaAcao, tentativa),
       );
 
       tokensInput = Number(response.usage?.input_tokens || 0);
@@ -1327,6 +1347,12 @@ export async function processarFollowupAgenteIa(agendamento: {
       }))[0] || texto;
     }
 
+    if (!envioFollowupDentroDoHorario(Date.now(), janelaEnvio)) {
+      await supabaseAdmin.from("agente_ia_execucoes")
+        .update({status:"cancelado",finished_at:new Date().toISOString(),updated_at:new Date().toISOString()})
+        .eq("id",execucao.id);
+      return { ok: true, cancelado: true, motivo: "fora_do_horario_antes_do_envio" };
+    }
     if (etapa.tipo === "audio") {
       await enviarFollowupAudio({
         empresaId: agendamento.empresa_id,

@@ -298,16 +298,21 @@ async function executarTransferenciaFallback(agente: AgenteContingencia, pendenc
   const config = (agente.fallback_transferencia_json || {}) as Record<string, unknown>;
   const escopoFila = String(config.escopo_fila || "setor") === "geral" ? "geral" : "setor";
   const setorId = escopoFila === "geral" ? null : String(config.setor_id || "").trim() || null;
-  const mensagem = String(config.mensagem ?? "").trim();
+  const mensagem = String(config.mensagem_pos_transferencia || config.mensagem || "").trim();
+  const convitePreTransferencia = String(config.mensagem_pre_transferencia || "").trim();
 
-  if (mensagem && pendencia.numero_destino) {
-    await enviarMensagemContingencia({
-      empresaId: pendencia.empresa_id,
-      conversaId: pendencia.conversa_id,
-      agenteId: agente.id,
-      numeroDestino: pendencia.numero_destino,
-      texto: mensagem,
-    });
+  if (convitePreTransferencia && pendencia.numero_destino) {
+    try {
+      await enviarMensagemContingencia({
+        empresaId: pendencia.empresa_id,
+        conversaId: pendencia.conversa_id,
+        agenteId: agente.id,
+        numeroDestino: pendencia.numero_destino,
+        texto: convitePreTransferencia,
+      });
+    } catch (error) {
+      console.error("[AGENTE_IA] Falha no convite antes da contingência:", error);
+    }
   }
 
   const atribuicao = await resolverAtribuicaoTransferencia({
@@ -343,6 +348,20 @@ async function executarTransferenciaFallback(agente: AgenteContingencia, pendenc
     .eq("id", pendencia.conversa_id);
   if (error) throw new Error(error.message);
 
+  // Confirmar somente depois de concluída a transferência.
+  if (mensagem && pendencia.numero_destino) {
+    try {
+      await enviarMensagemContingencia({
+        empresaId: pendencia.empresa_id,
+        conversaId: pendencia.conversa_id,
+        agenteId: agente.id,
+        numeroDestino: pendencia.numero_destino,
+        texto: mensagem,
+      });
+    } catch (error) {
+      console.error("[AGENTE_IA] Transferência concluída, mas falhou a confirmação:", error);
+    }
+  }
   return {
     ok: true,
     tipo: "transferir_humano",

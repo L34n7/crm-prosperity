@@ -197,6 +197,24 @@ export async function processarPedidoHumanoPrioritario(
     atribuicao = await resolverAtribuicaoTransferencia({ empresaId: pendencia.empresa_id, escopoFila: "geral" });
   }
 
+  // Convite opcional antes de assumir a conversa: aplica-se também a pedidos explícitos.
+  const convitePreTransferencia = String(config.mensagem_pre_transferencia || "").trim();
+  let conviteEnviado = false;
+  if (convitePreTransferencia && pendencia.numero_destino) {
+    try {
+      const envioConvite = await enviarMensagemContingencia({
+        empresaId: pendencia.empresa_id,
+        conversaId: pendencia.conversa_id,
+        agenteId: pendencia.agente_id,
+        numeroDestino: pendencia.numero_destino,
+        texto: convitePreTransferencia,
+      });
+      conviteEnviado = envioConvite.ok === true && !("ignorada" in envioConvite && envioConvite.ignorada);
+    } catch (error) {
+      console.error("[AGENTE_IA] Falha no convite pré-transferência prioritária:", error);
+    }
+  }
+
   const agora = new Date().toISOString();
   // Atualização condicional: jamais retirar uma conversa já assumida pelo humano.
   const { data: transferida, error: atualizarErro } = await supabaseAdmin
@@ -233,9 +251,10 @@ export async function processarPedidoHumanoPrioritario(
     motivo: "pedido_explicito_atendimento_humano",
   }).catch((error) => console.error("[AGENTE_IA] Falha ao limpar follow-ups após transferência:", error));
 
-  const aviso = pedido.destino === "direcao"
-    ? "Entendido! Encaminhei seu atendimento à equipe e registrei que você deseja falar com a direção. Eles verificarão a disponibilidade do responsável."
-    : "Entendido! Encaminhei seu atendimento para nossa equipe. Um atendente dará continuidade à conversa.";
+  const aviso = String(config.mensagem_pos_transferencia || "").trim() ||
+    (pedido.destino === "direcao"
+      ? "Entendido! Encaminhei seu atendimento à equipe e registrei que você deseja falar com a direção. Eles verificarão a disponibilidade do responsável."
+      : "Entendido! Encaminhei seu atendimento para nossa equipe. Um atendente dará continuidade à conversa.");
   let avisoEnviado = false;
   let erroAviso: string | null = null;
   if (pendencia.numero_destino) {
@@ -277,7 +296,7 @@ export async function processarPedidoHumanoPrioritario(
     latencia_ms: Date.now() - inicio,
     started_at: agora,
     finished_at: fim,
-    metadata_json: { motivo: "pedido_explicito_atendimento_humano", intencao: pedido, aviso_enviado: avisoEnviado, erro_aviso: erroAviso },
+    metadata_json: { motivo: "pedido_explicito_atendimento_humano", intencao: pedido, convite_enviado: conviteEnviado, aviso_enviado: avisoEnviado, erro_aviso: erroAviso },
   });
   if (auditoriaErro) console.error("[AGENTE_IA] Falha ao registrar auditoria da transferência:", auditoriaErro);
   await finalizar(pendencia, token, "processado");

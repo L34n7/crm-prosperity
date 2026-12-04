@@ -2941,6 +2941,25 @@ async function executarFerramenta(nome: TipoFerramenta, args: any, ctx: Contexto
       };
     }
 
+    // Convite específico do agente é enviado antes da atribuição humana.
+    // Se o envio falhar, priorizar o encaminhamento para não prender o cliente.
+    const convitePreTransferencia = String(config.mensagem_pre_transferencia || "").trim();
+    if (convitePreTransferencia && ctx.pendencia.numero_destino) {
+      try {
+        await enviarMensagemAgente({
+          empresaId,
+          conversaId,
+          agenteId: ctx.agente.id,
+          execucaoId: ctx.execucaoId,
+          numeroDestino: ctx.pendencia.numero_destino,
+          texto: convitePreTransferencia,
+        });
+        ctx.respostaEnviada = true;
+      } catch (error) {
+        console.error("[AGENTE_IA] Falha no convite pré-transferência:", error);
+      }
+    }
+
     const agora = new Date().toISOString();
     const { data: conversaTransferida, error: transferenciaError } = await supabaseAdmin
       .from("conversas")
@@ -2969,7 +2988,7 @@ async function executarFerramenta(nome: TipoFerramenta, args: any, ctx: Contexto
     ctx.transferidoHumano = true;
 
     const mensagemCliente = textoCurto(
-      args.mensagem_cliente || (setorConfigurado?.nome
+      String(config.mensagem_pos_transferencia || "").trim() || args.mensagem_cliente || (setorConfigurado?.nome
         ? `Certo, vou te encaminhar para o time de ${setorConfigurado.nome}.`
         : "Certo, vou te encaminhar para um atendente."),
       320
