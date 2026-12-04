@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import styles from "./automacoes-api.module.css";
+import ResourceTester from "./ResourceTester";
 import type { IntegracaoApi } from "./automation-catalog";
 
 type Props = {
@@ -69,6 +70,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   const [salvando, setSalvando] = useState(false);
   const [testando, setTestando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
+  const [testerAberto,setTesterAberto] = useState(false);
   const [editando, setEditando] = useState<IntegracaoApi | null>(null);
   const [nome, setNome] = useState("");
   const [tipo, setTipo] = useState<TipoConector>("api_rest");
@@ -299,9 +301,14 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
           <h2>Integrações externas</h2>
           <p>Conecte serviços e ERPs com segurança para utilizar nas automações.</p>
         </div>
-        <button className={styles.primaryButton} onClick={abrirNova} disabled={!podeGerenciar}>
-          <Plus size={17} /> Nova conexão
-        </button>
+        <div className={styles.resourceHeaderActions}>
+          <button className={styles.secondaryButton} onClick={()=>setTesterAberto(true)} disabled={!podeGerenciar}>
+            <Database size={16}/> Testar recurso
+          </button>
+          <button className={styles.primaryButton} onClick={abrirNova} disabled={!podeGerenciar}>
+            <Plus size={17} /> Nova conexão
+          </button>
+        </div>
       </div>
 
       {carregando ? <div className={styles.externalLoading}><Loader2 size={19} className={styles.spinning} /> Carregando conexões...</div> : null}
@@ -362,6 +369,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
           <div className={styles.externalEmpty}><Database size={33} /><h3>Nenhuma conexão cadastrada</h3><p>Cadastre uma API ou ERP para integrá-lo às automações.</p></div>
         ) : null}
       </div>
+
+      {testerAberto && podeGerenciar ? <ResourceTester integracoes={integracoes} onClose={()=>setTesterAberto(false)} onCreated={()=>{setTesterAberto(false);void carregar();onFeedback("Conexão cadastrada a partir do recurso. Valide a conexão principal antes de ativar as rotinas.");}}/> : null}
 
       {modalAberto ? (
         <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => {

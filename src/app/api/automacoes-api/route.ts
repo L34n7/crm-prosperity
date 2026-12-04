@@ -1,3 +1,4 @@
+import { parametrosRecurso, testarRecurso, urlRecurso } from "@/lib/integracoes/testar-recurso";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -410,6 +411,84 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
   const acao = String(body?.acao || "");
+
+  // Testes de recursos não alteram a saúde da conexão principal.
+  const recursoSelect = "id,integracao_id,nome,tipo,base_url,codigo_empresa,endpoint,metodo,formato,parametros,http_status,duracao_ms,resposta_json,criado_em";
+  if (acao === "listar_recursos") {
+    const {error: limpeza} = await supabase.from("integracao_recursos_testes").delete()
+      .eq("empresa_id",ctx.empresaId).is("integracao_id",null)
+      .lt("criado_em",new Date(Date.now()-7*86400000).toISOString());
+    if (limpeza) return respostaErro(new Error("Não foi possível limpar rascunhos expirados."));
+    const {data,error} = await supabase.from("integracao_recursos_testes")
+      .select(recursoSelect).eq("empresa_id",ctx.empresaId)
+      .order("criado_em",{ascending:false}).limit(60);
+    if (error) return respostaErro(new Error("Não foi possível listar os testes."));
+    return NextResponse.json({ok:true,recursos:data || []});
+  }
+  if (acao === "excluir_rascunho_recurso") {
+    const {error} = await supabase.from("integracao_recursos_testes").delete()
+      .eq("empresa_id",ctx.empresaId).eq("id",String(body.id || "")).is("integracao_id",null);
+    if (error) return respostaErro(new Error("Não foi possível excluir o rascunho."));
+    return NextResponse.json({ok:true});
+  }
+  if (acao === "criar_integracao_recurso") {
+    const {data,error} = await supabase.rpc("criar_integracao_de_recurso",{
+      p_empresa:ctx.empresaId,p_recurso:String(body.id || ""),
+    });
+    if (error) return respostaErro(new Error("Não foi possível criar a conexão. Verifique se o teste foi concluído e o rascunho ainda é válido."),400);
+    return NextResponse.json({ok:true,id:data});
+  }
+  if (acao === "testar_recurso") {
+    try {
+      const id = String(body.integracao_id || "").trim();
+      const draft = String(body.rascunho_id || "").trim();
+      if (id && draft) throw new Error("Escolha apenas uma conexão ou um rascunho.");
+      const existente = id ? await buscarIntegracaoParaTeste(id,ctx.empresaId) : null;
+      if (id && (!existente || existente.status === "inativa")) throw new Error("Conexão indisponível.");
+      let rascunho = null;
+      if (draft) {
+        const {data,error} = await supabase.from("integracao_recursos_testes")
+          .select("id,nome,tipo,base_url,codigo_empresa,token_criptografado")
+          .eq("empresa_id",ctx.empresaId).eq("id",draft).is("integracao_id",null)
+          .gte("criado_em",new Date(Date.now()-7*86400000).toISOString()).maybeSingle();
+        if (error || !data) throw new Error("Rascunho expirado ou não encontrado.");
+        rascunho = data;
+      }
+      const salvo = existente || rascunho;
+      const base = normalizarBaseUrl(salvo?.base_url || body.base_url);
+      const tipo = tipoConector(salvo?.tipo || body.tipo,base);
+      const endpoint = String(body.endpoint || "").trim();
+      const destino = urlRecurso(base,endpoint);
+      const metodo = body.metodo === "GET" ? "GET" : body.metodo === "POST" ? "POST" : null;
+      const formato = metodo === "GET" ? "query" : body.formato === "json" ? "json" : body.formato === "form" ? "form" : body.formato === "query" ? "query" : null;
+      if (!metodo || !formato) throw new Error("Método ou formato não suportado.");
+      const app = String(salvo?.codigo_empresa || (salvo ? "" : body.codigo_empresa || "")).trim();
+      const token = tokenNormalizado(salvo ? (salvo.token_criptografado ? descriptografarToken(salvo.token_criptografado) : "") : body.token,tipo);
+      const nome = String(existente?.nome || body.nome || rascunho?.nome || "").trim();
+      if (!nome || nome.length > 120) throw new Error("Informe o nome da conexão (até 120 caracteres).");
+      if (tipo === "sgp" && (!token || !app)) throw new Error("Informe Token e App do SGP.");
+      const valores = parametrosRecurso(body.parametros);
+      const resultado = await testarRecurso({base,endpoint,metodo,formato,tipo,token,app,valores});
+      const baseCadastro = tipo === "sgp"
+        ? destino.origin + (/^\/br(?:\/|$)/.test(new URL(base).pathname) || /^\/br(?:\/|$)/.test(destino.pathname) ? "/br" : "")
+        : base;
+      const registro = {
+        empresa_id:ctx.empresaId, integracao_id:existente?.id || null,
+        nome,tipo,base_url:existente ? base : baseCadastro,codigo_empresa:app || null,
+        token_criptografado:!existente && token ? criptografarToken(token) : null,
+        endpoint,metodo,formato,parametros:Object.keys(valores),...resultado,
+        criado_em:new Date().toISOString(),
+      };
+      const q = draft
+        ? supabase.from("integracao_recursos_testes").update(registro).eq("empresa_id",ctx.empresaId).eq("id",draft).is("integracao_id",null)
+        : supabase.from("integracao_recursos_testes").insert(registro);
+      const {data,error} = await q.select(recursoSelect).single();
+      if (error) throw new Error("O servidor respondeu, mas não foi possível registrar o teste.");
+      return NextResponse.json({ok:true,recurso:data});
+    } catch (error) {
+      return respostaErro(error,400);
+    }
+  }
 
   if (acao === "testar_conexao") {
     const id = String(body?.id || "").trim();
