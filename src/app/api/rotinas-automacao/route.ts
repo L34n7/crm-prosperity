@@ -1,3 +1,4 @@
+import { validarConfiguracaoSincronizacao } from "@/lib/integracoes/validar-automacao-clientes";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
@@ -155,7 +156,7 @@ export async function GET() {
           .order("ordem_exibicao"),
         supabase
           .from("integracoes_api_externas")
-          .select("id,nome,status")
+          .select("id,nome,tipo,status")
           .eq("empresa_id", ctx.empresaId)
           .neq("status", "inativa")
           .order("nome"),
@@ -299,6 +300,15 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+
+    const gatilhos = Array.isArray(payload.gatilhos) ? payload.gatilhos : [];
+    const acoes = Array.isArray(payload.acoes) ? payload.acoes : [];
+    const condicoes = Array.isArray(payload.condicoes) ? payload.condicoes : [];
+    await validarConfiguracaoSincronizacao({
+      empresaId: ctx.empresaId,
+      gatilhos, acoes, condicoes,
+      exigirListagemValidada: payload.status === "ativa",
+    });
 
     const { data, error: rpcError } = await supabase.rpc(
       "rotina_automacao_salvar",

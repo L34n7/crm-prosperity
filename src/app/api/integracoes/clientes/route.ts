@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 
 const supabase = getSupabaseAdmin();
 
+
 async function autorizacao(escrita = false) {
   const ctx = await getUsuarioContexto();
   if (!ctx.ok) throw new Error("Acesso não autenticado.");
@@ -36,20 +37,7 @@ export async function GET() {
   try {
     const { empresaId } = await autorizacao();
     const conexoes = await listarConexoesClientes(empresaId);
-    if (!conexoes.length) return NextResponse.json({ ok: true, conexoes: [], rotinas: [], execucoes: [] });
-    const ids = conexoes.map((conexao) => conexao.id);
-    const [rotinas, execucoes] = await Promise.all([
-      supabase.from("integracao_clientes_rotinas")
-        .select("id,integracao_id,nome,frequencia,horario_local,dia_semana,ativo,ultimo_agendamento_local,ultima_execucao_em")
-        .eq("empresa_id", empresaId).in("integracao_id", ids).order("criado_em", { ascending: false }),
-      supabase.from("integracao_clientes_execucoes")
-        .select("id,integracao_id,rotina_id,status,origem,offset_atual,total_previsto,total_recebidos,total_criados,total_atualizados,total_ignorados,erro,iniciado_em,encerrado_em")
-        .eq("empresa_id", empresaId).in("integracao_id", ids).order("iniciado_em", { ascending: false }).limit(20),
-    ]);
-    if (rotinas.error || execucoes.error) throw (rotinas.error || execucoes.error);
-    return NextResponse.json({
-      ok: true, conexoes, rotinas: rotinas.data || [], execucoes: execucoes.data || [],
-    });
+    return NextResponse.json({ ok: true, conexoes });
   } catch (error) {
     return erroResposta(error);
   }
@@ -59,8 +47,10 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const acao = String(body?.acao || "");
-    const escrita = acao !== "diagnostico";
-    const { empresaId } = await autorizacao(escrita);
+    const { empresaId, usuario } = await autorizacao(acao !== "diagnostico");
+    if (acao === "diagnostico" && !can(usuario.permissoes, "automacoes_api.gerenciar")) {
+      throw new Error("Sem permissão para validar integrações nas automações.");
+    }
     const integracaoId = idIntegracao(body?.integracao_id);
     if (!integracaoId) throw new Error("Selecione uma integração.");
     const conexao = await carregarConexaoClientes(empresaId, integracaoId);
@@ -96,8 +86,7 @@ export async function POST(request: NextRequest) {
         formato: primeira.origem,
         consultado_em: new Date().toISOString(),
       };
-      const { error } = await supabase.from("integracoes_api_externas")
-        .update({
+      const { error } = await supabase.from("integracoes_api_externas").update({
           clientes_mapeamento_json: metadados,
           clientes_listagem_validada_em: valido ? new Date().toISOString() : null,
         })
@@ -143,60 +132,6 @@ export async function POST(request: NextRequest) {
         // IDs de cadastros locais, nunca retornos brutos do SGP.
         pessoa_ids: importacao.pessoaIds,
       });
-    }
-
-    if (acao === "iniciar_sincronizacao") {
-      if (!conexao.clientes_listagem_validada_em ||
-        conexao.clientes_mapeamento_json?.paginacao_confirmada !== true) {
-        throw new Error("Valide primeiro a listagem de clientes do SGP antes de importar a base completa.");
-      }
-      const insert = await supabase.from("integracao_clientes_execucoes")
-        .insert({ empresa_id: empresaId, integracao_id: integracaoId, origem: "manual", status: "pendente" })
-        .select("id").single();
-      if (insert.error) {
-        if (insert.error.code === "23505") throw new Error("Esta integração já possui uma sincronização em andamento.");
-        throw insert.error;
-      }
-      return NextResponse.json({ ok: true, execucao_id: insert.data.id, mensagem: "Sincronização enfileirada para execução." });
-    }
-
-    if (acao === "salvar_rotina") {
-      const nome = String(body?.nome || "Atualização de clientes").trim().slice(0, 100);
-      const horario = String(body?.horario_local || "07:00").trim();
-      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(horario)) throw new Error("Horário inválido.");
-      const frequencia = body?.frequencia === "semanal" ? "semanal" : "diaria";
-      const diaSemana = frequencia === "semanal" ? Number(body?.dia_semana ?? 1) : null;
-      if (diaSemana !== null && (!Number.isInteger(diaSemana) || diaSemana < 0 || diaSemana > 6)) {
-        throw new Error("Dia da semana inválido.");
-      }
-      const ativo = body?.ativo === true;
-      if (ativo && (!conexao.clientes_listagem_validada_em ||
-        conexao.clientes_mapeamento_json?.paginacao_confirmada !== true)) {
-        throw new Error("Valide a listagem paginada antes de ativar a rotina.");
-      }
-      const dados = {
-        empresa_id: empresaId, integracao_id: integracaoId,
-        nome: nome || "Atualização de clientes",
-        frequencia, horario_local: horario,
-        dia_semana: diaSemana,
-        ativo, atualizado_em: new Date().toISOString(),
-      };
-      const id = String(body?.id || "").trim();
-      const query = id
-        ? supabase.from("integracao_clientes_rotinas").update(dados)
-          .eq("id", id).eq("empresa_id", empresaId).eq("integracao_id", integracaoId)
-        : supabase.from("integracao_clientes_rotinas").insert(dados);
-      const { data, error } = await query.select("id").single();
-      if (error) throw error;
-      return NextResponse.json({ ok: true, id: data.id });
-    }
-
-    if (acao === "excluir_rotina") {
-      const id = String(body?.id || "").trim();
-      const { error } = await supabase.from("integracao_clientes_rotinas")
-        .delete().eq("id", id).eq("empresa_id", empresaId).eq("integracao_id", integracaoId);
-      if (error) throw error;
-      return NextResponse.json({ ok: true });
     }
 
     throw new Error("Operação de integração não reconhecida.");

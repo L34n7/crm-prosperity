@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import styles from "./automacoes-api.module.css";
 import type { IntegracaoApi } from "./automation-catalog";
-import ExternalClientSync from "./ExternalClientSync";
 
 type Props = {
   podeGerenciar: boolean;
@@ -363,12 +362,6 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
           <div className={styles.externalEmpty}><Database size={33} /><h3>Nenhuma conexão cadastrada</h3><p>Cadastre uma API ou ERP para integrá-lo às automações.</p></div>
         ) : null}
       </div>
-
-      <ExternalClientSync
-        podeGerenciar={podeGerenciar}
-        onFeedback={onFeedback}
-        onError={onError}
-      />
 
       {modalAberto ? (
         <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => {
