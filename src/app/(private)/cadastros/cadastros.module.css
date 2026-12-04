@@ -735,3 +735,52 @@
     display: none;
   }
 }
+
+
+/* Filtros de integração com ERPs mapeados e campos do nicho. */
+.erpFilter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 200px;
+  font-size: 11px;
+  font-weight: 750;
+  color: var(--crm-text-muted);
+}
+.erpFilter select,
+.erpFiltersRow select,
+.erpFiltersRow input {
+  width: 100%;
+  min-height: 41px;
+  padding: 0 12px;
+  border: 1px solid var(--crm-border-input);
+  border-radius: 10px;
+  outline-color: var(--crm-primary);
+  background: var(--crm-surface-input);
+  color: var(--crm-text-strong);
+  font-size: 12px;
+}
+.erpFiltersRow {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 11px;
+  margin-bottom: 13px;
+}
+.erpFiltersRow label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 150px;
+  flex: 0 1 235px;
+  color: var(--crm-text-muted);
+  font-size: 11px;
+  font-weight: 750;
+}
+@media(max-width:720px) {
+  .erpFilter, .erpFiltersRow label {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .erpFiltersRow { padding: 0 8px; }
+}

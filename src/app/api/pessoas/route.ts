@@ -76,6 +76,9 @@ export async function GET(request: Request) {
     const pagina = getInteiro(searchParams.get("pagina"), 1, 1, 1_000_000);
     const limite = getInteiro(searchParams.get("limite"), 25, 1, 100);
     const busca = sanitizarBusca(searchParams.get("busca") ?? "");
+    const tipoPessoaFiltro = searchParams.get("tipo_pessoa");
+    const statusErp = sanitizarBusca(searchParams.get("status_erp") || "");
+    const planoErp = sanitizarBusca(searchParams.get("plano_erp") || "");
     let pessoaId = String(searchParams.get("pessoa_id") ?? "").trim();
     const contatoId = String(searchParams.get("contato_id") ?? "").trim();
     const exibirArquivados =
@@ -152,7 +155,9 @@ export async function GET(request: Request) {
             whatsapp_profile_name
           ),
           ${relacaoPaciente}
-        `,
+          ${nicho.codigo === "provedor_internet" && (statusErp || planoErp)
+            ? ", integracao_clientes_vinculos!inner (status_externo, plano_nome)" : ""}
+        ` as string,
         { count: "exact" }
       )
       .eq("empresa_id", usuario.empresa_id);
@@ -163,6 +168,13 @@ export async function GET(request: Request) {
 
     if (pessoaId) {
       query = query.eq("id", pessoaId);
+    }
+    if (tipoPessoaFiltro === "fisica" || tipoPessoaFiltro === "juridica") {
+      query = query.eq("tipo_pessoa", tipoPessoaFiltro);
+    }
+    if (nicho.codigo === "provedor_internet") {
+      if (statusErp) query = query.ilike("integracao_clientes_vinculos.status_externo", `%${statusErp}%`);
+      if (planoErp) query = query.ilike("integracao_clientes_vinculos.plano_nome", `%${planoErp}%`);
     }
 
     if (busca) {
@@ -195,7 +207,7 @@ export async function GET(request: Request) {
       },
       campos_padrao: getCamposPadraoNicho(nicho.codigo),
       campos_personalizados: camposPersonalizados,
-      pessoas: ((data ?? []) as PessoaQueryRow[]).map((pessoa) => {
+      pessoas: ((data ?? []) as unknown as PessoaQueryRow[]).map((pessoa) => {
         const { pacientes, ...dadosPessoa } = pessoa;
 
         return {
