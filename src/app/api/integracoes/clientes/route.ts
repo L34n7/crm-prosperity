@@ -67,12 +67,25 @@ export async function POST(request: NextRequest) {
 
     if (acao === "diagnostico") {
       const primeira = await listarPaginaClientes(conexao, { limite: 5 });
-      const segunda = primeira.recebidos === 5 ? await listarPaginaClientes(conexao, { offset: 5, limite: 5 }) : null;
-      const primeiroId = primeira.clientes[0]?.id || "";
-      const segundoId = segunda?.clientes[0]?.id || "";
-      const paginacaoConfirmada = primeira.recebidos < 5 ||
-        Boolean(segunda && (!segunda.recebidos || (primeiroId && segundoId && primeiroId !== segundoId)));
-      const valido = primeira.recebidos > 0 && primeira.clientes.length > 0 && paginacaoConfirmada;
+      // Sempre sondar a página seguinte, inclusive quando o SGP retorna menos
+      // registros que o limite solicitado, para não aceitar uma lista truncada.
+      const segunda = primeira.recebidos
+        ? await listarPaginaClientes(conexao, { offset: primeira.recebidos, limite: 5 })
+        : null;
+      const idsPrimeira = new Set(primeira.clientes.map((cliente) => cliente.id));
+      const segundaSemRepeticao = Boolean(
+        segunda && segunda.clientes.length === segunda.recebidos &&
+        segunda.clientes.every((cliente) => !idsPrimeira.has(cliente.id)),
+      );
+      const paginacaoConfirmada = Boolean(
+        segunda &&
+        (segunda.recebidos === 0
+          ? primeira.total === null || primeira.total <= primeira.recebidos
+          : segundaSemRepeticao),
+      );
+      const valido = primeira.recebidos > 0 &&
+        primeira.clientes.length === primeira.recebidos &&
+        paginacaoConfirmada;
       const metadados = {
         campos: primeira.chaves,
         campos_contato: primeira.chavesContatos,
