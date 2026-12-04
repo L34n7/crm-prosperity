@@ -40,7 +40,7 @@ export type PessoaCadastro = {
   estado: string | null;
   observacoes: string | null;
   dados_personalizados: Record<string, unknown>;
-  status: "ativo" | "inativo" | "arquivado";
+  status: "ativo" | "inativo" | "cancelado" | "suspenso" | "bloqueado" | "pendente" | "arquivado";
   integracao_clientes_vinculos?: Array<{
     integracao_id: string;
     status_externo: string | null;
@@ -54,7 +54,8 @@ export type PessoaCadastro = {
   }>;
   contatos: Array<{
     id: string;
-    telefone: string;
+    telefone: string | null;
+    email?: string | null;
     whatsapp_profile_name?: string | null;
   }>;
   paciente: {
@@ -95,7 +96,7 @@ type FormState = {
   cidade: string;
   estado: string;
   observacoes: string;
-  status: "ativo" | "inativo";
+  status: "ativo" | "inativo" | "cancelado" | "suspenso" | "bloqueado" | "pendente";
   telefones: string[];
   dados_personalizados: Record<string, unknown>;
   paciente: {
@@ -171,9 +172,9 @@ function criarFormPessoa(pessoa?: PessoaCadastro | null): FormState {
     cidade: pessoa.cidade ?? "",
     estado: pessoa.estado ?? "",
     observacoes: pessoa.observacoes ?? "",
-    status: pessoa.status === "inativo" ? "inativo" : "ativo",
+    status: pessoa.status === "arquivado" ? "inativo" : pessoa.status,
     telefones: [
-      ...(pessoa.contatos ?? []).map((contato) => contato.telefone),
+      ...(pessoa.contatos ?? []).map((contato) => contato.telefone).filter((telefone): telefone is string => Boolean(telefone)),
       "",
       "",
       "",
@@ -472,9 +473,20 @@ export default function PessoaCadastroModal({
             {editandoId ? (
               <label className={styles.field}>
                 <span>Status</span>
-                <select value={form.status} onChange={(event) => atualizarForm("status", event.target.value as FormState["status"])}>
+                <select value={form.status}
+                  disabled={Boolean(pessoa?.integracao_clientes_vinculos?.length)}
+                  title={pessoa?.integracao_clientes_vinculos?.length ? "O status é atualizado pelo ERP conectado." : ""}
+                  onChange={(event) => atualizarForm("status", event.target.value as FormState["status"])}>
                   <option value="ativo">Ativo</option>
                   <option value="inativo">Inativo</option>
+                  {pessoa?.integracao_clientes_vinculos?.length ? (
+                    <>
+                      <option value="cancelado">Cancelado</option>
+                      <option value="suspenso">Suspenso</option>
+                      <option value="bloqueado">Bloqueado</option>
+                      <option value="pendente">Pendente</option>
+                    </>
+                  ) : null}
                 </select>
               </label>
             ) : null}
@@ -506,7 +518,9 @@ export default function PessoaCadastroModal({
               <div className={styles.erpInfoGrid}>
                 {pessoa.integracao_clientes_vinculos.map((vinculo) => (
                   <div key={vinculo.integracao_id} className={styles.erpInfoCard}>
-                    <div><span>Situação no ERP</span><strong>{vinculo.status_externo || "Não informada"}</strong></div>
+                    <div><span>Status do cliente</span><strong>{
+                      pessoa.status.charAt(0).toUpperCase() + pessoa.status.slice(1)
+                    }</strong></div>
                     <div><span>Plano principal</span><strong>{vinculo.plano_nome || "Não informado"}</strong></div>
                     <div><span>Contrato principal</span><strong>{vinculo.contrato_referencia || "Não informado"}</strong></div>
                     {vinculo.integracao_clientes_contratos?.map((contrato) => (

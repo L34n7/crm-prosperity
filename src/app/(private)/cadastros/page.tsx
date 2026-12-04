@@ -179,7 +179,7 @@ export default function CadastrosPage() {
         paramsArquivados.set("tipo_pessoa", tipoPessoaFiltro);
       }
       if (nicho?.codigo === "provedor_internet") {
-        if (statusErpFiltro.trim()) paramsAtivos.set("status_erp", statusErpFiltro.trim());
+        if (statusErpFiltro.trim()) paramsAtivos.set("status_cliente", statusErpFiltro.trim());
         if (planoFiltro.trim()) paramsAtivos.set("plano_erp", planoFiltro.trim());
       }
 
@@ -430,15 +430,14 @@ export default function CadastrosPage() {
   }
 
   function renderPessoaCard(pessoa: Pessoa, arquivada = false) {
-    const contatos = pessoa.contatos || [];
+    const contatos = (pessoa.contatos || []).filter((contato) => Boolean(contato.telefone));
     const endereco = [pessoa.cidade, pessoa.estado].filter(Boolean).join(" / ");
     const vinculo = (pessoa.integracao_clientes_vinculos || [])[0];
     const nomeIntegracao = integracoesClientes.find((item) =>
       item.id === vinculo?.integracao_id
     )?.nome || "ERP vinculado";
-    const status = arquivada ? "Arquivado" : pessoa.status === "inativo" ? "Inativo" : "Ativo";
-    const statusErp = vinculo?.status_externo || "";
-    const situacaoErpCritica = /cancelad|suspens|bloquead|inativ/i.test(statusErp);
+    const status = arquivada ? "Arquivado" :
+      pessoa.status.charAt(0).toLocaleUpperCase("pt-BR") + pessoa.status.slice(1);
     const contratos = vinculo?.integracao_clientes_contratos || [];
 
     return (
@@ -454,13 +453,7 @@ export default function CadastrosPage() {
               </span>
               <span className={[styles.personStatus,
                 status === "Ativo" ? styles.personStatusActive : styles.personStatusInactive
-              ].join(" ")}>{`CRM: ${status}`}</span>
-              {statusErp ? (
-                <span className={[styles.personStatus, situacaoErpCritica
-                  ? styles.personStatusErpInactive : styles.personStatusErpActive].join(" ")}>
-                  ERP: {statusErp}
-                </span>
-              ) : null}
+              ].join(" ")}>{status}</span>
               {ehSaude && pessoa.paciente?.numero_prontuario ? (
                 <span className={styles.recordBadge}>
                   Prontuário {pessoa.paciente.numero_prontuario}
@@ -668,12 +661,20 @@ export default function CadastrosPage() {
                 </label>
                 {nicho?.codigo === "provedor_internet" ? (
                   <>
-                    <label>Situação no ERP
-                      <input value={statusErpFiltro} onChange={(event) => {
+                    <label>Status do cliente
+                      <select value={statusErpFiltro} onChange={(event) => {
                         setPagina(1);
                         setPaginaArquivados(1);
                         setStatusErpFiltro(event.target.value);
-                      }} placeholder="Ex.: ativo" />
+                      }}>
+                        <option value="">Todos os status</option>
+                        <option value="ativo">Ativo</option>
+                        <option value="inativo">Inativo</option>
+                        <option value="cancelado">Cancelado</option>
+                        <option value="suspenso">Suspenso</option>
+                        <option value="bloqueado">Bloqueado</option>
+                        <option value="pendente">Pendente</option>
+                      </select>
                     </label>
                     <label>Plano de internet
                       <input value={planoFiltro} onChange={(event) => {

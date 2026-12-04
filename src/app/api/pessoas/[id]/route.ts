@@ -253,6 +253,13 @@ export async function PUT(
       );
     }
 
+    const { data: erpVinculo, error: erpErro } = await supabase
+      .from("integracao_clientes_vinculos")
+      .select("id")
+      .eq("empresa_id", usuario.empresa_id)
+      .eq("pessoa_id", id).limit(1).maybeSingle();
+    if (erpErro) throw erpErro;
+    const statusProtegido = Boolean(erpVinculo);
     const dados = {
       tipo_pessoa:
         body?.tipo_pessoa === "juridica" ? "juridica" : "fisica",
@@ -271,7 +278,10 @@ export async function PUT(
       estado: String(body?.estado ?? "").trim(),
       observacoes: String(body?.observacoes ?? "").trim(),
       dados_personalizados: dadosPersonalizados,
-      status: body?.status === "inativo" ? "inativo" : "ativo",
+      // Cadastros sincronizados recebem o status do ERP, não do formulário manual.
+      status: statusProtegido
+        ? antes.status
+        : body?.status === "inativo" ? "inativo" : "ativo",
     };
     const paciente =
       nicho.grupo === "saude"
@@ -298,7 +308,9 @@ export async function PUT(
         p_pessoa_id: id,
         p_dados: dados,
         p_paciente: paciente,
-        p_contatos: telefones.map((telefone) => ({ telefone })),
+        p_contatos: telefones.length
+          ? telefones.map((telefone) => ({ telefone, email: dados.email || null }))
+          : dados.email ? [{ email: dados.email }] : [],
       }
     );
 

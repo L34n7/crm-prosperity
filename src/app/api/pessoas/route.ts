@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     const limite = getInteiro(searchParams.get("limite"), 25, 1, 100);
     const busca = sanitizarBusca(searchParams.get("busca") ?? "");
     const tipoPessoaFiltro = searchParams.get("tipo_pessoa");
-    const statusErp = sanitizarBusca(searchParams.get("status_erp") || "");
+    const statusCliente = sanitizarBusca(searchParams.get("status_cliente") || "").toLowerCase();
     const planoErp = sanitizarBusca(searchParams.get("plano_erp") || "");
     let pessoaId = String(searchParams.get("pessoa_id") ?? "").trim();
     const contatoId = String(searchParams.get("contato_id") ?? "").trim();
@@ -155,7 +155,7 @@ export async function GET(request: Request) {
             whatsapp_profile_name
           ),
           ${relacaoPaciente}
-          ${nicho.codigo === "provedor_internet" && (statusErp || planoErp)
+          ${nicho.codigo === "provedor_internet" && planoErp
             ? ", integracao_clientes_vinculos!inner (integracao_id, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"
             : ", integracao_clientes_vinculos (integracao_id, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"}
         ` as string,
@@ -174,7 +174,9 @@ export async function GET(request: Request) {
       query = query.eq("tipo_pessoa", tipoPessoaFiltro);
     }
     if (nicho.codigo === "provedor_internet") {
-      if (statusErp) query = query.ilike("integracao_clientes_vinculos.status_externo", `%${statusErp}%`);
+      if (["ativo","inativo","cancelado","suspenso","bloqueado","pendente"].includes(statusCliente)) {
+        query = query.eq("status", statusCliente);
+      }
       if (planoErp) query = query.ilike("integracao_clientes_vinculos.plano_nome", `%${planoErp}%`);
     }
 
