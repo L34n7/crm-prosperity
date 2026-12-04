@@ -1316,7 +1316,7 @@ export async function PATCH(request: Request) {
       timezone: String(janelaBruta.timezone || "America/Sao_Paulo"),
     };
     if (janelaFollowup.ativo) {
-      const horaValida = /^([01]\\d|2[0-3]):[0-5]\\d$/;
+      const horaValida = /^([01]\d|2[0-3]):[0-5]\d$/;
       let fusoValido = true;
       try { new Intl.DateTimeFormat("pt-BR", { timeZone: janelaFollowup.timezone }); }
       catch { fusoValido = false; }

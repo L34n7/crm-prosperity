@@ -76,8 +76,8 @@ function minutosLocais(instanteMs: number, timezone: string): number {
 function limitesDaJanela(janela: JanelaEnvioFollowup | null | undefined) {
   if (!janela?.ativo) return null;
   const inicio = String(janela.inicio || ""), fim = String(janela.fim || "");
-  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(inicio) ||
-      !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(fim)) return null;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inicio) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(fim)) return null;
   const inicioMin = Number(inicio.slice(0,2)) * 60 + Number(inicio.slice(3));
   const fimMin = Number(fim.slice(0,2)) * 60 + Number(fim.slice(3));
   if (fimMin <= inicioMin) return null;
