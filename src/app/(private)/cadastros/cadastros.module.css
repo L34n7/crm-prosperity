@@ -1062,3 +1062,230 @@
   padding-top: 9px;
 }
 @media (max-width: 640px) { .erpInfoCard { grid-template-columns: 1fr; } }
+
+/* Ficha do cliente: cards navegáveis e duas abas nativas no mesmo modal. */
+.personCard { cursor: pointer; }
+.personCard:focus-visible {
+  outline: 3px solid var(--crm-primary-border);
+  outline-offset: 3px;
+  border-color: var(--crm-primary-strong);
+}
+.cadastroTabs {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--crm-border);
+  background: var(--crm-surface);
+}
+.cadastroTabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 0 17px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--crm-text-muted);
+  font-size: 13px;
+  font-weight: 760;
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+.cadastroTabs button:hover {
+  color: var(--crm-primary-text);
+  background: var(--crm-primary-soft);
+}
+.cadastroTabs button:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: -3px;
+}
+.cadastroTabs .cadastroTabActive {
+  color: var(--crm-primary-text);
+}
+.cadastroTabs .cadastroTabActive::after {
+  position: absolute;
+  content: "";
+  bottom: 0;
+  left: 14px;
+  right: 14px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--crm-primary-strong);
+}
+.cadastroReadonly :is(input, select, textarea):disabled {
+  opacity: 1;
+  color: var(--crm-text-strong);
+  -webkit-text-fill-color: var(--crm-text-strong);
+  background: var(--crm-surface-soft);
+  cursor: default;
+}
+.financialView {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 24px;
+}
+.financialIntro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 19px;
+  border: 1px solid var(--crm-primary-border);
+  border-radius: 17px;
+  background: var(--crm-primary-soft);
+}
+.financialIntroIcon,
+.financialContractIcon,
+.financialEmptyIcon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--crm-primary-text);
+  background: var(--crm-surface);
+}
+.financialIntroIcon {
+  width: 46px;
+  height: 46px;
+}
+.financialIntro h3 {
+  margin: 0 0 5px;
+  font-size: 17px;
+  color: var(--crm-text-strong);
+  font-weight: 800;
+}
+.financialIntro p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--crm-text-muted);
+  line-height: 1.6;
+}
+.financialSection {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.financialSectionTitle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--crm-primary-text);
+}
+.financialSectionTitle h4 {
+  margin: 0 0 3px;
+  color: var(--crm-text-strong);
+  font-size: 14px;
+  font-weight: 800;
+}
+.financialSectionTitle span {
+  font-size: 11px;
+  color: var(--crm-text-muted);
+}
+.financialContracts {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.financialContract {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid var(--crm-border);
+  background: var(--crm-surface);
+  border-radius: 13px;
+}
+.financialContractIcon {
+  width: 40px;
+  height: 40px;
+  background: var(--crm-surface-soft);
+}
+.financialContractInfo {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.financialContractInfo strong {
+  color: var(--crm-text-strong);
+  font-size: 13px;
+  font-weight: 790;
+  overflow-wrap: anywhere;
+}
+.financialContractInfo span {
+  font-size: 12px;
+  color: var(--crm-text-muted);
+  overflow-wrap: anywhere;
+}
+.financialStatus {
+  flex: 0 0 auto;
+  max-width: 42%;
+  padding: 6px 10px;
+  border: 1px solid var(--crm-border-soft);
+  background: var(--crm-surface-soft);
+  color: var(--crm-text);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 760;
+  overflow-wrap: anywhere;
+}
+.financialQuiet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border: 1px dashed var(--crm-border-strong);
+  border-radius: 13px;
+  background: var(--crm-surface-soft);
+  color: var(--crm-text-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.financialEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 29px 24px;
+  gap: 12px;
+  border: 1px dashed var(--crm-border-strong);
+  border-radius: 16px;
+  background: var(--crm-surface-soft);
+  text-align: center;
+}
+.financialEmptyIcon {
+  width: 52px;
+  height: 52px;
+  background: var(--crm-primary-soft);
+}
+.financialEmpty strong {
+  color: var(--crm-text-strong);
+  font-size: 14px;
+  font-weight: 800;
+}
+.financialEmpty p {
+  margin: 0;
+  max-width: 540px;
+  color: var(--crm-text-muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.financialEmpty > span {
+  font-size: 11px;
+  color: var(--crm-primary-text);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .cadastroTabs { padding: 0 12px; }
+  .cadastroTabs button { flex: 1; min-height: 49px; }
+  .financialView { padding: 17px; gap: 18px; }
+  .financialIntro { padding: 15px; }
+  .financialContract { flex-wrap: wrap; }
+  .financialStatus { max-width: 100%; }
+  .financialEmpty { padding: 23px 15px; }
+}

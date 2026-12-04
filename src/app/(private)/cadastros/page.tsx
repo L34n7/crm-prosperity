@@ -14,7 +14,7 @@ import {
   Filter,
   Mail,
   MapPin,
-  Pencil,
+  Eye,
   Phone,
   Plus,
   Search,
@@ -297,7 +297,7 @@ export default function CadastrosPage() {
     setModalCadastro(true);
   }
 
-  function abrirEdicao(pessoa: Pessoa) {
+  function abrirCadastro(pessoa: Pessoa) {
     setPessoaEditando(pessoa);
     setErro("");
     setModalCadastro(true);
@@ -442,7 +442,18 @@ export default function CadastrosPage() {
 
     return (
       <article key={pessoa.id}
-        className={[styles.personCard, arquivada && styles.archivedCard].filter(Boolean).join(" ")}>
+        className={[styles.personCard, arquivada && styles.archivedCard].filter(Boolean).join(" ")}
+        role="button"
+        tabIndex={0}
+        aria-label={`Exibir cadastro de ${pessoa.nome}`}
+        onClick={() => abrirCadastro(pessoa)}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            abrirCadastro(pessoa);
+          }
+        }}>
         <div className={styles.personCardTop}>
           <div className={styles.avatar} aria-hidden="true">{getIniciais(pessoa.nome)}</div>
           <div className={styles.personHeading}>
@@ -465,7 +476,7 @@ export default function CadastrosPage() {
             {arquivada ? (
               podeArquivar ? (
                 <button type="button" className={styles.restoreButton}
-                  onClick={() => void desarquivarPessoa(pessoa)}
+                  onClick={(event) => { event.stopPropagation(); void desarquivarPessoa(pessoa); }}
                   disabled={desarquivandoId === pessoa.id}>
                   <ArchiveRestore size={16} />
                   {desarquivandoId === pessoa.id ? "Desarquivando..." : "Restaurar"}
@@ -473,13 +484,13 @@ export default function CadastrosPage() {
               ) : null
             ) : (
               <>
-                {podeEditar ? (
-                  <button type="button" title="Editar cadastro" aria-label={"Editar " + pessoa.nome}
-                    onClick={() => abrirEdicao(pessoa)}><Pencil size={16} /></button>
-                ) : null}
+                <button type="button" title="Exibir cadastro" aria-label={"Exibir " + pessoa.nome}
+                  onClick={(event) => { event.stopPropagation(); abrirCadastro(pessoa); }}>
+                  <Eye size={16} />
+                </button>
                 {podeArquivar ? (
                   <button type="button" title="Arquivar cadastro" aria-label={"Arquivar " + pessoa.nome}
-                    onClick={() => solicitarArquivamento(pessoa)}><Archive size={16} /></button>
+                    onClick={(event) => { event.stopPropagation(); solicitarArquivamento(pessoa); }}><Archive size={16} /></button>
                 ) : null}
               </>
             )}
@@ -791,7 +802,7 @@ export default function CadastrosPage() {
         ehSaude={ehSaude}
         camposPadrao={camposPadrao}
         camposPersonalizados={camposPersonalizados}
-        podeSalvar={pessoaEditando ? podeEditar : podeCriar}
+        podeSalvar={pessoaEditando ? podeEditar && pessoaEditando.status !== "arquivado" : podeCriar}
         podePersonalizar={podePersonalizar}
         onOpenCampos={() => setModalCampos(true)}
         onClose={() => setModalCadastro(false)}

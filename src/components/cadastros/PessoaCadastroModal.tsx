@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { UserRound, X } from "lucide-react";
+import { Pencil, UserRound, Wallet, X } from "lucide-react";
+import PessoaFinanceiroTab from "./PessoaFinanceiroTab";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
 
 export type CampoCadastroPessoa = {
@@ -234,6 +235,8 @@ export default function PessoaCadastroModal({
   const [form, setForm] = useState<FormState>(FORM_INICIAL);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
+  const [abaAtiva, setAbaAtiva] = useState<"cadastro" | "financeiro">("cadastro");
+  const [modoEdicao, setModoEdicao] = useState(false);
   const editandoId = pessoa?.id ?? null;
   const camposDinamicos = useMemo(
     () => [...camposPadrao, ...camposPersonalizados],
@@ -243,6 +246,8 @@ export default function PessoaCadastroModal({
   useEffect(() => {
     if (!aberto) return;
     setForm(pessoa ? criarFormPessoa(pessoa) : criarFormContato(contatoInicial));
+    setAbaAtiva("cadastro");
+    setModoEdicao(!pessoa);
     setErro("");
   }, [aberto, contatoInicial, pessoa]);
 
@@ -352,7 +357,7 @@ export default function PessoaCadastroModal({
   }
 
   async function salvarCadastro() {
-    if (!podeSalvar) return;
+    if (!podeSalvar || !modoEdicao || abaAtiva !== "cadastro") return;
     if (!form.nome.trim()) {
       setErro("Informe o nome.");
       return;
@@ -384,6 +389,16 @@ export default function PessoaCadastroModal({
     }
   }
 
+  function cancelarEdicao() {
+    if (!pessoa) {
+      onClose();
+      return;
+    }
+    setForm(criarFormPessoa(pessoa));
+    setErro("");
+    setModoEdicao(false);
+  }
+
   if (!aberto) return null;
 
   return (
@@ -398,12 +413,10 @@ export default function PessoaCadastroModal({
         <header className={styles.modalHeader}>
           <div>
             <span className={styles.eyebrow}>
-              {editandoId ? (podeSalvar ? "Editar cadastro" : "Visualizar cadastro") : "Novo cadastro"}
+              {editandoId ? "Ficha do cadastro" : "Novo cadastro"}
             </span>
             <h2 id="cadastro-pessoa-modal-titulo">
-              {editandoId
-                ? `${podeSalvar ? "Editar" : "Visualizar"} ${tituloSingular}`
-                : `Cadastrar ${tituloSingular}`}
+              {`Cadastro ${tituloSingular.toLowerCase()}`}
             </h2>
           </div>
           <button type="button" onClick={onClose} disabled={salvando} aria-label="Fechar cadastro">
@@ -411,10 +424,35 @@ export default function PessoaCadastroModal({
           </button>
         </header>
 
+        {editandoId ? (
+          <div className={styles.cadastroTabs} role="tablist" aria-label="Informações do cadastro">
+            <button type="button" role="tab"
+              id="cadastro-aba-dados"
+              aria-selected={abaAtiva === "cadastro"}
+              aria-controls="cadastro-conteudo-dados"
+              className={abaAtiva === "cadastro" ? styles.cadastroTabActive : ""}
+              onClick={() => setAbaAtiva("cadastro")}>
+              <UserRound size={17} /> Cadastro
+            </button>
+            <button type="button" role="tab"
+              id="cadastro-aba-financeiro"
+              aria-selected={abaAtiva === "financeiro"}
+              aria-controls="cadastro-conteudo-financeiro"
+              className={abaAtiva === "financeiro" ? styles.cadastroTabActive : ""}
+              onClick={() => setAbaAtiva("financeiro")}>
+              <Wallet size={17} /> Financeiro
+            </button>
+          </div>
+        ) : null}
+
         <div className={styles.modalScroll}>
+          {abaAtiva === "cadastro" ? (
           <fieldset
-            className={`${styles.modalBody} ${styles.modalFieldset}`}
-            disabled={!podeSalvar || salvando}
+            id="cadastro-conteudo-dados"
+            role="tabpanel"
+            aria-labelledby={editandoId ? "cadastro-aba-dados" : undefined}
+            className={`${styles.modalBody} ${styles.modalFieldset} ${!modoEdicao ? styles.cadastroReadonly : ""}`}
+            disabled={!podeSalvar || !modoEdicao || salvando}
           >
           <div className={styles.sectionTitle}>
             <UserRound size={18} />
@@ -606,27 +644,37 @@ export default function PessoaCadastroModal({
 
           {erro ? <div className={styles.error}>{erro}</div> : null}
           </fieldset>
+          ) : pessoa ? (
+            <div id="cadastro-conteudo-financeiro" role="tabpanel"
+              aria-labelledby="cadastro-aba-financeiro">
+              <PessoaFinanceiroTab pessoa={pessoa} tituloSingular={tituloSingular} />
+            </div>
+          ) : null}
         </div>
 
         <footer className={styles.modalFooter}>
           <div className={styles.modalFooterStart}>
-            {podeSalvar && podePersonalizar && onOpenCampos ? (
+            {abaAtiva === "cadastro" && modoEdicao && podeSalvar && podePersonalizar && onOpenCampos ? (
               <button type="button" className={styles.subtleButton} onClick={onOpenCampos}>+ Campo</button>
             ) : null}
           </div>
           <div className={styles.modalFooterActions}>
-            <button type="button" className={styles.secondaryButton} onClick={onClose} disabled={salvando}>
-              {podeSalvar ? "Cancelar" : "Fechar"}
+            <button type="button" className={styles.secondaryButton}
+              onClick={modoEdicao ? cancelarEdicao : onClose} disabled={salvando}>
+              {modoEdicao ? (editandoId ? "Cancelar edição" : "Cancelar") : "Fechar"}
             </button>
-            {podeSalvar ? (
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={() => void salvarCadastro()}
-                disabled={salvando}
-              >
-                {salvando ? "Salvando..." : "Salvar cadastro"}
-              </button>
+            {abaAtiva === "cadastro" && podeSalvar ? (
+              modoEdicao ? (
+                <button type="button" className={styles.primaryButton}
+                  onClick={() => void salvarCadastro()} disabled={salvando}>
+                  {salvando ? "Salvando..." : "Salvar cadastro"}
+                </button>
+              ) : (
+                <button type="button" className={styles.primaryButton}
+                  onClick={() => { setErro(""); setModoEdicao(true); }}>
+                  <Pencil size={16} /> Editar
+                </button>
+              )
             ) : null}
           </div>
         </footer>
