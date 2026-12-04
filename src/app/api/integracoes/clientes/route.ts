@@ -109,10 +109,20 @@ export async function POST(request: NextRequest) {
         limite: 20,
         ...(porDocumento ? { cpfcnpj: doc } : { nome: consulta }),
       });
-      const importacao = await importarClientes(empresaId, integracaoId, pagina.clientes);
+      // Algumas instalações ignoram filtros opcionais de listagem.
+      // Nunca importar registros que não correspondam à pesquisa do usuário.
+      const normalizar = (valor: string) => valor.normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
+      const nomePesquisa = normalizar(consulta);
+      const correspondentes = pagina.clientes.filter((cliente) =>
+        porDocumento
+          ? cliente.documento === doc
+          : normalizar(cliente.nome).includes(nomePesquisa),
+      );
+      const importacao = await importarClientes(empresaId, integracaoId, correspondentes);
       return NextResponse.json({
         ok: true,
-        encontrados: pagina.recebidos,
+        encontrados: correspondentes.length,
         cadastrados: importacao.criados,
         atualizados: importacao.atualizados,
         ignorados: importacao.ignorados,
