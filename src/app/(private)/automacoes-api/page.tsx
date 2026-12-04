@@ -298,7 +298,10 @@ export default function AutomacoesApiPage() {
                         <div className={styles.routineTags}><span><Database size={14} />{categoriaLabel(rotina.categoria)}</span><span><Zap size={14} />{rotina.acoes.length} ação{rotina.acoes.length === 1 ? "" : "ões"}</span></div>
                       </div>
                     </div>
-                    <div className={styles.routineSchedule}><span>Quando</span><strong>{gatilhoLabel(rotina.gatilhos[0])}</strong><small>{rotina.condicoes.length ? `${rotina.condicoes.length} condição(ões)` : "Sem condição"}</small></div>
+                    <div className={styles.routineSchedule}><span>Quando</span><strong>{gatilhoLabel(rotina.gatilhos[0])}</strong><small>{rotina.gatilhos[0]?.evento === "integracao.agendamento" &&
+  rotina.acoes.some((acao) => acao.tipo_acao === "integracao.sincronizar_clientes")
+    ? `${rotina.gatilhos[0]?.configuracao_json?.frequencia === "semanal" ? "Semanal" : "Todos os dias"} às ${String(rotina.gatilhos[0]?.configuracao_json?.horario_local || "07:00")}`
+    : rotina.condicoes.length ? `${rotina.condicoes.length} condição(ões)` : "Sem condição"}</small></div>
                     <div className={styles.routineResult}><span>Execuções</span><strong>{rotina.metricas.execucoes_30_dias} em 30 dias</strong><small>{rotina.metricas.erros_30_dias ? `${rotina.metricas.erros_30_dias} com erro` : "Sem falhas registradas"}</small></div>
                     <div className={styles.routineActions}>
                       <button title="Ver execuções" onClick={() => setRotinaExecucoes(rotina)}><ListChecks size={17} /></button>

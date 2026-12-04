@@ -70,7 +70,7 @@ function AcaoIcon({ tipo }: { tipo: string }) {
   if (tipo === "contato.adicionar_etiqueta") return <Tag size={18} />;
   if (tipo === "conversa.transferir_setor") return <GitBranch size={18} />;
   if (tipo === "agenda.atualizar_status") return <CalendarClock size={18} />;
-  if (tipo === "integracao.consultar_api") return <Database size={18} />;
+  if (tipo === "integracao.consultar_api" || tipo === "integracao.sincronizar_clientes") return <Database size={18} />;
   if (tipo === "integracao.enviar_webhook") return <Database size={18} />;
   if (tipo === "aguardar") return <CalendarClock size={18} />;
   return <Zap size={18} />;
