@@ -28,6 +28,7 @@ import {
   type ContextoNichoFerramenta,
 } from "@/lib/agentes-ia/ferramentas-por-nicho";
 import HorarioAtendimentoEditor from "@/components/agentes-ia/HorarioAtendimentoEditor";
+import { FUSOS_HORARIOS_AMERICA_LATINA } from "@/lib/agentes-ia/horario-atendimento";
 import AgenteTesteModal from "./components/AgenteTesteModal";
 import LeituraArquivoFerramentaModal from "./components/LeituraArquivoFerramentaModal";
 import ConhecimentoEditorModal from "./components/ConhecimentoEditorModal";
@@ -92,6 +93,8 @@ type TransferenciaFallback = {
   atendente_id: string | null;
   incluir_administradores_distribuicao: boolean;
   mensagem: string;
+  mensagem_pre_transferencia?: string;
+  mensagem_pos_transferencia?: string;
 };
 
 type RegraConsumo = {
@@ -419,6 +422,13 @@ function normalizarAgente(
   clone.metadata_json = {
     ...metadata,
     followup_inatividade: normalizarFollowupInatividade(metadata.followup_inatividade),
+    followup_janela_envio: {
+      ativo: false, inicio: "09:00", fim: "20:00", timezone: "America/Sao_Paulo",
+      ...(metadata.followup_janela_envio && typeof metadata.followup_janela_envio === "object"
+        ? metadata.followup_janela_envio as Record<string, unknown> : {}),
+    },
+    followup_fallback_textos: Array.isArray(metadata.followup_fallback_textos)
+      ? metadata.followup_fallback_textos : [],
     delay_dinamico: normalizarDelayDinamico(metadata.delay_dinamico),
     tamanho_mensagens: normalizarTamanhoMensagens(metadata.tamanho_mensagens),
   };
@@ -577,6 +587,18 @@ export default function AgentesIaPage() {
     [editor?.metadata_json]
   );
 
+  const janelaFollowup = {
+    ativo: false, inicio: "09:00", fim: "20:00", timezone: "America/Sao_Paulo",
+    ...(editor?.metadata_json?.followup_janela_envio && typeof editor.metadata_json.followup_janela_envio === "object"
+      ? editor.metadata_json.followup_janela_envio as Record<string, unknown> : {}),
+  };
+  const fallbackTextosFollowup = Array.isArray(editor?.metadata_json?.followup_fallback_textos)
+    ? editor.metadata_json.followup_fallback_textos as string[] : [];
+  const configTransferir = editor?.ferramentas?.find((item) => item.tipo === "transferir_humano")?.config_json || {};
+  const mensagensTransferencia = {
+    antes: String(configTransferir.mensagem_pre_transferencia ?? transferencia.mensagem_pre_transferencia ?? ""),
+    depois: String(configTransferir.mensagem_pos_transferencia ?? transferencia.mensagem_pos_transferencia ?? ""),
+  };
   const delayDinamico = normalizarDelayDinamico(editor?.metadata_json?.delay_dinamico);
 
   const todosFluxosEconomico = (editor?.fluxos_ids || []).length === 0;
@@ -744,6 +766,56 @@ export default function AgentesIaPage() {
           )
         : [...atual.ferramentas, { tipo, ativo: true, config_json: { [chave]: valor } }];
       return { ...atual, ferramentas: proxima };
+    });
+  }
+
+  function atualizarMensagensTransferencia(
+    chave: "mensagem_pre_transferencia" | "mensagem_pos_transferencia", valor: string,
+  ) {
+    setEditor((atual) => {
+      if (!atual) return atual;
+      return {
+        ...atual,
+        fallback_transferencia_json: {
+          ...TRANSFERENCIA_PADRAO, ...(atual.fallback_transferencia_json || {}), [chave]: valor,
+        },
+        ferramentas: atual.ferramentas.map((item) =>
+          item.tipo === "transferir_humano"
+            ? { ...item, config_json: { ...(item.config_json || {}), [chave]: valor } }
+            : item
+        ),
+      };
+    });
+  }
+
+  function atualizarJanelaFollowup(chave: "ativo" | "inicio" | "fim" | "timezone", valor: string | boolean) {
+    setEditor((atual) => {
+      if (!atual) return atual;
+      const anterior = atual.metadata_json?.followup_janela_envio &&
+        typeof atual.metadata_json.followup_janela_envio === "object"
+        ? atual.metadata_json.followup_janela_envio as Record<string, unknown> : {};
+      return {
+        ...atual,
+        metadata_json: { ...(atual.metadata_json || {}),
+          followup_janela_envio: {
+            ativo: false, inicio: "09:00", fim: "20:00", timezone: "America/Sao_Paulo",
+            ...anterior, [chave]: valor,
+          },
+        },
+      };
+    });
+  }
+
+  function atualizarFallbackFollowup(indice: number, valor: string) {
+    setEditor((atual) => {
+      if (!atual) return atual;
+      const anteriores = Array.isArray(atual.metadata_json?.followup_fallback_textos)
+        ? [...atual.metadata_json.followup_fallback_textos] as string[] : [];
+      anteriores[indice] = valor;
+      return {
+        ...atual,
+        metadata_json: { ...(atual.metadata_json || {}), followup_fallback_textos: anteriores },
+      };
     });
   }
 
@@ -974,6 +1046,8 @@ export default function AgentesIaPage() {
           tamanho_mensagens: normalizarTamanhoMensagens(editor.metadata_json?.tamanho_mensagens),
           delay_dinamico: delayDinamico,
           followup_inatividade: followupInatividade,
+          followup_janela_envio: janelaFollowup,
+          followup_fallback_textos: fallbackTextosFollowup,
           modo_atendimento: editor.modo_atendimento,
           fluxos_ids: editor.fluxos_ids || [],
           fallback_exclusivo: editor.fallback_exclusivo === true,
@@ -1666,6 +1740,53 @@ export default function AgentesIaPage() {
                         setErro("");
                       }}
                     />
+                    {followupInatividade.ativo && (
+                      <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
+                        <label className={styles.checkRow}>
+                          <input type="checkbox" checked={janelaFollowup.ativo === true}
+                            onChange={(event) => atualizarJanelaFollowup("ativo", event.target.checked)} />
+                          <span>
+                            <strong>Restringir horário dos follow-ups</strong>
+                            <small>Adia envios fora do período permitido. Cancela se ultrapassar a janela de 24 horas do WhatsApp.</small>
+                          </span>
+                        </label>
+                        {janelaFollowup.ativo === true && (
+                          <div className={styles.formGrid}>
+                            <label className={styles.field}>
+                              <span>Início</span>
+                              <input type="time" value={String(janelaFollowup.inicio || "09:00")}
+                                onChange={(event) => atualizarJanelaFollowup("inicio", event.target.value)} />
+                            </label>
+                            <label className={styles.field}>
+                              <span>Fim</span>
+                              <input type="time" value={String(janelaFollowup.fim || "20:00")}
+                                onChange={(event) => atualizarJanelaFollowup("fim", event.target.value)} />
+                            </label>
+                            <label className={styles.field}>
+                              <span>Fuso horário</span>
+                              <select value={String(janelaFollowup.timezone || "America/Sao_Paulo")}
+                                onChange={(event) => atualizarJanelaFollowup("timezone", event.target.value)}>
+                                {FUSOS_HORARIOS_AMERICA_LATINA.map((fuso) => (
+                                  <option key={fuso.value} value={fuso.value}>{fuso.label}</option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        )}
+                        {followupInatividade.etapas.slice(0, followupInatividade.tentativas).map((etapa, indice) =>
+                          etapa.tipo === "ia" ? (
+                            <label className={styles.field} key={indice}>
+                              <span>Mensagem alternativa da {indice + 1}ª retomada (opcional)</span>
+                              <textarea rows={2} maxLength={900}
+                                value={fallbackTextosFollowup[indice] || ""}
+                                placeholder="Usada se a IA não conseguir gerar uma retomada válida."
+                                onChange={(event) => atualizarFallbackFollowup(indice, event.target.value)} />
+                              <small className={styles.fieldHint}>Pode deixar em branco. A mensagem deve ser compatível com o negócio.</small>
+                            </label>
+                          ) : null
+                        )}
+                      </div>
+                    )}
                   </section>
 
                   <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
@@ -2041,7 +2162,7 @@ export default function AgentesIaPage() {
                         )}
 
                       <label className={styles.field}>
-                        <span>Mensagem antes da transferência · opcional</span>
+                        <span>Mensagem padrão de contingência (se não houver confirmação personalizada)</span>
                         <textarea
                           rows={3}
                           value={transferencia.mensagem}
@@ -2051,7 +2172,7 @@ export default function AgentesIaPage() {
                           placeholder={MENSAGEM_TRANSFERENCIA_PADRAO}
                         />
                         <small className={styles.fieldHint}>
-                          Você pode apagar o texto para transferir sem enviar mensagem ao cliente. Esta mensagem não entra no contexto normal da IA; só é usada na contingência.
+                          Você pode apagar o texto para transferir sem enviar mensagem ao cliente. Usada somente na contingência, depois da transferência, quando a confirmação personalizada estiver vazia.
                         </small>
                       </label>
                     </>
@@ -2087,6 +2208,61 @@ export default function AgentesIaPage() {
                       Quando um humano assume a conversa, o agente é bloqueado. O saldo oficial de tokens é revalidado antes do processamento da IA.
                     </span>
                   </div>
+                </section>
+
+                <section className={styles.panel}>
+                  <div className={styles.panelTitle}>
+                    <MessageCircle size={18} />
+                    <div>
+                      <h3>Mensagens das transferências</h3>
+                      <p>Personalize o convite anterior ao encaminhamento e a confirmação posterior. Aplicável também à transferência prioritária e à contingência.</p>
+                    </div>
+                  </div>
+                  <div className={styles.formGrid}>
+                    <label className={styles.field}>
+                      <span>Mensagem antes da transferência</span>
+                      <textarea rows={3} maxLength={1500}
+                        value={mensagensTransferencia.antes}
+                        placeholder="Convide o cliente para suas novidades, se desejar."
+                        onChange={(event) => atualizarMensagensTransferencia("mensagem_pre_transferencia", event.target.value)} />
+                    </label>
+                    <label className={styles.field}>
+                      <span>Confirmação após a transferência</span>
+                      <textarea rows={3} maxLength={320}
+                        value={mensagensTransferencia.depois}
+                        placeholder="Atendimento encaminhado! Nossa equipe continuará por aqui."
+                        onChange={(event) => atualizarMensagensTransferencia("mensagem_pos_transferencia", event.target.value)} />
+                    </label>
+                  </div>
+                  <small className={styles.fieldHint}>
+                    Configuração individual de cada agente. A confirmação só é enviada após a atribuição ao humano.
+                  </small>
+                  {ferramentaAtiva("transferir_humano") && Boolean(configTransferir.setor_id) && (
+                    <div className={styles.formGrid} style={{ marginTop: 12 }}>
+                      <label className={styles.field}>
+                        <span>Estratégia da ferramenta Transferir</span>
+                        <select value={String(configTransferir.estrategia_transferencia || "fila_setor")}
+                          onChange={(event) => atualizarConfigFerramenta("transferir_humano", "estrategia_transferencia", event.target.value)}>
+                          <option value="fila_setor">Fila do setor</option>
+                          <option value="atendente_especifico">Atendente específico</option>
+                          <option value="rodizio_aleatorio">Rodízio</option>
+                          <option value="menos_conversas">Menor número de conversas</option>
+                        </select>
+                      </label>
+                      {String(configTransferir.estrategia_transferencia || "") === "atendente_especifico" && (
+                        <label className={styles.field}>
+                          <span>Atendente específico</span>
+                          <select value={String(configTransferir.atendente_id || "")}
+                            onChange={(event) => atualizarConfigFerramenta("transferir_humano", "atendente_id", event.target.value || null)}>
+                            <option value="">Selecione o atendente</option>
+                            {atendentes.map((atendente) => (
+                              <option key={atendente.id} value={atendente.id}>{atendente.nome || atendente.email || "Atendente"}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </section>
 
                 <section className={styles.panel}>

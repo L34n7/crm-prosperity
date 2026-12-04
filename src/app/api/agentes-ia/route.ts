@@ -86,6 +86,8 @@ type TransferenciaFallback = {
   atendente_id: string | null;
   incluir_administradores_distribuicao: boolean;
   mensagem: string;
+  mensagem_pre_transferencia?: string;
+  mensagem_pos_transferencia?: string;
 };
 
 function idsString(valor: unknown) {
@@ -208,6 +210,8 @@ function normalizarTransferencia(valor: unknown): TransferenciaFallback {
         ? booleano(obj.incluir_administradores_distribuicao)
         : false,
     mensagem: String(obj.mensagem ?? "").slice(0, 500),
+    mensagem_pre_transferencia: String(obj.mensagem_pre_transferencia || "").slice(0, 1500),
+    mensagem_pos_transferencia: String(obj.mensagem_pos_transferencia || "").slice(0, 320),
   };
 }
 
@@ -1160,6 +1164,13 @@ export async function PATCH(request: Request) {
     if (Array.isArray(body.ferramentas)) {
       const ferramentas = ferramentasBody(body.ferramentas);
       for (const ferramenta of ferramentas) {
+        if (ferramenta.tipo === "transferir_humano") {
+          ferramenta.config_json = {
+            ...ferramenta.config_json,
+            mensagem_pre_transferencia: String(ferramenta.config_json.mensagem_pre_transferencia || "").slice(0,1500),
+            mensagem_pos_transferencia: String(ferramenta.config_json.mensagem_pos_transferencia || "").slice(0,320),
+          };
+        }
         if (ferramenta.tipo === "interpretar_arquivo") {
           const config = ferramenta.config_json;
           const o = config.orientacoes && typeof config.orientacoes === "object" && !Array.isArray(config.orientacoes)
@@ -1294,6 +1305,29 @@ export async function PATCH(request: Request) {
     const followupInatividade = normalizarFollowupInatividade(
       body.followup_inatividade ?? metadataAtual.followup_inatividade
     );
+    // Campos configuráveis por agente; não existem regras de empresa no código.
+    const janelaEntrada = body.followup_janela_envio ?? metadataAtual.followup_janela_envio;
+    const janelaBruta = janelaEntrada && typeof janelaEntrada === "object" && !Array.isArray(janelaEntrada)
+      ? janelaEntrada as Record<string, unknown> : {};
+    const janelaFollowup = {
+      ativo: booleano(janelaBruta.ativo),
+      inicio: String(janelaBruta.inicio || "09:00"),
+      fim: String(janelaBruta.fim || "20:00"),
+      timezone: String(janelaBruta.timezone || "America/Sao_Paulo"),
+    };
+    if (janelaFollowup.ativo) {
+      const horaValida = /^([01]\\d|2[0-3]):[0-5]\\d$/;
+      let fusoValido = true;
+      try { new Intl.DateTimeFormat("pt-BR", { timeZone: janelaFollowup.timezone }); }
+      catch { fusoValido = false; }
+      if (!horaValida.test(janelaFollowup.inicio) || !horaValida.test(janelaFollowup.fim) ||
+        janelaFollowup.fim <= janelaFollowup.inicio || !fusoValido) {
+        return NextResponse.json({ok:false,error:"Configure horário inicial anterior ao final e um fuso válido para os follow-ups."},{status:400});
+      }
+    }
+    const fallbackRecebido = body.followup_fallback_textos ?? metadataAtual.followup_fallback_textos;
+    const fallbackTextos = Array.isArray(fallbackRecebido)
+      ? fallbackRecebido.slice(0,6).map((texto) => String(texto || "").slice(0,900)) : [];
     const delayDinamico = normalizarDelayDinamico(body.delay_dinamico ?? metadataAtual.delay_dinamico);
     const tamanhoMensagens = normalizarTamanhoMensagens(body.tamanho_mensagens ?? metadataAtual.tamanho_mensagens);
     const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade);
@@ -1364,6 +1398,8 @@ export async function PATCH(request: Request) {
       metadata_json: {
         ...metadataAtual,
         followup_inatividade: followupInatividade,
+        followup_janela_envio: janelaFollowup,
+        followup_fallback_textos: fallbackTextos,
         delay_dinamico: delayDinamico,
         tamanho_mensagens: tamanhoMensagens,
       },
