@@ -441,8 +441,10 @@ function normalizarAgente(
     ...TRANSFERENCIA_PADRAO,
     ...(clone.fallback_transferencia_json || {}),
   };
-  if (integracoes.length === 1) {
-    clone.integracoes_whatsapp_ids = [integracoes[0].id];
+  // Legado: nenhum ID significava todos os números. Usar IDs explícitos na tela.
+  if (clone.atende_whatsapp && (!Array.isArray(clone.integracoes_whatsapp_ids) ||
+      clone.integracoes_whatsapp_ids.length === 0)) {
+    clone.integracoes_whatsapp_ids = integracoes.map((item) => item.id);
   }
   return clone;
 }
@@ -500,6 +502,7 @@ export default function AgentesIaPage() {
   const [erroExclusaoConhecimento, setErroExclusaoConhecimento] = useState("");
   const [testeAberto, setTesteAberto] = useState(false);
   const [modalLeituraAberto, setModalLeituraAberto] = useState(false);
+  const [modalMensagensTransferenciaAberto, setModalMensagensTransferenciaAberto] = useState(false);
 
   useEffect(() => {
     if (!conhecimentoParaExcluir) return;
@@ -661,6 +664,7 @@ export default function AgentesIaPage() {
       setEditor(normalizarAgente(selecionado, integracoes, nichoEmpresa));
       setConhecimentoEditando(null);
       setTesteAberto(false);
+      setModalMensagensTransferenciaAberto(false);
       setBuscaCaracteristica("");
       setSeletorCaracteristicasAberto(false);
     }
@@ -847,12 +851,19 @@ export default function AgentesIaPage() {
   }
 
   function alternarIntegracao(id: string) {
-    if (!editor || integracoes.length <= 1) return;
-    const atuais = editor.integracoes_whatsapp_ids || [];
-    const proximos = atuais.includes(id)
-      ? atuais.filter((item) => item !== id)
-      : [...atuais, id];
-    setEditor({ ...editor, integracoes_whatsapp_ids: proximos });
+    if (!editor) return;
+    const atuais = editor.atende_whatsapp !== false ? editor.integracoes_whatsapp_ids || [] : [];
+    const proximos = atuais.includes(id) ? atuais.filter((item) => item !== id) : [...atuais, id];
+    setEditor({ ...editor, atende_whatsapp: proximos.length > 0, integracoes_whatsapp_ids: proximos });
+  }
+
+  function selecionarTodasIntegracoes() {
+    if (!editor) return;
+    setEditor({
+      ...editor, atende_whatsapp: integracoes.length > 0,
+      integracoes_whatsapp_ids: integracoes.map((item) => item.id),
+      integracoes_instagram_ids: integracoesInstagram.map((item) => item.id),
+    });
   }
 
   function alterarModo(modo: ModoAtendimento) {
@@ -1017,8 +1028,13 @@ export default function AgentesIaPage() {
     setErro("");
     setSucesso("");
     try {
-      const integracoesSelecionadas =
-        integracoes.length === 1 ? [integracoes[0].id] : editor.integracoes_whatsapp_ids;
+      const integracoesSelecionadas = editor.atende_whatsapp !== false
+        ? (editor.integracoes_whatsapp_ids || []) : [];
+      if (!integracoesSelecionadas.length && !(editor.integracoes_instagram_ids || []).length) {
+        setErro("Selecione pelo menos um número do WhatsApp ou uma conta Instagram.");
+        setSalvando(false);
+        return;
+      }
 
       const resHorario = await fetch("/api/agentes-ia/horario", {
         method: "PATCH",
@@ -1721,6 +1737,8 @@ export default function AgentesIaPage() {
                     />
                     <FollowupInatividadeEditor
                       value={followupInatividade}
+                      fallbackTextos={fallbackTextosFollowup}
+                      onFallbackTextosChange={atualizarFallbackFollowup}
                       onChange={(followup) => {
                         if (!editor) return;
                         setEditor({
@@ -1773,23 +1791,11 @@ export default function AgentesIaPage() {
                             </label>
                           </div>
                         )}
-                        {followupInatividade.etapas.slice(0, followupInatividade.tentativas).map((etapa, indice) =>
-                          etapa.tipo === "ia" ? (
-                            <label className={styles.field} key={indice}>
-                              <span>Mensagem alternativa da {indice + 1}ª retomada (opcional)</span>
-                              <textarea rows={2} maxLength={900}
-                                value={fallbackTextosFollowup[indice] || ""}
-                                placeholder="Usada se a IA não conseguir gerar uma retomada válida."
-                                onChange={(event) => atualizarFallbackFollowup(indice, event.target.value)} />
-                              <small className={styles.fieldHint}>Pode deixar em branco. A mensagem deve ser compatível com o negócio.</small>
-                            </label>
-                          ) : null
-                        )}
                       </div>
                     )}
                   </section>
 
-                  <div style={{ display: "grid", gap: 14, alignContent: "start" }}>
+                  <div className={styles.panelStack}>
                     <HorarioAtendimentoEditor
                       value={editor.horarios}
                       onChange={(horarios) => setEditor({ ...editor, horarios })}
@@ -1801,58 +1807,44 @@ export default function AgentesIaPage() {
                         <div>
                           <h3>Onde e quando este agente atende</h3>
                           <p>
-                            "Escolha os canais e integrações. Horários, modos Econômico/Geral e ferramentas são compartilhados."
+                            Escolha um ou mais números do WhatsApp e perfis do Instagram.
                           </p>
                         </div>
                       </div>
 
-                      <label className={styles.checkRow}>
-                        <input type="checkbox" checked={editor.atende_whatsapp !== false}
-                          onChange={(e)=>setEditor({...editor,atende_whatsapp:e.target.checked})} />
-                        <span><strong>WhatsApp</strong><small>Atendimento nos números configurados.</small></span>
-                      </label>
-                      {editor.atende_whatsapp !== false && (
-                        <div className={styles.checkList}>
-                          {integracoes.length > 1 ? (
-                            <>
-                              <div className={styles.scopeHint}>
-                                Nenhum número marcado: todos os WhatsApps da empresa, como na configuração anterior.
-                              </div>
-                              {integracoes.map((i)=>(
-                                <label key={i.id} className={styles.checkRow}>
-                                  <input type="checkbox" checked={(editor.integracoes_whatsapp_ids || []).includes(i.id)}
-                                    onChange={()=>alternarIntegracao(i.id)} />
-                                  <span><strong>{i.nome_conexao || i.phone_number_display_name || "WhatsApp"}</strong>
-                                    <small>{i.numero || i.status || "Integração"}</small></span>
-                                </label>
-                              ))}
-                            </>
-                          ) : (
-                            <div className={styles.scopeHint}>
-                              {integracoes[0]?.nome_conexao || "WhatsApp único da empresa"} selecionado automaticamente.
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className={styles.scopeHint}>
-                        <strong>Instagram Direct:</strong> selecione as contas em que este agente atende.
-                        Sem nenhuma marcada, o Instagram fica desativado.
+                      <div className={styles.integracoesHeader}>
+                        <span className={styles.fieldHint}>Selecione um ou mais números ou perfis. O agente pode atender WhatsApp e Instagram juntos.</span>
+                        <button type="button" className={styles.secondaryButton}
+                          disabled={integracoes.length + integracoesInstagram.length === 0 ||
+                            (integracoes.every((i) => editor.atende_whatsapp !== false &&
+                              (editor.integracoes_whatsapp_ids || []).includes(i.id)) &&
+                              integracoesInstagram.every((i) => (editor.integracoes_instagram_ids || []).includes(i.id)))}
+                          onClick={selecionarTodasIntegracoes}>Selecionar todas</button>
                       </div>
-                      {integracoesInstagram.length > 0 ? (
-                        <div className={styles.checkList}>
-                          {integracoesInstagram.map((i)=>(
-                            <label key={i.id} className={styles.checkRow}>
-                              <input type="checkbox" checked={(editor.integracoes_instagram_ids || []).includes(i.id)}
-                                onChange={()=>alternarInstagram(i.id)} />
-                              <span><strong>{i.nome_conexao || (i.username ? "@"+i.username : "Instagram")}</strong>
-                                <small>Instagram Direct · {i.status || "Conectado"}</small></span>
-                            </label>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className={styles.scopeHint}>Conecte uma integração Instagram para liberar este canal.</div>
-                      )}
-
+                      <div className={styles.integracoesLista}>
+                        {integracoes.map((item) => (
+                          <label key={`whatsapp-${item.id}`} className={styles.checkRow}>
+                            <input type="checkbox" checked={editor.atende_whatsapp !== false &&
+                              (editor.integracoes_whatsapp_ids || []).includes(item.id)}
+                              onChange={() => alternarIntegracao(item.id)} />
+                            <MessageCircle size={18} className={styles.integracaoIcone} aria-hidden="true" />
+                            <span><strong>{item.nome_conexao || item.phone_number_display_name || "WhatsApp"}</strong>
+                              <small>WhatsApp · {item.numero || item.status || "Número configurado"}</small></span>
+                          </label>
+                        ))}
+                        {integracoesInstagram.map((item) => (
+                          <label key={`instagram-${item.id}`} className={styles.checkRow}>
+                            <input type="checkbox" checked={(editor.integracoes_instagram_ids || []).includes(item.id)}
+                              onChange={() => alternarInstagram(item.id)} />
+                            <span className={styles.integracaoIcone} aria-hidden="true">@</span>
+                            <span><strong>{item.nome_conexao || (item.username ? `@${item.username.replace(/^@/, "")}` : "Instagram")}</strong>
+                              <small>Instagram Direct{item.username ? ` · @${item.username.replace(/^@/, "")}` : ""}</small></span>
+                          </label>
+                        ))}
+                        {integracoes.length === 0 && integracoesInstagram.length === 0 && (
+                          <div className={styles.scopeHint}>Nenhuma integração cadastrada. Conecte um número ou perfil para habilitar o atendimento.</div>
+                        )}
+                      </div>
                       {editor.modo_atendimento === "economico" ? (
                         <>
                           <div className={styles.scopeHint}>
@@ -2212,61 +2204,6 @@ export default function AgentesIaPage() {
 
                 <section className={styles.panel}>
                   <div className={styles.panelTitle}>
-                    <MessageCircle size={18} />
-                    <div>
-                      <h3>Mensagens das transferências</h3>
-                      <p>Personalize o convite anterior ao encaminhamento e a confirmação posterior. Aplicável também à transferência prioritária e à contingência.</p>
-                    </div>
-                  </div>
-                  <div className={styles.formGrid}>
-                    <label className={styles.field}>
-                      <span>Mensagem antes da transferência</span>
-                      <textarea rows={3} maxLength={1500}
-                        value={mensagensTransferencia.antes}
-                        placeholder="Convide o cliente para suas novidades, se desejar."
-                        onChange={(event) => atualizarMensagensTransferencia("mensagem_pre_transferencia", event.target.value)} />
-                    </label>
-                    <label className={styles.field}>
-                      <span>Confirmação após a transferência</span>
-                      <textarea rows={3} maxLength={320}
-                        value={mensagensTransferencia.depois}
-                        placeholder="Atendimento encaminhado! Nossa equipe continuará por aqui."
-                        onChange={(event) => atualizarMensagensTransferencia("mensagem_pos_transferencia", event.target.value)} />
-                    </label>
-                  </div>
-                  <small className={styles.fieldHint}>
-                    Configuração individual de cada agente. A confirmação só é enviada após a atribuição ao humano.
-                  </small>
-                  {ferramentaAtiva("transferir_humano") && Boolean(configTransferir.setor_id) && (
-                    <div className={styles.formGrid} style={{ marginTop: 12 }}>
-                      <label className={styles.field}>
-                        <span>Estratégia da ferramenta Transferir</span>
-                        <select value={String(configTransferir.estrategia_transferencia || "fila_setor")}
-                          onChange={(event) => atualizarConfigFerramenta("transferir_humano", "estrategia_transferencia", event.target.value)}>
-                          <option value="fila_setor">Fila do setor</option>
-                          <option value="atendente_especifico">Atendente específico</option>
-                          <option value="rodizio_aleatorio">Rodízio</option>
-                          <option value="menos_conversas">Menor número de conversas</option>
-                        </select>
-                      </label>
-                      {String(configTransferir.estrategia_transferencia || "") === "atendente_especifico" && (
-                        <label className={styles.field}>
-                          <span>Atendente específico</span>
-                          <select value={String(configTransferir.atendente_id || "")}
-                            onChange={(event) => atualizarConfigFerramenta("transferir_humano", "atendente_id", event.target.value || null)}>
-                            <option value="">Selecione o atendente</option>
-                            {atendentes.map((atendente) => (
-                              <option key={atendente.id} value={atendente.id}>{atendente.nome || atendente.email || "Atendente"}</option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                    </div>
-                  )}
-                </section>
-
-                <section className={styles.panel}>
-                  <div className={styles.panelTitle}>
                     <Wrench size={18} />
                     <div>
                       <h3>Ferramentas do agente</h3>
@@ -2580,24 +2517,40 @@ export default function AgentesIaPage() {
                           )}
                         {ferramenta.tipo === "transferir_humano" &&
                           ferramentaAtiva(ferramenta.tipo) && (
-                            <select
-                              className={styles.inlineSelect}
-                              value={String(configFerramenta(ferramenta.tipo).setor_id || "")}
-                              onChange={(event) =>
-                                atualizarConfigFerramenta(
-                                  ferramenta.tipo,
-                                  "setor_id",
-                                  event.target.value || null
-                                )
-                              }
-                            >
-                              <option value="">Fila geral</option>
-                              {setores.map((setor) => (
-                                <option key={setor.id} value={setor.id}>
-                                  {setor.nome}
-                                </option>
-                              ))}
-                            </select>
+                            <div className={styles.transferenciaCardConfig}>
+                              <label className={styles.field}>
+                                <span>Setor de destino</span>
+                                <select className={styles.inlineSelect}
+                                  value={String(configFerramenta("transferir_humano").setor_id || "")}
+                                  onChange={(event) => atualizarConfigFerramenta(
+                                    "transferir_humano", "setor_id", event.target.value || null
+                                  )}>
+                                  <option value="">Fila geral</option>
+                                  {setores.map((setor) => (
+                                    <option key={setor.id} value={setor.id}>{setor.nome}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              {String(configTransferir.estrategia_transferencia || "") === "atendente_especifico" &&
+                                Boolean(configTransferir.setor_id) && (
+                                <label className={styles.field}>
+                                  <span>Responsável</span>
+                                  <select value={String(configTransferir.atendente_id || "")}
+                                    onChange={(event) => atualizarConfigFerramenta(
+                                      "transferir_humano", "atendente_id", event.target.value || null
+                                    )}>
+                                    <option value="">Selecione o atendente</option>
+                                    {atendentes.map((item) => (
+                                      <option key={item.id} value={item.id}>{item.nome || item.email || "Atendente"}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                              <button type="button" className={styles.secondaryButton}
+                                onClick={() => setModalMensagensTransferenciaAberto(true)}>
+                                <MessageCircle size={16} /> Personalizar mensagens
+                              </button>
+                            </div>
                           )}
                       </div>
                     ))}
@@ -2751,6 +2704,51 @@ export default function AgentesIaPage() {
           </section>
         </div>
       </main>
+
+      {modalMensagensTransferenciaAberto && editor && (
+        <div className={styles.modalOverlay} role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setModalMensagensTransferenciaAberto(false);
+          }}>
+          <div className={styles.mensagensModal} role="dialog" aria-modal="true"
+            aria-labelledby="transfer-messages-title">
+            <div className={styles.mensagensModalHeader}>
+              <div>
+                <h2 id="transfer-messages-title">Personalizar mensagens de transferência</h2>
+                <p>Mensagens opcionais enviadas antes e depois do encaminhamento.</p>
+              </div>
+              <button type="button" className={styles.secondaryButton}
+                aria-label="Fechar" onClick={() => setModalMensagensTransferenciaAberto(false)}><X size={18} /></button>
+            </div>
+            <div className={styles.mensagensModalBody}>
+              <label className={styles.field}>
+                <span>Antes da transferência (opcional)</span>
+                <textarea rows={4} maxLength={1500} value={mensagensTransferencia.antes}
+                  placeholder="Ex.: Participe do nosso grupo para acompanhar novidades."
+                  onChange={(event) => atualizarMensagensTransferencia("mensagem_pre_transferencia", event.target.value)} />
+                <small className={styles.fieldHint}>Em branco, não envia convite anterior à transferência.</small>
+              </label>
+              <label className={styles.field}>
+                <span>Após a transferência (opcional)</span>
+                <textarea rows={4} maxLength={320} value={mensagensTransferencia.depois}
+                  placeholder="Ex.: Atendimento encaminhado! Nossa equipe continuará por aqui."
+                  onChange={(event) => atualizarMensagensTransferencia("mensagem_pos_transferencia", event.target.value)} />
+                <small className={styles.fieldHint}>
+                  Em branco, a transferência usa a mensagem padrão do agente.
+                  Na contingência, utiliza a mensagem de contingência configurada, se houver.
+                </small>
+              </label>
+              <p className={styles.mensagensModalAviso}>
+                Para persistir as alterações, clique em <strong>Salvar</strong> na tela do agente.
+              </p>
+            </div>
+            <div className={styles.mensagensModalActions}>
+              <button type="button" className={styles.secondaryButton}
+                onClick={() => setModalMensagensTransferenciaAberto(false)}>Concluir edição</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {conhecimentoParaExcluir && editor && (
         <div

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   MAX_INTERVALO_FOLLOWUP_MINUTOS,
@@ -21,6 +22,8 @@ import styles from "../page.module.css";
 type Props = {
   value: FollowupInatividadeConfig;
   onChange: (value: FollowupInatividadeConfig) => void;
+  fallbackTextos: string[];
+  onFallbackTextosChange: (indice: number, texto: string) => void;
   onError: (message: string) => void;
   onSuccess: (message: string) => void;
 };
@@ -52,6 +55,8 @@ function labelTipo(tipo: FollowupTipoEnvio) {
 export default function FollowupInatividadeEditor({
   value,
   onChange,
+  fallbackTextos,
+  onFallbackTextosChange,
   onError,
   onSuccess,
 }: Props) {
@@ -60,6 +65,7 @@ export default function FollowupInatividadeEditor({
   const [enviandoAudio, setEnviandoAudio] = useState(false);
   const [indiceUpload, setIndiceUpload] = useState<number | null>(null);
   const [modalAberto, setModalAberto] = useState(false);
+  const [alternativasAbertas, setAlternativasAbertas] = useState<number[]>([]);
   const [abaMidias, setAbaMidias] = useState<AbaMidias>("audio");
   const [confirmandoExclusaoId, setConfirmandoExclusaoId] = useState<string | null>(null);
   const [excluindoId, setExcluindoId] = useState<string | null>(null);
@@ -430,7 +436,34 @@ export default function FollowupInatividadeEditor({
                     </div>
                   )}
 
-                  {etapa.tipo === "texto" && (
+                  {etapa.tipo === "ia" && (
+                     <div className={styles.followupAlternativa}>
+                       <button type="button" className={styles.followupAlternativaToggle}
+                         aria-expanded={alternativasAbertas.includes(indice)}
+                         onClick={() => setAlternativasAbertas((atuais) =>
+                           atuais.includes(indice) ? atuais.filter((valor) => valor !== indice) : [...atuais, indice]
+                         )}>
+                         <span>Mensagem alternativa (opcional){fallbackTextos[indice]?.trim() ? " · configurada" : ""}</span>
+                         {alternativasAbertas.includes(indice)
+                           ? <ChevronUp size={16} aria-hidden="true" />
+                           : <ChevronDown size={16} aria-hidden="true" />}
+                       </button>
+                       {alternativasAbertas.includes(indice) && (
+                         <label className={styles.field}>
+                           <span>Texto de segurança da {ordinal(indice)} tentativa</span>
+                           <textarea rows={3} maxLength={900}
+                             value={fallbackTextos[indice] || ""}
+                             placeholder="Usada quando a IA não consegue gerar uma retomada válida."
+                             onChange={(event) => onFallbackTextosChange(indice, event.target.value)} />
+                           <small className={styles.fieldHint}>
+                             Se ficar em branco, usa a mensagem de segurança geral.
+                           </small>
+                         </label>
+                       )}
+                     </div>
+                   )}
+
+                   {etapa.tipo === "texto" && (
                     <label className={styles.field} style={{ marginTop: 8 }}>
                       <span>Mensagem da tentativa</span>
                       <textarea
