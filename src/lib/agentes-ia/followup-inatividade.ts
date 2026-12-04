@@ -14,6 +14,7 @@ import {
   FOLLOWUP_INATIVIDADE_PADRAO,
   MAX_TENTATIVAS_FOLLOWUP,
   normalizarFollowupInatividade,
+  mensagemAlternativaFollowup,
   instrucaoPersonalizadaFollowup,
   type FollowupInatividadeConfig,
   type FollowupTentativaConfig,
@@ -637,9 +638,7 @@ function followupFallbackPorAgente(
   proximaAcao: string,
   tentativa: number,
 ) {
-  const modelos = metadata?.followup_fallback_textos;
-  const resposta = Array.isArray(modelos)
-    ? String(modelos[tentativa - 1] || "").trim() : "";
+  const resposta = mensagemAlternativaFollowup(metadata?.followup_fallback_textos, tentativa);
   return resposta || followupFallbackSeguro(proximaAcao, tentativa);
 }
 
@@ -1237,9 +1236,15 @@ export async function processarFollowupAgenteIa(agendamento: {
       tokensOutput = Number(response.usage?.output_tokens || 0);
       tokensTotal = Number(response.usage?.total_tokens || 0);
     } else if (etapa.tipo === "texto") {
-      texto = String(etapa.texto || "").trim();
+      // Texto principal tem prioridade. A alternativa só é utilizada quando
+      // estiver ausente ou for rejeitado pela validação do conteúdo do canal.
+      const alternativa = mensagemAlternativaFollowup(
+        agente.metadata_json?.followup_fallback_textos, tentativa,
+      );
+      texto = textoFollowupSeguro(String(etapa.texto || "").trim()) ||
+        textoFollowupSeguro(alternativa);
       if (!texto) {
-        throw new Error("Texto do acompanhamento não configurado.");
+        throw new Error("Texto e mensagem alternativa não configurados ou inválidos.");
       }
     } else {
       texto = `[Áudio] ${etapa.midia_nome || "Acompanhamento"}`;

@@ -6,6 +6,7 @@ import {
   MAX_CARACTERES_PROMPT_FOLLOWUP,
   normalizarFollowupInatividade,
   erroValidacaoFollowupInatividade,
+  mensagemAlternativaFollowup,
   instrucaoPersonalizadaFollowup,
 } from "../src/lib/agentes-ia/followup-config.ts";
 
@@ -53,4 +54,19 @@ test("limite máximo, validação de ordem e persistência ao mudar quantidade",
   assert.match(erroValidacaoFollowupInatividade(c)||"",/depois da tentativa anterior/);
   const restored=normalizarFollowupInatividade({...normalizarFollowupInatividade({...c,tentativas:2}),tentativas:6});
   assert.equal(restored.etapas[0].prompt_adicional.length,MAX_CARACTERES_PROMPT_FOLLOWUP);
+});
+test("terceira tentativa de texto fixo aceita mensagem alternativa configurada", () => {
+  const config = normalizarFollowupInatividade({
+    ativo: true,
+    tentativas: 3,
+    etapas: [
+      { tipo: "ia", intervalo_valor: 45, intervalo_unidade: "minutos" },
+      { tipo: "ia", intervalo_valor: 4, intervalo_unidade: "horas" },
+      { tipo: "texto", intervalo_valor: 18, intervalo_unidade: "horas", texto: "" },
+    ],
+  });
+  assert.match(erroValidacaoFollowupInatividade(config) || "", /texto da 3ª tentativa/);
+  assert.equal(erroValidacaoFollowupInatividade(config, ["", "", "Quando quiser, estou por aqui!"]), null);
+  assert.equal(mensagemAlternativaFollowup(["", "", "  Volte quando precisar!  "], 3), "Volte quando precisar!");
+  assert.equal(mensagemAlternativaFollowup(["", ""], 3), "");
 });

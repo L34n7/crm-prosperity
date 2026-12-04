@@ -436,7 +436,7 @@ export default function FollowupInatividadeEditor({
                     </div>
                   )}
 
-                  {etapa.tipo === "ia" && (
+                  {(etapa.tipo === "ia" || etapa.tipo === "texto") && (
                      <div className={styles.followupAlternativa}>
                        <button type="button" className={styles.followupAlternativaToggle}
                          aria-expanded={alternativasAbertas.includes(indice)}
@@ -453,10 +453,14 @@ export default function FollowupInatividadeEditor({
                            <span>Texto de segurança da {ordinal(indice)} tentativa</span>
                            <textarea rows={3} maxLength={900}
                              value={fallbackTextos[indice] || ""}
-                             placeholder="Usada quando a IA não consegue gerar uma retomada válida."
+                             placeholder={etapa.tipo === "ia"
+                               ? "Usada quando a IA não consegue gerar uma retomada válida."
+                               : "Usada se a mensagem principal não puder ser utilizada."}
                              onChange={(event) => onFallbackTextosChange(indice, event.target.value)} />
                            <small className={styles.fieldHint}>
-                             Se ficar em branco, usa a mensagem de segurança geral.
+                             {etapa.tipo === "ia"
+                               ? "Se ficar em branco, usa a mensagem de segurança geral."
+                               : "Se o texto principal estiver vazio ou for descartado na validação, envia a alternativa. Não envia as duas."}
                            </small>
                          </label>
                        )}

@@ -1013,7 +1013,7 @@ export default function AgentesIaPage() {
 
   async function salvar() {
     if (!editor) return;
-    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade);
+    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade, fallbackTextosFollowup);
     if (erroFollowup) {
       setErro(erroFollowup);
       setSucesso("");

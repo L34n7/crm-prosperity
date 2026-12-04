@@ -1330,7 +1330,7 @@ export async function PATCH(request: Request) {
       ? fallbackRecebido.slice(0,6).map((texto) => String(texto || "").slice(0,900)) : [];
     const delayDinamico = normalizarDelayDinamico(body.delay_dinamico ?? metadataAtual.delay_dinamico);
     const tamanhoMensagens = normalizarTamanhoMensagens(body.tamanho_mensagens ?? metadataAtual.tamanho_mensagens);
-    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade);
+    const erroFollowup = erroValidacaoFollowupInatividade(followupInatividade, fallbackTextos);
     if (erroFollowup) {
       return NextResponse.json(
         { ok: false, error: erroFollowup },

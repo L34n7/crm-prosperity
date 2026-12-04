@@ -236,8 +236,15 @@ export function instrucaoPersonalizadaFollowup(
   ].join("\n");
 }
 
+/** Texto de reserva opcional por tentativa, inclusive com mensagem principal fixa. */
+export function mensagemAlternativaFollowup(alternativas: unknown, tentativa: number): string {
+  if (!Array.isArray(alternativas) || tentativa < 1 || tentativa > MAX_TENTATIVAS_FOLLOWUP) return "";
+  return String(alternativas[tentativa - 1] || "").trim().slice(0, 900);
+}
+
 export function erroValidacaoFollowupInatividade(
   valor: unknown,
+  alternativas: unknown = [],
 ): string | null {
   const config = normalizarFollowupInatividade(valor);
   if (!config.ativo) return null;
@@ -252,8 +259,9 @@ export function erroValidacaoFollowupInatividade(
     }
     intervaloAnterior = etapa.intervalo_minutos;
 
-    if (etapa.tipo === "texto" && !etapa.texto.trim()) {
-      return `Informe o texto da ${numero}ª tentativa do acompanhamento automático.`;
+    if (etapa.tipo === "texto" && !etapa.texto.trim() &&
+        !mensagemAlternativaFollowup(alternativas, numero)) {
+      return `Informe o texto da ${numero}ª tentativa ou uma mensagem alternativa do acompanhamento automático.`;
     }
 
     if (etapa.tipo === "audio" && !etapa.midia_id) {
