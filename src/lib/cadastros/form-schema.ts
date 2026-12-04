@@ -82,6 +82,9 @@ const CAMPOS_NICHO: Record<NichoCodigo, CampoCadastro[]> = {
   seguro_veicular: [
     { chave: "uso_veiculo", nome: "Uso do veículo", tipo: "select", escopo: "pessoa", opcoes: ["Particular", "Aplicativo ou táxi", "Comercial", "Outro"] },
   ],
+  // O cadastro padrão já contém nome, CPF/CNPJ, contatos e endereço.
+  // Campos de contratos e planos SGP serão definidos após validação do esquema ERP.
+  provedor_internet: [],
   outro: [
     {
       chave: "profissao",

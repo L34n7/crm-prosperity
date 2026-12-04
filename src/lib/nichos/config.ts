@@ -5,6 +5,7 @@ export const NICHO_CODIGOS = [
   "podologia",
   "odontologia",
   "seguro_veicular",
+  "provedor_internet",
   "outro",
 ] as const;
 
@@ -98,6 +99,14 @@ export const NICHOS_CONFIG: Record<NichoCodigo, NichoConfig> = {
     cadastroSingular: "Cliente",
     cadastroPlural: "Clientes",
     modulos: ["cadastros.pessoas", "seguro_veicular.cotacoes"],
+  },
+  provedor_internet: {
+    codigo: "provedor_internet",
+    nome: "Provedor de internet",
+    grupo: "comercial",
+    cadastroSingular: "Cliente",
+    cadastroPlural: "Clientes",
+    modulos: ["cadastros.pessoas"],
   },
   outro: {
     codigo: "outro",
