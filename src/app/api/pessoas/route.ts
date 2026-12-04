@@ -207,7 +207,7 @@ export async function GET(request: Request) {
       },
       campos_padrao: getCamposPadraoNicho(nicho.codigo),
       campos_personalizados: camposPersonalizados,
-      pessoas: ((data ?? []) as PessoaQueryRow[]).map((pessoa) => {
+      pessoas: ((data ?? []) as unknown as PessoaQueryRow[]).map((pessoa) => {
         const { pacientes, ...dadosPessoa } = pessoa;
 
         return {
