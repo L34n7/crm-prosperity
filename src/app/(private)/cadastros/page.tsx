@@ -6,8 +6,17 @@ import {
   ArchiveRestore,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Check,
+  CreditCard,
+  Database,
+  Filter,
+  Mail,
+  MapPin,
   Pencil,
+  Phone,
   Plus,
+  Search,
   X,
 } from "lucide-react";
 import Header from "@/components/Header";
@@ -31,7 +40,14 @@ type NichoContexto = {
 };
 
 type Campo = CampoCadastroPessoa;
-type Pessoa = PessoaCadastro;
+type Pessoa = PessoaCadastro & {
+  integracao_clientes_vinculos?: Array<{
+    integracao_id: string;
+    status_externo: string | null;
+    plano_nome: string | null;
+    contrato_referencia: string | null;
+  }>;
+};
 
 function getIniciais(nome: string) {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
@@ -56,7 +72,10 @@ export default function CadastrosPage() {
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
   const [integracoesClientes, setIntegracoesClientes] = useState<Array<{ id: string; nome: string }>>([]);
-  const [origemBusca, setOrigemBusca] = useState("crm");
+  const [consultarIntegracao, setConsultarIntegracao] = useState(false);
+  const [integracaoSelecionada, setIntegracaoSelecionada] = useState("");
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  const [revisaoBusca, setRevisaoBusca] = useState(0);
   const [consultandoErp, setConsultandoErp] = useState(false);
   const [tipoPessoaFiltro, setTipoPessoaFiltro] = useState("todos");
   const [statusErpFiltro, setStatusErpFiltro] = useState("");
@@ -88,6 +107,12 @@ export default function CadastrosPage() {
   const ehSaude = nicho?.grupo === "saude";
   const tituloPlural = nicho?.cadastroPlural ?? "Cadastros";
   const tituloSingular = nicho?.cadastroSingular ?? "Cadastro";
+  const filtrosAtivos = Number(tipoPessoaFiltro !== "todos") +
+    (nicho?.codigo === "provedor_internet"
+      ? Number(Boolean(statusErpFiltro.trim())) + Number(Boolean(planoFiltro.trim()))
+      : 0);
+  const integracaoAtiva = integracoesClientes.find((item) => item.id === integracaoSelecionada)
+    || integracoesClientes[0];
 
   const carregar = useCallback(async (
     paginaAtivos = pagina,
@@ -174,7 +199,7 @@ export default function CadastrosPage() {
     } finally {
       setCarregando(false);
     }
-  }, [buscaAplicada, pagina, paginaArquivados, tipoPessoaFiltro, statusErpFiltro, planoFiltro, nicho?.codigo]);
+  }, [buscaAplicada, pagina, paginaArquivados, tipoPessoaFiltro, statusErpFiltro, planoFiltro, nicho?.codigo, revisaoBusca]);
 
   useEffect(() => {
     void carregar();
@@ -187,6 +212,10 @@ export default function CadastrosPage() {
       .then((data) => {
         if (vigente && data.ok && Array.isArray(data.conexoes)) {
           setIntegracoesClientes(data.conexoes);
+          setIntegracaoSelecionada((atual) =>
+            data.conexoes.some((item: { id: string }) => item.id === atual)
+              ? atual : (data.conexoes[0]?.id || "")
+          );
         }
       })
       .catch(() => {});
@@ -196,7 +225,11 @@ export default function CadastrosPage() {
   async function executarBusca() {
     setErro("");
     const consulta = busca.trim();
-    if (origemBusca !== "crm") {
+    if (consultarIntegracao && integracaoAtiva) {
+      if (!podeCriar && !podeEditar) {
+        setErro("Seu perfil não tem permissão para importar ou atualizar clientes.");
+        return;
+      }
       if (consulta.length < 3) {
         setErro("Informe ao menos 3 caracteres do nome ou CPF/CNPJ para consultar o ERP.");
         return;
@@ -207,7 +240,7 @@ export default function CadastrosPage() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            acao: "buscar", integracao_id: origemBusca, consulta,
+            acao: "buscar", integracao_id: integracaoAtiva.id, consulta,
           }),
         });
         const data = await response.json();
@@ -223,7 +256,16 @@ export default function CadastrosPage() {
     setPagina(1);
     setPaginaArquivados(1);
     setBuscaAplicada(consulta);
-    void carregar(1, 1);
+    // Recarrega os dados mesmo quando a busca externa atualiza uma pesquisa repetida.
+    setRevisaoBusca((atual) => atual + 1);
+  }
+
+  function limparFiltros() {
+    setTipoPessoaFiltro("todos");
+    setStatusErpFiltro("");
+    setPlanoFiltro("");
+    setPagina(1);
+    setPaginaArquivados(1);
   }
 
   function abrirNovo() {
@@ -365,85 +407,113 @@ export default function CadastrosPage() {
   }
 
   function renderPessoaCard(pessoa: Pessoa, arquivada = false) {
+    const contatos = pessoa.contatos || [];
+    const endereco = [pessoa.cidade, pessoa.estado].filter(Boolean).join(" / ");
+    const vinculo = (pessoa.integracao_clientes_vinculos || [])[0];
+    const nomeIntegracao = integracoesClientes.find((item) =>
+      item.id === vinculo?.integracao_id
+    )?.nome || "ERP vinculado";
+    const status = arquivada ? "Arquivado" : pessoa.status === "inativo" ? "Inativo" : "Ativo";
+
     return (
-      <article
-        key={pessoa.id}
-        className={`${styles.personCard} ${
-          arquivada ? styles.archivedCard : ""
-        }`}
-      >
-        <div className={styles.avatar}>{getIniciais(pessoa.nome)}</div>
-        <div className={styles.personMain}>
-          <div className={styles.personTitle}>
-            <h3>{pessoa.nome}</h3>
-            {ehSaude && pessoa.paciente?.numero_prontuario ? (
-              <span className={styles.recordBadge}>
-                {pessoa.paciente.numero_prontuario}
+      <article key={pessoa.id}
+        className={[styles.personCard, arquivada && styles.archivedCard].filter(Boolean).join(" ")}>
+        <div className={styles.personCardTop}>
+          <div className={styles.avatar} aria-hidden="true">{getIniciais(pessoa.nome)}</div>
+          <div className={styles.personHeading}>
+            <h3 title={pessoa.nome}>{pessoa.nome}</h3>
+            <div className={styles.personBadges}>
+              <span className={styles.personType}>
+                {pessoa.tipo_pessoa === "juridica" ? "Pessoa jurídica" : "Pessoa física"}
               </span>
-            ) : null}
-            {arquivada ? (
-              <span className={styles.archivedBadge}>Arquivado</span>
-            ) : null}
-          </div>
-          <p>
-            {pessoa.cpf_cnpj || "Documento não informado"}
-            {pessoa.email ? ` · ${pessoa.email}` : ""}
-          </p>
-          {pessoa.interesse ? (
-            <p>
-              <strong>Interesse:</strong> {pessoa.interesse}
-            </p>
-          ) : null}
-          <div className={styles.contactList}>
-            {(pessoa.contatos ?? []).length > 0 ? (
-              pessoa.contatos.map((contato) => (
-                <span key={contato.id}>
-                  {formatarTelefoneExibicao(contato.telefone)}
+              <span className={[styles.personStatus,
+                status === "Ativo" ? styles.personStatusActive : styles.personStatusInactive
+              ].join(" ")}>{status}</span>
+              {ehSaude && pessoa.paciente?.numero_prontuario ? (
+                <span className={styles.recordBadge}>
+                  Prontuário {pessoa.paciente.numero_prontuario}
                 </span>
-              ))
+              ) : null}
+            </div>
+          </div>
+          <div className={styles.personActions}>
+            {arquivada ? (
+              podeArquivar ? (
+                <button type="button" className={styles.restoreButton}
+                  onClick={() => void desarquivarPessoa(pessoa)}
+                  disabled={desarquivandoId === pessoa.id}>
+                  <ArchiveRestore size={16} />
+                  {desarquivandoId === pessoa.id ? "Desarquivando..." : "Restaurar"}
+                </button>
+              ) : null
             ) : (
-              <span>Sem contato vinculado</span>
+              <>
+                {podeEditar ? (
+                  <button type="button" title="Editar cadastro" aria-label={"Editar " + pessoa.nome}
+                    onClick={() => abrirEdicao(pessoa)}><Pencil size={16} /></button>
+                ) : null}
+                {podeArquivar ? (
+                  <button type="button" title="Arquivar cadastro" aria-label={"Arquivar " + pessoa.nome}
+                    onClick={() => solicitarArquivamento(pessoa)}><Archive size={16} /></button>
+                ) : null}
+              </>
             )}
           </div>
         </div>
-        <div className={styles.personActions}>
-          {arquivada ? (
-            podeArquivar ? (
-              <button
-                type="button"
-                className={styles.restoreButton}
-                onClick={() => void desarquivarPessoa(pessoa)}
-                disabled={desarquivandoId === pessoa.id}
-              >
-                <ArchiveRestore size={16} />
-                {desarquivandoId === pessoa.id
-                  ? "Desarquivando..."
-                  : "Desarquivar"}
-              </button>
-            ) : null
-          ) : (
-            <>
-              {podeEditar ? (
-                <button
-                  type="button"
-                  title="Editar"
-                  onClick={() => abrirEdicao(pessoa)}
-                >
-                  <Pencil size={17} />
-                </button>
-              ) : null}
-              {podeArquivar ? (
-                <button
-                  type="button"
-                  title="Arquivar"
-                  onClick={() => solicitarArquivamento(pessoa)}
-                >
-                  <Archive size={17} />
-                </button>
-              ) : null}
-            </>
-          )}
+
+        <div className={styles.personDetails}>
+          <div className={styles.personDetail}>
+            <CreditCard size={16} aria-hidden="true" />
+            <div><small>{pessoa.tipo_pessoa === "juridica" ? "CNPJ" : "CPF"}</small>
+              <strong>{pessoa.cpf_cnpj || "Não informado"}</strong></div>
+          </div>
+          <div className={styles.personDetail}>
+            <Phone size={16} aria-hidden="true" />
+            <div><small>Telefone</small>
+              <strong>{contatos[0]
+                ? formatarTelefoneExibicao(contatos[0].telefone) : "Sem telefone"}</strong>
+              {contatos.length > 1 ? <span className={styles.detailExtra}>
+                +{contatos.length - 1} contato{contatos.length > 2 ? "s" : ""}
+              </span> : null}
+            </div>
+          </div>
+          {pessoa.email ? (
+            <div className={styles.personDetail}>
+              <Mail size={16} aria-hidden="true" />
+              <div><small>E-mail</small><strong title={pessoa.email}>{pessoa.email}</strong></div>
+            </div>
+          ) : null}
+          {endereco ? (
+            <div className={styles.personDetail}>
+              <MapPin size={16} aria-hidden="true" />
+              <div><small>Localização</small><strong>{endereco}</strong></div>
+            </div>
+          ) : null}
         </div>
+
+        {(vinculo || pessoa.interesse || (ehSaude && pessoa.paciente?.convenio)) ? (
+          <div className={styles.personCardFooter}>
+            {vinculo ? (
+              <>
+                <span className={styles.integrationChip}>
+                  <Database size={14} aria-hidden="true" /> {nomeIntegracao}
+                </span>
+                {vinculo.plano_nome ? (
+                  <span className={styles.metaChip}>Plano: {vinculo.plano_nome}</span>
+                ) : null}
+                {vinculo.status_externo ? (
+                  <span className={styles.metaChip}>ERP: {vinculo.status_externo}</span>
+                ) : null}
+              </>
+            ) : null}
+            {ehSaude && pessoa.paciente?.convenio ? (
+              <span className={styles.metaChip}>Convênio: {pessoa.paciente.convenio}</span>
+            ) : null}
+            {pessoa.interesse ? (
+              <span className={styles.metaChip}>Interesse: {pessoa.interesse}</span>
+            ) : null}
+          </div>
+        ) : null}
       </article>
     );
   }
@@ -457,79 +527,128 @@ export default function CadastrosPage() {
 
       <main className={styles.page}>
         <section className={styles.toolbar}>
-          <div className={styles.searchArea}>
-            <input
-              value={busca}
-              onChange={(event) => setBusca(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  void executarBusca();
-                }
-              }}
-              placeholder={`Buscar ${tituloSingular.toLowerCase()} por nome, documento ou email`}
-            />
-            <button
-              type="button"
-              onClick={() => void executarBusca()}
-              disabled={consultandoErp}
-            >
-              {consultandoErp ? "Consultando ERP..." : "Buscar"}
+          <div className={styles.toolbarTop}>
+            <div className={styles.toolbarIntro}>
+              <span className={styles.eyebrow}>Central de cadastros</span>
+              <h2>Encontre e gerencie seus {tituloPlural.toLowerCase()}</h2>
+              <p>Pesquise por nome, documento ou e-mail e mantenha seus registros organizados.</p>
+            </div>
+            <div className={styles.toolbarActions}>
+              {podeCriar ? (
+                <button type="button" className={styles.registerButton}
+                  onClick={abrirNovo} title={"Cadastrar " + tituloSingular.toLowerCase()}>
+                  <Plus size={16} /> Cadastrar
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className={styles.searchControls}>
+            <div className={styles.searchArea}>
+              <Search className={styles.searchIcon} size={19} aria-hidden="true" />
+              <input
+                value={busca}
+                onChange={(event) => setBusca(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void executarBusca();
+                }}
+                placeholder={"Buscar " + tituloSingular.toLowerCase() + " por nome, documento ou e-mail"}
+                aria-label={"Buscar " + tituloSingular.toLowerCase()}
+              />
+              <button type="button" onClick={() => void executarBusca()}
+                disabled={consultandoErp || carregando}>
+                {consultandoErp ? "Consultando..." : "Buscar"}
+              </button>
+            </div>
+            <button type="button"
+              className={[styles.filterToggle, (filtrosAbertos || filtrosAtivos) && styles.filterToggleActive]
+                .filter(Boolean).join(" ")}
+              aria-expanded={filtrosAbertos} aria-controls="filtros-cadastros"
+              onClick={() => setFiltrosAbertos((atual) => !atual)}>
+              <Filter size={16} /> Filtros
+              {filtrosAtivos > 0 ? <span className={styles.filterCounter}>{filtrosAtivos}</span> : null}
+              <ChevronDown size={15} className={filtrosAbertos ? styles.chevronOpen : ""} />
             </button>
           </div>
 
-          <div className={styles.toolbarActions}>
-            {integracoesClientes.length ? (
-              <label className={styles.erpFilter}>
-                <span>Origem da busca</span>
-                <select value={origemBusca} onChange={(event) => setOrigemBusca(event.target.value)}>
-                  <option value="crm">Somente CRM</option>
-                  {integracoesClientes.map((integracao) => (
-                    <option key={integracao.id} value={integracao.id}>Consultar integração · {integracao.nome}</option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-            {podeCriar ? (
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={abrirNovo}
-              >
-                <Plus size={18} />
-                Cadastrar {tituloSingular.toLowerCase()}
-              </button>
-            ) : null}
-          </div>
-        </section>
-
-        <div className={styles.erpFiltersRow}>
-          <label>Tipo de pessoa
-            <select value={tipoPessoaFiltro} onChange={(event) => {
-              setPagina(1);
-              setTipoPessoaFiltro(event.target.value);
-            }}>
-              <option value="todos">Todos</option>
-              <option value="fisica">Pessoa física</option>
-              <option value="juridica">Pessoa jurídica</option>
-            </select>
-          </label>
-          {nicho?.codigo === "provedor_internet" ? (
-            <>
-              <label>Situação no ERP
-                <input value={statusErpFiltro} onChange={(event) => {
-                  setPagina(1);
-                  setStatusErpFiltro(event.target.value);
-                }} placeholder="Ex.: ativo ou 1" />
-              </label>
-              <label>Plano
-                <input value={planoFiltro} onChange={(event) => {
-                  setPagina(1);
-                  setPlanoFiltro(event.target.value);
-                }} placeholder="Filtrar pelo nome do plano" />
-              </label>
-            </>
+          {integracoesClientes.length > 0 ? (
+            <div className={styles.integrationPanel}>
+              <div className={styles.integrationDescription}>
+                <span>Busca integrada</span>
+                <small>{consultarIntegracao
+                  ? "Consulta no ERP e sincroniza o " + tituloSingular.toLowerCase() + " encontrado com o CRM."
+                  : "Consultando somente os cadastros do CRM."}</small>
+              </div>
+              <div className={styles.integrationControls}>
+                {consultarIntegracao && integracoesClientes.length > 1 ? (
+                  <select className={styles.integrationSelect}
+                    aria-label="Escolher integração externa"
+                    value={integracaoAtiva?.id || ""}
+                    onChange={(event) => setIntegracaoSelecionada(event.target.value)}>
+                    {integracoesClientes.map((item) =>
+                      <option value={item.id} key={item.id}>{item.nome}</option>)}
+                  </select>
+                ) : null}
+                <button type="button" role="switch"
+                  className={[styles.integrationSwitch, consultarIntegracao && styles.integrationSwitchOn]
+                    .filter(Boolean).join(" ")}
+                  aria-checked={consultarIntegracao}
+                  aria-label="Consultar integração"
+                  disabled={consultandoErp || (!podeCriar && !podeEditar)}
+                  title={consultarIntegracao ? "Desativar consulta externa" : "Ativar consulta e sincronização com o ERP"}
+                  onClick={() => setConsultarIntegracao((atual) => !atual)}>
+                  <span className={styles.switchDot} aria-hidden="true">
+                    {consultarIntegracao ? <Check size={11} strokeWidth={3} /> : null}
+                  </span>
+                  Consultar integração
+                </button>
+              </div>
+            </div>
           ) : null}
-        </div>
+
+          {filtrosAbertos ? (
+            <div className={styles.filtersPanel} id="filtros-cadastros">
+              <div className={styles.filtersHeader}>
+                <span>Refinar resultados</span>
+                <button type="button" className={styles.clearFilters}
+                  onClick={limparFiltros} disabled={filtrosAtivos === 0}>
+                  Limpar filtros
+                </button>
+              </div>
+              <div className={styles.filtersGrid}>
+                <label>Tipo de pessoa
+                  <select value={tipoPessoaFiltro} onChange={(event) => {
+                    setPagina(1);
+                    setPaginaArquivados(1);
+                    setTipoPessoaFiltro(event.target.value);
+                  }}>
+                    <option value="todos">Todos os tipos</option>
+                    <option value="fisica">Pessoa física</option>
+                    <option value="juridica">Pessoa jurídica</option>
+                  </select>
+                </label>
+                {nicho?.codigo === "provedor_internet" ? (
+                  <>
+                    <label>Situação no ERP
+                      <input value={statusErpFiltro} onChange={(event) => {
+                        setPagina(1);
+                        setPaginaArquivados(1);
+                        setStatusErpFiltro(event.target.value);
+                      }} placeholder="Ex.: ativo" />
+                    </label>
+                    <label>Plano de internet
+                      <input value={planoFiltro} onChange={(event) => {
+                        setPagina(1);
+                        setPaginaArquivados(1);
+                        setPlanoFiltro(event.target.value);
+                      }} placeholder="Nome do plano" />
+                    </label>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </section>
 
         {erro && !modalCadastro && !modalCampos && !pessoaParaArquivar ? (
           <div className={styles.error}>{erro}</div>
