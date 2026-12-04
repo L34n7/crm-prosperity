@@ -495,7 +495,7 @@ export default function CadastrosPage() {
           <div className={styles.personDetail}>
             <Phone size={16} aria-hidden="true" />
             <div><small>Telefone</small>
-              <strong>{contatos[0]
+              <strong>{contatos[0]?.telefone
                 ? formatarTelefoneExibicao(contatos[0].telefone) : "Sem telefone"}</strong>
               {contatos.length > 1 ? <span className={styles.detailExtra}>
                 +{contatos.length - 1} contato{contatos.length > 2 ? "s" : ""}
