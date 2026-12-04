@@ -6,6 +6,7 @@ import { enviarPrimeiroAcesso } from "@/lib/auth/enviar-primeiro-acesso";
 import { notificarFalhaEntregaPrimeiroAcesso } from "@/lib/auth/primeiro-acesso-email-contingencia";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { sincronizarAssinaturaProsperityPay } from "@/lib/prosperity-pay/sync-subscription";
+import { deveAplicarPagamentoAprovadoProsperityPay } from "@/lib/prosperity-pay/payment-event-routing";
 
 const supabase = getSupabaseAdmin();
 const MAX_TIMESTAMP_DRIFT_SECONDS = 5 * 60;
@@ -1204,16 +1205,14 @@ export async function POST(request: Request) {
     const pagamento = await salvarPagamento(payload, lead?.id ?? null);
     let empresaId: string | null = lead?.empresa_id ?? null;
 
-    if (payload.event === "payment.approved") {
-      const billingReason = String(payload.order?.billing_reason || "");
-      const processarComoPagamentoLegado =
-        !billingReason ||
-        billingReason === "one_time" ||
-        billingReason === "subscription_initial";
+    if (
+      payload.event === "payment.approved" &&
+      deveAplicarPagamentoAprovadoProsperityPay(payload.order?.billing_reason)
+    ) {
+      const resultado = await processarAprovado(payload, lead, pagamento.id);
+      empresaId = resultado.empresa.id;
 
-      if (processarComoPagamentoLegado) {
-        const resultado = await processarAprovado(payload, lead, pagamento.id);
-        empresaId = resultado.empresa.id;
+      if (resultado.oferta.tipo !== "recarga") {
         await reprocessarAssinaturaInicialFalha(payload);
       }
     }
