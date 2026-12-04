@@ -47,6 +47,10 @@
     {
       "path": "/api/cron/instagram_webhook_saude",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/integracoes_clientes_sync",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

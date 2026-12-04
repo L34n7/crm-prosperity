@@ -55,6 +55,12 @@ export default function CadastrosPage() {
   const [totalArquivados, setTotalArquivados] = useState(0);
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
+  const [integracoesClientes, setIntegracoesClientes] = useState<Array<{ id: string; nome: string }>>([]);
+  const [origemBusca, setOrigemBusca] = useState("crm");
+  const [consultandoErp, setConsultandoErp] = useState(false);
+  const [tipoPessoaFiltro, setTipoPessoaFiltro] = useState("todos");
+  const [statusErpFiltro, setStatusErpFiltro] = useState("");
+  const [planoFiltro, setPlanoFiltro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
   const [mensagem, setMensagem] = useState("");
@@ -120,6 +126,14 @@ export default function CadastrosPage() {
         paramsAtivos.set("busca", buscaAplicada);
         paramsArquivados.set("busca", buscaAplicada);
       }
+      if (tipoPessoaFiltro !== "todos") {
+        paramsAtivos.set("tipo_pessoa", tipoPessoaFiltro);
+        paramsArquivados.set("tipo_pessoa", tipoPessoaFiltro);
+      }
+      if (nicho?.codigo === "provedor_internet") {
+        if (statusErpFiltro.trim()) paramsAtivos.set("status_erp", statusErpFiltro.trim());
+        if (planoFiltro.trim()) paramsAtivos.set("plano_erp", planoFiltro.trim());
+      }
 
       const [responseAtivos, responseArquivados] = await Promise.all([
         fetch(`/api/pessoas?${paramsAtivos}`, { cache: "no-store" }),
@@ -160,11 +174,57 @@ export default function CadastrosPage() {
     } finally {
       setCarregando(false);
     }
-  }, [buscaAplicada, pagina, paginaArquivados]);
+  }, [buscaAplicada, pagina, paginaArquivados, tipoPessoaFiltro, statusErpFiltro, planoFiltro, nicho?.codigo]);
 
   useEffect(() => {
     void carregar();
   }, [carregar]);
+
+  useEffect(() => {
+    let vigente = true;
+    void fetch("/api/integracoes/clientes", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((data) => {
+        if (vigente && data.ok && Array.isArray(data.conexoes)) {
+          setIntegracoesClientes(data.conexoes);
+        }
+      })
+      .catch(() => {});
+    return () => { vigente = false; };
+  }, []);
+
+  async function executarBusca() {
+    setErro("");
+    const consulta = busca.trim();
+    if (origemBusca !== "crm") {
+      if (consulta.length < 3) {
+        setErro("Informe ao menos 3 caracteres do nome ou CPF/CNPJ para consultar o ERP.");
+        return;
+      }
+      setConsultandoErp(true);
+      try {
+        const response = await fetch("/api/integracoes/clientes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            acao: "buscar", integracao_id: origemBusca, consulta,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || "Não foi possível consultar o ERP.");
+        setMensagem(`Consulta concluída: ${data.encontrados} encontrados, ${data.cadastrados} cadastrados, ${data.atualizados} atualizados e ${data.ignorados} ignorados.`);
+      } catch (error) {
+        setErro(error instanceof Error ? error.message : "Erro ao consultar integração.");
+        setConsultandoErp(false);
+        return;
+      }
+      setConsultandoErp(false);
+    }
+    setPagina(1);
+    setPaginaArquivados(1);
+    setBuscaAplicada(consulta);
+    void carregar(1, 1);
+  }
 
   function abrirNovo() {
     setPessoaEditando(null);
@@ -403,26 +463,32 @@ export default function CadastrosPage() {
               onChange={(event) => setBusca(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
-                  setPagina(1);
-                  setPaginaArquivados(1);
-                  setBuscaAplicada(busca.trim());
+                  void executarBusca();
                 }
               }}
               placeholder={`Buscar ${tituloSingular.toLowerCase()} por nome, documento ou email`}
             />
             <button
               type="button"
-              onClick={() => {
-                setPagina(1);
-                setPaginaArquivados(1);
-                setBuscaAplicada(busca.trim());
-              }}
+              onClick={() => void executarBusca()}
+              disabled={consultandoErp}
             >
-              Buscar
+              {consultandoErp ? "Consultando ERP..." : "Buscar"}
             </button>
           </div>
 
           <div className={styles.toolbarActions}>
+            {integracoesClientes.length ? (
+              <label className={styles.erpFilter}>
+                <span>Origem da busca</span>
+                <select value={origemBusca} onChange={(event) => setOrigemBusca(event.target.value)}>
+                  <option value="crm">Somente CRM</option>
+                  {integracoesClientes.map((integracao) => (
+                    <option key={integracao.id} value={integracao.id}>Consultar integração · {integracao.nome}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {podeCriar ? (
               <button
                 type="button"
@@ -435,6 +501,35 @@ export default function CadastrosPage() {
             ) : null}
           </div>
         </section>
+
+        <div className={styles.erpFiltersRow}>
+          <label>Tipo de pessoa
+            <select value={tipoPessoaFiltro} onChange={(event) => {
+              setPagina(1);
+              setTipoPessoaFiltro(event.target.value);
+            }}>
+              <option value="todos">Todos</option>
+              <option value="fisica">Pessoa física</option>
+              <option value="juridica">Pessoa jurídica</option>
+            </select>
+          </label>
+          {nicho?.codigo === "provedor_internet" ? (
+            <>
+              <label>Situação no ERP
+                <input value={statusErpFiltro} onChange={(event) => {
+                  setPagina(1);
+                  setStatusErpFiltro(event.target.value);
+                }} placeholder="Ex.: ativo ou 1" />
+              </label>
+              <label>Plano
+                <input value={planoFiltro} onChange={(event) => {
+                  setPagina(1);
+                  setPlanoFiltro(event.target.value);
+                }} placeholder="Filtrar pelo nome do plano" />
+              </label>
+            </>
+          ) : null}
+        </div>
 
         {erro && !modalCadastro && !modalCampos && !pessoaParaArquivar ? (
           <div className={styles.error}>{erro}</div>
