@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CreditCard, FileClock, ShieldCheck, Receipt, Loader2, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { Building2, CreditCard, FileClock, ShieldCheck, Receipt, Loader2, Copy, Check, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PessoaCadastro } from "./PessoaCadastroModal";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
@@ -46,6 +46,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
   const [cobrancas,setCobrancas]=useState<Record<string,Cobranca>>({});
   const [solicitando,setSolicitando]=useState<string>("");
   const [erroCobranca,setErroCobranca]=useState<string>("");
+  const [copiado,setCopiado]=useState<string>("");
 
   async function solicitarCobranca(titulo:Titulo){
     setSolicitando(titulo.id);setErroCobranca("");
@@ -61,8 +62,12 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
     }catch(e){setErroCobranca(e instanceof Error?e.message:"Falha ao solicitar cobrança.");}
     finally{setSolicitando("");}
   }
-  async function copiar(valor:string){
-    try{await navigator.clipboard.writeText(valor);}catch{setErroCobranca("Não foi possível copiar automaticamente. Selecione o código manualmente.");}
+  async function copiar(valor:string,chave:string){
+    try{
+      await navigator.clipboard.writeText(valor);
+      setCopiado(chave);
+      window.setTimeout(()=>setCopiado(atual=>atual===chave?"":atual),1800);
+    }catch{setErroCobranca("Não foi possível copiar automaticamente. Selecione o código manualmente.");}
   }
   const vinculos = pessoa.integracao_clientes_vinculos ?? [];
   useEffect(()=>{
@@ -182,9 +187,9 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
                 {solicitando===t.id?<Loader2 size={15}/>:<RefreshCw size={15}/>} {cobrancas[t.id]?"Atualizar cobrança":"Solicitar cobrança"}
               </button>
               {cobrancas[t.id]?<div className={styles.financialChargeResult}>
-                {cobrancas[t.id].pix_copia_cola?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].pix_copia_cola)}><Copy size={14}/> Copiar PIX</button>:null}
-                {cobrancas[t.id].linha_digitavel?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].linha_digitavel)}><Copy size={14}/> Copiar linha digitável</button>:null}
-                {!cobrancas[t.id].linha_digitavel&&cobrancas[t.id].codigo_barras?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].codigo_barras)}><Copy size={14}/> Copiar código de barras</button>:null}
+                {cobrancas[t.id].pix_copia_cola?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].pix_copia_cola,"pix-"+t.id)}>{copiado==="pix-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="pix-"+t.id?"PIX copiado":"Copiar PIX"}</button>:null}
+                {cobrancas[t.id].linha_digitavel?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].linha_digitavel,"linha-"+t.id)}>{copiado==="linha-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="linha-"+t.id?"Linha copiada":"Copiar linha digitável"}</button>:null}
+                {!cobrancas[t.id].linha_digitavel&&cobrancas[t.id].codigo_barras?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].codigo_barras,"barras-"+t.id)}>{copiado==="barras-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="barras-"+t.id?"Código copiado":"Copiar código de barras"}</button>:null}
                 {cobrancas[t.id].link?<a className={styles.financialChargeLink} href={cobrancas[t.id].link} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Abrir fatura</a>:null}
                 {cobrancas[t.id].protocolo?<small>Protocolo SGP: {cobrancas[t.id].protocolo}</small>:null}
               </div>:null}

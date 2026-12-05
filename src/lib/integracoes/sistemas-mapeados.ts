@@ -99,7 +99,7 @@ export const SGP_SISTEMA_MAPEADO:SistemaIntegracaoMapeado={
       {chave:"cobranca.fatura",api_path:"fatura",nome:"Fatura",descricao:"Identificador da fatura retornada pelo SGP.",tipo:"id"},
       {chave:"cobranca.valor",api_path:"valor",nome:"Valor",descricao:"Valor atualizado retornado na segunda via.",tipo:"money",disponivel_como_variavel:true},
       {chave:"cobranca.vencimento",api_path:"vencimento",nome:"Vencimento",descricao:"Vencimento retornado na segunda via.",tipo:"date",disponivel_como_variavel:true},
-      {chave:"cobranca.pix",api_path:"codigoPix",nome:"PIX Copia e Cola",descricao:"Código PIX quando disponibilizado pelo SGP.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"cobranca.pix",api_path:"codigoPix",nome:"PIX Copia e Cola",descricao:"Código PIX retornado pela segunda via ou gerado sob demanda em /api/ura/pagamento/pix/{fatura}.",tipo:"text",disponivel_como_variavel:true},
       {chave:"cobranca.linha_digitavel",api_path:"linhadigitavel",nome:"Linha digitável",descricao:"Linha digitável do boleto.",tipo:"text",disponivel_como_variavel:true},
       {chave:"cobranca.link",api_path:"link",nome:"Link da fatura",descricao:"Link HTTPS da segunda via.",tipo:"url",disponivel_como_variavel:true}
     ]}

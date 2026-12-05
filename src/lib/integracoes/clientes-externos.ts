@@ -636,14 +636,14 @@ export type SegundaViaCobranca = {
   link: string;
 };
 
-function destinoOperacaoSgp(conexao: ConexaoClientes, operacao: "fatura2via"): URL {
+function destinoOperacaoSgp(conexao: ConexaoClientes, operacao: "fatura2via" | `pagamento/pix/${string}`): URL {
   const base = new URL(conexao.base_url);
   if (base.protocol !== "https:" || !base.hostname.includes(".") || base.username || base.password ||
       base.search || base.hash || (base.port && base.port !== "443")) {
     throw new Error("URL da integração SGP inválida.");
   }
   const prefixo = base.pathname.replace(/\/+$/, "").startsWith("/br") ? "/br" : "";
-  return new URL(prefixo + "/api/ura/" + operacao + "/", base.origin);
+  return new URL(prefixo + "/api/ura/" + operacao.replace(/^\\/+|\\/+$/g,"") + "/", base.origin);
 }
 
 function linkHttpsSeguro(raw: unknown): string {
@@ -664,6 +664,32 @@ function localizarSegundaVia(dados: unknown, tituloExternoId: string): Json {
   const procurado = String(tituloExternoId || "").trim();
   return links.find((item) => primeiro(item, ["fatura", "id", "titulo_id", "titulo"]) === procurado)
     || links[0];
+}
+
+async function solicitarPixSgp(conexao:ConexaoClientes,fatura:string,token:string,app:string):Promise<{pix:string;link:string}> {
+  const id=String(fatura||"").trim();
+  if(!/^\d+$/.test(id))return {pix:"",link:""};
+  const destino=destinoOperacaoSgp(conexao,`pagamento/pix/${id}`);
+  await validarDestino(destino);
+  const body=new FormData();
+  body.set("token",token);body.set("app",app);
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),20_000);
+  try{
+    const resposta=await fetch(destino,{method:"POST",headers:{Accept:"application/json"},body,redirect:"manual",cache:"no-store",signal:controller.signal});
+    if(resposta.status===401||resposta.status===403)throw new Error("O SGP recusou Token + App para gerar o PIX.");
+    if(!resposta.ok)throw new Error("A geração de PIX SGP retornou HTTP "+resposta.status+".");
+    const dados:unknown=await resposta.json().catch(()=>null);
+    const root=objeto(dados);
+    const pix=primeiro(root,["codigoPix","codigopix","codigo_pix","pix","pixCopiaCola","pix_copia_cola","qrcode","qrCode","payload"])
+      || primeiro(objeto(root.data),["codigoPix","codigopix","codigo_pix","pix","pixCopiaCola","pix_copia_cola","qrcode","qrCode","payload"]);
+    const link=linkHttpsSeguro(root.link_pix)||linkHttpsSeguro(root.linkPix)||linkHttpsSeguro(root.link)
+      ||linkHttpsSeguro(objeto(root.data).link_pix)||linkHttpsSeguro(objeto(root.data).linkPix)||linkHttpsSeguro(objeto(root.data).link);
+    return {pix,link};
+  }catch(error){
+    if(error instanceof Error&&error.name==="AbortError")throw new Error("O SGP não respondeu à geração de PIX em 20 segundos.");
+    throw error;
+  }finally{clearTimeout(timeout);}
 }
 
 /**
@@ -711,11 +737,22 @@ export async function solicitarSegundaViaSgp(
     const item = localizarSegundaVia(dados, params.tituloExternoId);
     const linha = primeiro(item, ["linhadigitavel", "linhaDigitavel", "linha_digitavel"])
       || primeiro(root, ["linhadigitavel", "linhaDigitavel", "linha_digitavel"]);
-    const pix = primeiro(item, ["codigoPix", "pix", "pixCopiaCola", "pix_copia_cola", "qrcode"])
-      || primeiro(root, ["codigoPix", "pix", "pixCopiaCola", "pix_copia_cola", "qrcode"]);
+    let pix = primeiro(item, ["codigoPix", "codigopix", "codigo_pix", "pix", "pixCopiaCola", "pix_copia_cola", "qrcode"])
+      || primeiro(root, ["codigoPix", "codigopix", "codigo_pix", "pix", "pixCopiaCola", "pix_copia_cola", "qrcode"]);
     const barras = primeiro(item, ["codigoBarras", "codigo_barras", "codigobarras"])
       || primeiro(root, ["codigoBarras", "codigo_barras", "codigobarras"]);
-    const link = linkHttpsSeguro(item.link) || linkHttpsSeguro(root.link);
+    let link = linkHttpsSeguro(item.link) || linkHttpsSeguro(root.link);
+    // /fatura2via pode retornar somente boleto. O SGP expõe PIX como operação própria por fatura.
+    // A falha de PIX não invalida uma segunda via que já possua boleto/link.
+    if (!pix) {
+      try {
+        const pixGerado=await solicitarPixSgp(conexao,primeiro(item,["fatura","id","titulo_id","titulo"])||params.tituloExternoId,token,app);
+        pix=pixGerado.pix;
+        if(!link&&pixGerado.link)link=pixGerado.link;
+      } catch (error) {
+        if (!linha && !barras && !link) throw error;
+      }
+    }
     if (!linha && !pix && !barras && !link) {
       throw new Error(texto(root.msg) || "O SGP respondeu, mas não retornou uma forma de pagamento utilizável.");
     }
