@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import styles from "./automacoes-api.module.css";
-import ResourceTester from "./ResourceTester";
+import ResourceTester, { type Recurso } from "./ResourceTester";
 import type { IntegracaoApi } from "./automation-catalog";
 
 type Props = {
@@ -71,6 +71,9 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   const [testando, setTestando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   const [testerAberto,setTesterAberto] = useState(false);
+  const [testesSalvos,setTestesSalvos] = useState<Recurso[]>([]);
+  const [testeEscolhido,setTesteEscolhido] = useState<Recurso|null>(null);
+  const [carregandoTestes,setCarregandoTestes] = useState(false);
   const [editando, setEditando] = useState<IntegracaoApi | null>(null);
   const [nome, setNome] = useState("");
   const [tipo, setTipo] = useState<TipoConector>("api_rest");
@@ -111,8 +114,28 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setErroModal("");
   }
 
-  function abrirNova() {
+  async function carregarTestes(preferido?: Recurso) {
+    setCarregandoTestes(true);
+    try {
+      const res = await fetch("/api/automacoes-api", {
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({acao:"listar_recursos"}),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível carregar os testes.");
+      const lista = (data.recursos || []) as Recurso[];
+      const elegiveis = lista.filter(r=>r.http_status>=200 && r.http_status<300);
+      setTestesSalvos(elegiveis);
+      if (preferido) setTesteEscolhido(elegiveis.find(r=>r.id===preferido.id) || null);
+    } catch(error) {
+      setErroModal(error instanceof Error ? error.message : "Erro ao recuperar os testes.");
+    } finally { setCarregandoTestes(false); }
+  }
+
+  function abrirNova(preferido?: Recurso) {
     setEditando(null);
+    setTesteEscolhido(preferido || null);
+    setTestesSalvos([]);
     setNome("");
     setTipo("api_rest");
     setBaseUrl("");
@@ -126,9 +149,11 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setMensagemTeste("");
     onError("");
     setModalAberto(true);
+    void carregarTestes(preferido);
   }
 
   function abrirEdicao(integracao: IntegracaoApi, testar = false) {
+    setTesteEscolhido(null);
     setEditando(integracao);
     setNome(integracao.nome);
     setTipo(tipoDaIntegracao(integracao));
@@ -197,6 +222,29 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     } finally {
       setTestando(false);
     }
+  }
+
+  async function aproveitarTeste() {
+    if (!testeEscolhido || salvando || carregandoTestes) return;
+    setSalvando(true);
+    setErroModal("");
+    try {
+      const res = await fetch("/api/automacoes-api",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({acao:"criar_integracao_recurso",id:testeEscolhido.id}),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível aproveitar o teste.");
+      const existente = Boolean(testeEscolhido.integracao_id);
+      setModalAberto(false);
+      setTesteEscolhido(null);
+      await carregar();
+      onFeedback(existente
+        ? "Recurso registrado na conexão existente. Nenhuma conexão duplicada foi criada."
+        : "Conexão criada com os dados do teste. Valide a conexão principal antes de ativar rotinas.");
+    } catch(error) {
+      setErroModal(error instanceof Error ? error.message : "Erro ao salvar a conexão.");
+    } finally { setSalvando(false); }
   }
 
   async function salvar() {
@@ -305,7 +353,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
           <button className={styles.secondaryButton} onClick={()=>setTesterAberto(true)} disabled={!podeGerenciar}>
             <Database size={16}/> Testar recurso
           </button>
-          <button className={styles.primaryButton} onClick={abrirNova} disabled={!podeGerenciar}>
+          <button className={styles.primaryButton} onClick={()=>abrirNova()} disabled={!podeGerenciar}>
             <Plus size={17} /> Nova conexão
           </button>
         </div>
@@ -370,7 +418,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
         ) : null}
       </div>
 
-      {testerAberto && podeGerenciar ? <ResourceTester integracoes={integracoes} onClose={()=>setTesterAberto(false)} onCreated={()=>{setTesterAberto(false);void carregar();onFeedback("Conexão cadastrada a partir do recurso. Valide a conexão principal antes de ativar as rotinas.");}}/> : null}
+      {testerAberto && podeGerenciar ? <ResourceTester integracoes={integracoes} onClose={()=>setTesterAberto(false)} onUseTest={(recurso)=>{setTesterAberto(false);abrirNova(recurso);}}/> : null}
 
       {modalAberto ? (
         <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => {
@@ -387,6 +435,50 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
             </header>
             <div className={styles.modalBody}>
               <div className={styles.integrationContent}>
+                {!editando ? (
+                  <div className={styles.savedTestPicker}>
+                    <label className={styles.formField}>
+                      <span>Origem da conexão</span>
+                      <select value={testeEscolhido?.id || ""} disabled={salvando || testando || carregandoTestes}
+                        onChange={event=>{
+                          setTesteEscolhido(testesSalvos.find(r=>r.id===event.target.value)||null);
+                          setErroModal("");setMensagemTeste("");
+                        }}>
+                        <option value="">Configurar manualmente</option>
+                        {testesSalvos.map(r=><option key={r.id} value={r.id}
+                          disabled={Boolean(r.integracao_id && !integracoes.some(i=>i.id===r.integracao_id && i.status!=="inativa"))}>
+                          {r.nome} · {r.metodo} {r.endpoint} · {r.integracao_id?"Já vinculada":"Rascunho"}
+                        </option>)}
+                      </select>
+                    </label>
+                    <small className={styles.externalFieldHint}>{carregandoTestes?"Carregando testes registrados...":testesSalvos.length?"Selecione um teste salvo para aproveitar os dados e as credenciais.":"Nenhum teste HTTP bem-sucedido disponível. Configure manualmente ou use Testar recurso."}</small>
+                  </div>
+                ) : null}
+                {testeEscolhido && !editando ? (
+                  <>
+                    <div className={styles.savedTestSummary}>
+                      <div><small>Conexão</small><strong>{testeEscolhido.nome}</strong></div>
+                      <div><small>Servidor</small><strong>{testeEscolhido.base_url}</strong></div>
+                      <div><small>Recurso testado</small><strong>{testeEscolhido.metodo} {testeEscolhido.endpoint}</strong></div>
+                      <div><small>Resultado</small><strong>HTTP {testeEscolhido.http_status} · {testeEscolhido.duracao_ms} ms</strong></div>
+                      {testeEscolhido.codigo_empresa ? <div><small>App</small><strong>{testeEscolhido.codigo_empresa}</strong></div>:null}
+                      <div><small>Credenciais</small><strong>Reutilizadas com segurança pelo servidor</strong></div>
+                    </div>
+                    <div className={styles.resourceNotice}><Database size={17}/><div>
+                      <strong>{testeEscolhido.integracao_id?"Recurso já vinculado a uma conexão":"Criar conexão a partir do teste"}</strong>
+                      <p>{testeEscolhido.integracao_id?"Aproveite a conexão existente; o recurso já está registrado nela. Não será criado outro acesso ao mesmo ERP.":"Os dados testados serão aproveitados sem digitar novamente o token. A conexão principal ainda precisará de validação."}</p>
+                    </div></div>
+                    {erroModal?<div role="alert" className={styles.externalModalError}>{erroModal}</div>:null}
+                    <div className={styles.connectorFormActions}>
+                      <button className={styles.ghostButton} onClick={fecharModal} disabled={salvando}>Cancelar</button>
+                      <button className={styles.primaryButton} onClick={()=>void aproveitarTeste()}
+                        disabled={salvando||carregandoTestes||Boolean(testeEscolhido.integracao_id&&!integracoes.some(i=>i.id===testeEscolhido.integracao_id&&i.status!=="inativa"))}>
+                        <CheckCircle2 size={16}/>{salvando?"Salvando...":testeEscolhido.integracao_id?"Usar conexão existente":"Criar conexão"}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                <>
                 <div className={styles.integrationFormGrid}>
                   <label className={styles.formField}>
                     <span>Nome da conexão *</span>
@@ -475,6 +567,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                     {salvando ? "Salvando..." : editando ? "Salvar alterações" : "Salvar conexão"}
                   </button>
                 </div>
+                </>
+                )}
               </div>
             </div>
           </section>

@@ -4,7 +4,7 @@ import { FlaskConical, Plus, Trash2, X, Loader2, Database } from "lucide-react";
 import type { IntegracaoApi } from "./automation-catalog";
 import styles from "./automacoes-api.module.css";
 
-type Recurso = {
+export type Recurso = {
   id:string; integracao_id:string|null; nome:string; tipo:string; base_url:string;
   codigo_empresa:string|null; endpoint:string; metodo:"GET"|"POST";
   formato:"query"|"form"|"json"; parametros:string[]; http_status:number;
@@ -18,8 +18,8 @@ async function api(body:Record<string,unknown>) {
   if (!res.ok || !data.ok) throw new Error(data.error || "Não foi possível concluir a operação.");
   return data;
 }
-export default function ResourceTester({integracoes,onClose,onCreated}:{
-  integracoes:IntegracaoApi[];onClose:()=>void;onCreated:()=>void;
+export default function ResourceTester({integracoes,onClose,onUseTest}:{
+  integracoes:IntegracaoApi[];onClose:()=>void;onUseTest:(recurso:Recurso)=>void;
 }) {
   const [recursos,setRecursos]=useState<Recurso[]>([]);
   const [origem,setOrigem]=useState("");
@@ -84,13 +84,6 @@ export default function ResourceTester({integracoes,onClose,onCreated}:{
     }catch(e){setErro(e instanceof Error?e.message:"Falha no teste.");}
     finally{setBusy(false);}
   }
-  async function criar(){
-    if(!resultado||resultado.integracao_id)return;
-    setBusy(true);setErro("");
-    try{await api({acao:"criar_integracao_recurso",id:resultado.id});onCreated();}
-    catch(e){setErro(e instanceof Error?e.message:"Falha ao criar conexão.");}
-    finally{setBusy(false);}
-  }
   async function excluir(){
     if(!draft||!window.confirm("Excluir este rascunho de teste?"))return;
     setBusy(true);
@@ -102,7 +95,7 @@ export default function ResourceTester({integracoes,onClose,onCreated}:{
   const canTest=Boolean(!busy&&endpoint.trim()&& (saved||(nome.trim()&&base.trim()&&(!sgp||(app.trim()&&token.trim())))) && consent);
   return (
     <div className={styles.modalBackdrop} role="presentation">
-      <section className={styles.modal+" "+styles.integrationModal} role="dialog" aria-modal="true" aria-label="Testar recurso da integração">
+      <section className={styles.modal+" "+styles.integrationModal+" "+styles.resourceTesterModal} role="dialog" aria-modal="true" aria-label="Testar recurso da integração">
         <header className={styles.modalHeader}>
           <div><span className={styles.modalBadge}><FlaskConical size={14}/> Laboratório de integração</span>
             <h2>Testar recurso da integração</h2><p>Use uma conexão existente ou valide uma nova antes de cadastrá-la.</p></div>
@@ -137,7 +130,7 @@ export default function ResourceTester({integracoes,onClose,onCreated}:{
             <button type="button" className={styles.secondaryButton} aria-label="Remover parâmetro" onClick={()=>{setParams(old=>old.filter((_,j)=>j!==i));invalidate();}}><Trash2 size={16}/></button>
           </div>)}
           <label className={styles.resourceConsent}><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Confirmo que a rota e os parâmetros podem ser executados no sistema externo. Uma requisição POST pode alterar dados.</label>
-          {resultado?<div className={styles.resourceResult}><div className={styles.resourceParamHeader}><strong>HTTP {resultado.http_status} · {resultado.duracao_ms} ms</strong><span>Teste salvo</span></div><small>Estrutura JSON com valores protegidos. O HTTP 2xx não comprova a regra de negócio.</small><pre>{JSON.stringify(resultado.resposta_json,null,2)}</pre>{!resultado.integracao_id?<small>Rascunho disponível por 7 dias; valores de teste não são guardados.</small>:null}</div>:null}
+          {resultado?<div className={styles.resourceResult}><div className={styles.resourceParamHeader}><strong>HTTP {resultado.http_status} · {resultado.duracao_ms} ms</strong><span>Teste salvo</span></div><small>Estrutura JSON com valores protegidos. O HTTP 2xx não comprova a regra de negócio.</small><pre>{JSON.stringify(resultado.resposta_json,null,2)}</pre>{!resultado.integracao_id?<small>Rascunho disponível por 7 dias; valores de teste não são guardados.</small>:<small>Este teste já está associado à conexão selecionada. Use Criar conexão para aproveitar o resultado sem duplicar o acesso ao ERP.</small>}</div>:null}
           {historico.length?<div className={styles.resourceHistory}><strong>Testes registrados nesta conexão</strong>{historico.slice(0,12).map(r=><button key={r.id} type="button" className={styles.secondaryButton} onClick={()=>{setEndpoint(r.endpoint);setMetodo(r.metodo);setFormato(r.formato);setParams(r.parametros.map(key=>({key,value:""})));setResultado(r);setConsent(false);}}>{r.metodo} {r.endpoint} · HTTP {r.http_status}</button>)}</div>:null}
           {erro?<p role="alert" className={styles.externalCardError}>{erro}</p>:null}
           </fieldset>
@@ -145,7 +138,7 @@ export default function ResourceTester({integracoes,onClose,onCreated}:{
         <footer className={styles.resourceFooter}>
           <button className={styles.secondaryButton} type="button" onClick={onClose} disabled={busy}>Fechar</button>
           <button className={styles.secondaryButton} type="button" onClick={()=>void executar()} disabled={!canTest}>{busy?<Loader2 size={15} className={styles.spinning}/>:<FlaskConical size={15}/>} Executar teste</button>
-          {!selected?<button className={styles.primaryButton} type="button" disabled={busy||!resultado||!!resultado.integracao_id||resultado.http_status<200||resultado.http_status>=300} onClick={()=>void criar()}><Plus size={15}/> Criar conexão</button>:null}
+          <button className={styles.primaryButton} type="button" disabled={busy||!resultado||resultado.http_status<200||resultado.http_status>=300} onClick={()=>{if(resultado)onUseTest(resultado);}}><Plus size={15}/> Criar conexão</button>
         </footer>
       </section>
     </div>
