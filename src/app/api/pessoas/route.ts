@@ -156,8 +156,8 @@ export async function GET(request: Request) {
           ),
           ${relacaoPaciente}
           ${nicho.codigo === "provedor_internet" && planoErp
-            ? ", integracao_clientes_vinculos!inner (integracao_id, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"
-            : ", integracao_clientes_vinculos (integracao_id, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"}
+            ? ", integracao_clientes_vinculos!inner (integracao_id, atualizado_em, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"
+            : ", integracao_clientes_vinculos (integracao_id, atualizado_em, status_externo, plano_nome, contrato_referencia, integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo))"}
         ` as string,
         { count: "exact" }
       )

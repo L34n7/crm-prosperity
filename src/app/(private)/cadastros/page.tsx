@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -44,6 +44,7 @@ type Campo = CampoCadastroPessoa;
 type Pessoa = PessoaCadastro & {
   integracao_clientes_vinculos?: Array<{
     integracao_id: string;
+    atualizado_em?: string | null;
     status_externo: string | null;
     plano_nome: string | null;
     contrato_referencia: string | null;
@@ -107,6 +108,9 @@ export default function CadastrosPage() {
   const [erro, setErro] = useState("");
   const [mensagem, setMensagem] = useState("");
   const [modalCadastro, setModalCadastro] = useState(false);
+  const [sincronizandoFicha,setSincronizandoFicha] = useState(false);
+  const [avisoSincronizacao,setAvisoSincronizacao] = useState("");
+  const fichaGeracao = useRef(0);
   const [pessoaEditando, setPessoaEditando] = useState<Pessoa | null>(null);
   const [modalCampos, setModalCampos] = useState(false);
   const [campoNome, setCampoNome] = useState("");
@@ -292,15 +296,44 @@ export default function CadastrosPage() {
   }
 
   function abrirNovo() {
+    fichaGeracao.current++;
+    setSincronizandoFicha(false);
+    setAvisoSincronizacao("");
     setPessoaEditando(null);
     setErro("");
     setModalCadastro(true);
   }
 
-  function abrirCadastro(pessoa: Pessoa) {
+  async function abrirCadastro(pessoa: Pessoa) {
+    const geracao=++fichaGeracao.current;
     setPessoaEditando(pessoa);
     setErro("");
+    setAvisoSincronizacao("");
     setModalCadastro(true);
+    const vinculos=pessoa.integracao_clientes_vinculos || [];
+    const vinculo=vinculos.find(v=>integracoesClientes.some(i=>i.id===v.integracao_id)) || vinculos[0];
+    const deveSincronizar=Boolean(vinculo && podeEditar && pessoa.status!=="arquivado");
+    setSincronizandoFicha(deveSincronizar);
+    if (!vinculo || !deveSincronizar) return;
+    try {
+      const resposta=await fetch("/api/integracoes/clientes",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({acao:"atualizar_vinculado",integracao_id:vinculo.integracao_id,pessoa_id:pessoa.id}),
+      });
+      const resultado=await resposta.json();
+      if (!resposta.ok || !resultado.ok) throw new Error("Não foi possível sincronizar com o ERP.");
+      const res=await fetch("/api/pessoas/"+pessoa.id,{cache:"no-store"});
+      const data=await res.json();
+      if (!res.ok || !data.ok || !data.pessoa) throw new Error("Cadastro atualizado, mas não foi possível recarregar a ficha.");
+      if (fichaGeracao.current!==geracao) return;
+      const atualizado=data.pessoa as Pessoa;
+      setPessoaEditando(atualizado);
+      setPessoas(atuais=>atuais.map(p=>p.id===atualizado.id?atualizado:p));
+    } catch(error) {
+      if (fichaGeracao.current===geracao) setAvisoSincronizacao((error instanceof Error?error.message:"Falha na sincronização.")+" Exibindo os dados armazenados.");
+    } finally {
+      if (fichaGeracao.current===geracao) setSincronizandoFicha(false);
+    }
   }
 
   function solicitarArquivamento(pessoa: Pessoa) {
@@ -546,6 +579,9 @@ export default function CadastrosPage() {
               <>
                 <span className={styles.integrationChip}>
                   <Database size={14} aria-hidden="true" /> {nomeIntegracao}
+                </span>
+                <span className={styles.metaChip} title="Última atualização bem-sucedida do ERP">
+                  {vinculo.atualizado_em ? "Sincronizado em "+new Date(vinculo.atualizado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}) : "Sincronização não registrada"}
                 </span>
                 {contratos.length > 1 ? (
                   <span className={styles.metaChip}>{contratos.length} contratos no ERP</span>
@@ -798,6 +834,8 @@ export default function CadastrosPage() {
       <PessoaCadastroModal
         aberto={modalCadastro}
         pessoa={pessoaEditando}
+        sincronizando={sincronizandoFicha}
+        avisoSincronizacao={avisoSincronizacao}
         tituloSingular={tituloSingular}
         ehSaude={ehSaude}
         camposPadrao={camposPadrao}
@@ -805,7 +843,7 @@ export default function CadastrosPage() {
         podeSalvar={pessoaEditando ? podeEditar && pessoaEditando.status !== "arquivado" : podeCriar}
         podePersonalizar={podePersonalizar}
         onOpenCampos={() => setModalCampos(true)}
-        onClose={() => setModalCadastro(false)}
+        onClose={() => { fichaGeracao.current++; setSincronizandoFicha(false); setModalCadastro(false); }}
         onSaved={async (_pessoaId, mensagemSucesso) => {
           setMensagem(mensagemSucesso);
           setModalCadastro(false);

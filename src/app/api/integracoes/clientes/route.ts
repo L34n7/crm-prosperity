@@ -5,6 +5,7 @@ import { can } from "@/lib/permissoes/frontend";
 import {
   carregarConexaoClientes,
   buscarClientesIntegracao,
+  atualizarClienteVinculado,
   importarClientes,
   listarConexoesClientes,
   listarPaginaClientes,
@@ -99,6 +100,22 @@ export async function POST(request: NextRequest) {
           ? "Listagem paginada disponível. A sincronização pode ser configurada."
           : "A resposta foi recebida, mas não confirmou registros válidos e paginação. Não habilitamos importação geral.",
       });
+    }
+
+    if (acao === "atualizar_vinculado") {
+      if (!can(usuario.permissoes,"pessoas.editar")) throw new Error("Sem permissão para atualizar o cadastro.");
+      const pessoaId=String(body.pessoa_id || "").trim();
+      const {data:pessoa,error:erroPessoa}=await supabase.from("pessoas")
+        .select("id,cpf_cnpj,status").eq("empresa_id",empresaId).eq("id",pessoaId).maybeSingle();
+      if (erroPessoa || !pessoa || pessoa.status==="arquivado") throw new Error("Cadastro indisponível para sincronização.");
+      const {data:vinculo,error:erroVinculo}=await supabase.from("integracao_clientes_vinculos")
+        .select("cliente_externo_id").eq("empresa_id",empresaId).eq("integracao_id",integracaoId)
+        .eq("pessoa_id",pessoaId).maybeSingle();
+      if (erroVinculo || !vinculo) throw new Error("Vínculo externo não encontrado ou ambíguo.");
+      const cliente=await atualizarClienteVinculado(conexao,vinculo.cliente_externo_id,pessoa.cpf_cnpj || "");
+      const resultado=await importarClientes(empresaId,integracaoId,[cliente]);
+      if (!resultado.pessoaIds.includes(pessoaId) || resultado.ignorados) throw new Error("O ERP respondeu, mas o cadastro não foi atualizado.");
+      return NextResponse.json({ok:true});
     }
 
     if (acao === "buscar") {

@@ -44,6 +44,7 @@ export type PessoaCadastro = {
   status: "ativo" | "inativo" | "cancelado" | "suspenso" | "bloqueado" | "pendente" | "arquivado";
   integracao_clientes_vinculos?: Array<{
     integracao_id: string;
+    atualizado_em?: string | null;
     status_externo: string | null;
     plano_nome: string | null;
     contrato_referencia: string | null;
@@ -111,6 +112,8 @@ type FormState = {
 
 type PessoaCadastroModalProps = {
   aberto: boolean;
+  sincronizando?: boolean;
+  avisoSincronizacao?: string;
   pessoa?: PessoaCadastro | null;
   contatoInicial?: ContatoInicialPessoa | null;
   tituloSingular: string;
@@ -220,6 +223,8 @@ function valorExibicao(valor: unknown) {
 
 export default function PessoaCadastroModal({
   aberto,
+  sincronizando = false,
+  avisoSincronizacao = "",
   pessoa = null,
   contatoInicial = null,
   tituloSingular,
@@ -357,7 +362,7 @@ export default function PessoaCadastroModal({
   }
 
   async function salvarCadastro() {
-    if (!podeSalvar || !modoEdicao || abaAtiva !== "cadastro") return;
+    if (sincronizando || !podeSalvar || !modoEdicao || abaAtiva !== "cadastro") return;
     if (!form.nome.trim()) {
       setErro("Informe o nome.");
       return;
@@ -446,13 +451,15 @@ export default function PessoaCadastroModal({
         ) : null}
 
         <div className={styles.modalScroll}>
+          {sincronizando ? <div className={styles.erpInfoCard} role="status">Sincronizando cadastro com o ERP…</div> : null}
+          {avisoSincronizacao ? <div className={styles.error} role="alert">{avisoSincronizacao}</div> : null}
           {abaAtiva === "cadastro" ? (
           <fieldset
             id="cadastro-conteudo-dados"
             role="tabpanel"
             aria-labelledby={editandoId ? "cadastro-aba-dados" : undefined}
             className={`${styles.modalBody} ${styles.modalFieldset} ${!modoEdicao ? styles.cadastroReadonly : ""}`}
-            disabled={!podeSalvar || !modoEdicao || salvando}
+            disabled={sincronizando || !podeSalvar || !modoEdicao || salvando}
           >
           <div className={styles.sectionTitle}>
             <UserRound size={18} />
@@ -559,6 +566,7 @@ export default function PessoaCadastroModal({
                     <div><span>Status do cliente</span><strong>{
                       pessoa.status.charAt(0).toUpperCase() + pessoa.status.slice(1)
                     }</strong></div>
+                    <div><span>Última sincronização</span><strong>{vinculo.atualizado_em ? new Date(vinculo.atualizado_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}) : "Não registrada"}</strong></div>
                     <div><span>Plano principal</span><strong>{vinculo.plano_nome || "Não informado"}</strong></div>
                     <div><span>Contrato principal</span><strong>{vinculo.contrato_referencia || "Não informado"}</strong></div>
                     {vinculo.integracao_clientes_contratos?.map((contrato) => (
@@ -671,6 +679,7 @@ export default function PessoaCadastroModal({
                 </button>
               ) : (
                 <button type="button" className={styles.primaryButton}
+                  disabled={sincronizando}
                   onClick={() => { setErro(""); setModoEdicao(true); }}>
                   <Pencil size={16} /> Editar
                 </button>

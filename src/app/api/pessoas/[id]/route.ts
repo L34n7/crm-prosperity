@@ -49,6 +49,10 @@ async function buscarPessoa(empresaId: string, pessoaId: string) {
           numero_carteirinha,
           responsavel_nome,
           dados_personalizados
+        ),
+        integracao_clientes_vinculos (
+          integracao_id, atualizado_em, status_externo, plano_nome, contrato_referencia,
+          integracao_clientes_contratos (contrato_externo_id, plano_nome, status_externo)
         )
       `
     )

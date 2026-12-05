@@ -30,6 +30,8 @@ export type ClienteExterno = {
   documento: string;
   email: string;
   nascimento: string;
+  nomeSocial?: string;
+  dadosAdicionais?: Record<string,string>;
   telefones: string[];
   tipoPessoa: "fisica" | "juridica";
   status: string;
@@ -200,6 +202,40 @@ function statusPrincipal(contratos: ContratoExterno[], row: Json): string {
   if (cancelado) return cancelado.status;
   return contratos.find((c) => c.status)?.status || "";
 }
+// Mapeamento explícito: não armazenar o JSON bruto, senhas ou dados técnicos de acesso.
+function dadosCadastraisSgp(row: Json, endereco: Json): Record<string,string> {
+  const aliases: Record<string,string[]> = {
+    rg:["rg","identidade","numeroRg"], rg_emissor:["rgEmissor","rg_emissor","rgOrgaoEmissor","orgaoEmissor"],
+    rg_data_expedicao:["rgDataExp","rgDataExpedicao","rg_data_expedicao","dataExpedicaoRg"],
+    nome_pai:["nomePai","nome_pai"], nome_mae:["nomeMae","nome_mae"],
+    nacionalidade:["nacionalidade"], naturalidade:["naturalidade"], estado_civil:["estadoCivil","estado_civil"],
+    sexo:["sexo"], profissao:["profissao"], inscricao_estadual:["inscricaoEstadual","inscricao_estadual","ie"],
+    contribuinte_icms:["contribuinteICMS","contribuinteIcms","contribuinte_icms"],
+  };
+  const enderecoAliases: Record<string,string[]> = {
+    pais:["pais","endereco_pais"], ponto_referencia:["pontoReferencia","ponto_referencia","pontoreferencia","endereco_pontoreferencia"],
+    condominio:["condominio","endereco_condominio"], codigo_municipio_ibge:["codigoMunicipio","codigo_municipio","codigoIbge","codigo_ibge","codMunicipio","endereco_codigo_municipio"],
+    latitude_longitude:["latitudeLongitude","latitude_longitude","endereco_latitude_longitude","coordenadas"],
+  };
+  const dados: Record<string,string> = {};
+  for (const [chave,nomes] of Object.entries(aliases)) {
+    let valor = primeiro(row,nomes);
+    if (chave === "rg_data_expedicao") valor = dataNascimento(valor);
+    if (valor && !/^(null|undefined|[-]+)$/i.test(valor)) dados[chave]=valor.slice(0,250);
+  }
+  for (const [chave,nomes] of Object.entries(enderecoAliases)) {
+    const valor = primeiro(endereco,nomes) || primeiro(row,nomes);
+    if (valor && !/^(null|undefined|[-]+)$/i.test(valor)) dados[chave]=valor.slice(0,250);
+  }
+  if (!dados.latitude_longitude) {
+    const lat=primeiro(endereco,["latitude"]) || primeiro(row,["endereco_latitude","latitude"]);
+    const lng=primeiro(endereco,["longitude"]) || primeiro(row,["endereco_longitude","longitude"]);
+    if (lat && lng && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) &&
+      Math.abs(Number(lat))<=90 && Math.abs(Number(lng))<=180) dados.latitude_longitude=lat+", "+lng;
+  }
+  return dados;
+}
+
 function tratarCliente(row: Json): ClienteExterno | null {
   const id = primeiro(row, ["id", "clienteId", "cliente_id", "cliente", "codigo", "cod_cliente"]);
   const nome = primeiro(row, [
@@ -221,6 +257,8 @@ function tratarCliente(row: Json): ClienteExterno | null {
   );
   return {
     id, nome,
+    nomeSocial: primeiro(row, ["nomeSocial","nome_social"]),
+    dadosAdicionais: dadosCadastraisSgp(row,endereco),
     documento: [11, 14].includes(documento.length) ? documento : "",
     email: emailsCliente(row, contratoRows),
     nascimento,
@@ -260,6 +298,8 @@ function mesclarClientes(clientes: ClienteExterno[]): ClienteExterno[] {
       documento: anterior.documento || item.documento,
       email: anterior.email || item.email,
       nascimento: anterior.nascimento || item.nascimento,
+      nomeSocial: anterior.nomeSocial || item.nomeSocial,
+      dadosAdicionais: {...item.dadosAdicionais,...anterior.dadosAdicionais},
       telefones: [...new Set([...anterior.telefones, ...item.telefones])].slice(0, 3),
       contratosDetalhes: contratos,
       plano: principal?.plano || "",
@@ -503,6 +543,29 @@ export async function buscarClientesIntegracao(
     }
   }
   throw new Error("A consulta por nome atingiu o limite de páginas. Configure a pesquisa filtrada do ERP.");
+}
+
+export async function atualizarClienteVinculado(
+  conexao: ConexaoClientes, externoId: string, documento: string,
+): Promise<ClienteExterno> {
+  const doc=apenasDigitos(documento);
+  if (![11,14].includes(doc.length)) throw new Error("O cadastro precisa de CPF/CNPJ válido para atualizar pelo ERP.");
+  // Consulta detalhada por CPF já validada. Complementa somente com o
+  // registro da listagem que corresponde ao mesmo identificador E documento.
+  const [detalhe,lista]=await Promise.allSettled([
+    consultarUra(conexao,{cpfcnpj:doc}),
+    listarPaginaClientes(conexao,{cpfcnpj:doc,limite:100}),
+  ]);
+  const detalhados=detalhe.status==="fulfilled"?detalhe.value.filter(c=>c.documento===doc):[];
+  const listado=lista.status==="fulfilled"?lista.value.clientes.find(c=>c.id===externoId && c.documento===doc):undefined;
+  let cliente=detalhados.find(c=>c.id===externoId);
+  if (!cliente && detalhados.length===1) cliente=detalhados[0];
+  if (!cliente && listado) cliente=listado;
+  if (!cliente) throw new Error("O ERP não retornou um cadastro individual inequívoco para este documento.");
+  if (listado && listado!==cliente) {
+    cliente=mesclarClientes([{...listado,id:externoId},{...cliente,id:externoId}])[0];
+  }
+  return {...cliente,id:externoId};
 }
 
 export type ResultadoImportacao = { criados: number; atualizados: number; ignorados: number; pessoaIds: string[] };
