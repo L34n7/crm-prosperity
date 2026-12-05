@@ -66,6 +66,7 @@ function estrutura(valor: unknown, nivel = 0): unknown {
 export async function testarRecurso(params: {
   base: string; endpoint: string; metodo: "GET"|"POST"; formato: "query"|"form"|"json";
   tipo: string; token: string; app: string; valores: Record<string,string>;
+  validarJson?: (dados: unknown) => void;
 }) {
   const url = urlRecurso(params.base, params.endpoint);
   const inicio = Date.now();
@@ -101,9 +102,21 @@ export async function testarRecurso(params: {
       res.on("error",reject);
       res.on("end",() => {
         let json: unknown;
-        try { json = estrutura(JSON.parse(Buffer.concat(partes).toString("utf8"))); }
-        catch { json = {tipo:"Resposta não JSON",bytes:tamanho}; }
-        resolve({http_status:res.statusCode || 500,duracao_ms:Date.now()-inicio,resposta_json:json});
+        let bruto: unknown;
+        let jsonValido = false;
+        try {
+          bruto = JSON.parse(Buffer.concat(partes).toString("utf8"));
+          jsonValido = true;
+          json = estrutura(bruto);
+        } catch { json = {tipo:"Resposta não JSON",bytes:tamanho}; }
+        const status = res.statusCode || 500;
+        if (params.validarJson && status >= 200 && status < 300) {
+          try {
+            if (!jsonValido) throw new Error("O sistema externo não retornou JSON válido.");
+            params.validarJson(bruto);
+          } catch (error) { reject(error); return; }
+        }
+        resolve({http_status:status,duracao_ms:Date.now()-inicio,resposta_json:json});
       });
     });
     timer = setTimeout(() => req.destroy(new Error("Tempo limite de 12 segundos excedido.")),12000);

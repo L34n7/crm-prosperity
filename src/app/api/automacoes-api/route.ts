@@ -42,7 +42,7 @@ function respostaErro(error: unknown, status = 500) {
 }
 
 function normalizarBaseUrl(valor: unknown) {
-  return String(valor || "").trim().replace(/\/$/, "");
+  return String(valor || "").trim();
 }
 
 function validarUrlHttps(valor: string) {
@@ -196,16 +196,20 @@ function descriptografarToken(valor: string) {
   ]).toString("utf8");
 }
 
-function endpointConsultaSgp(baseUrl: URL) {
-  const caminho = baseUrl.pathname.replace(/\/+$/, "");
-  if (/\/api\/ura\/consultacliente$/.test(caminho)) return new URL(caminho + "/", baseUrl.origin);
-  if (caminho && caminho !== "/br") {
-    throw new Error("Para SGP, informe a URL base ou a URL completa de /api/ura/consultacliente/.");
+// A URL cadastrada determina a rota de teste. URLs antigas contendo
+// apenas o domínio continuam funcionando como antes.
+function endpointTesteConexao(url: URL, tipo: string) {
+  const caminho = url.pathname.replace(/\/+$/, "");
+  if (tipo === "sgp" && (!caminho || caminho === "/br")) {
+    return caminho + "/api/ura/consultacliente/";
   }
-  return new URL(
-    caminho === "/br" ? "/br/api/ura/consultacliente/" : "/api/ura/consultacliente/",
-    baseUrl.origin,
-  );
+  if (tipo === "sgp" && /^\/(?:br\/)?api\/ura\//.test(caminho)) {
+    return caminho + "/";
+  }
+  return url.pathname;
+}
+function mesmaOrigemUrl(a: string, b: string) {
+  return validarUrlHttps(a).origin === validarUrlHttps(b).origin;
 }
 
 type ParametrosTeste = {
@@ -213,75 +217,47 @@ type ParametrosTeste = {
   token: string;
   tipo: string;
   app: string;
-  cpfcnpj: string;
+  metodo: "GET" | "POST";
+  formato: "query" | "form" | "json";
+  valores: Record<string,string>;
 };
 
-async function executarTesteExterno({ baseUrl, token, tipo, app, cpfcnpj }: ParametrosTeste) {
+async function executarTesteExterno({ baseUrl, token, tipo, app, metodo, formato, valores }: ParametrosTeste) {
   const urlBase = validarUrlHttps(baseUrl);
-  const destino = tipo === "sgp" ? endpointConsultaSgp(urlBase) : urlBase;
-  await validarDestinoExterno(destino);
-
-  if (tipo === "sgp") {
-    if (!token) throw new Error("Informe o token do SGP.");
-    if (!app) throw new Error("Informe o nome da aplicação (App) vinculada ao token SGP.");
-    if (![11, 14].includes(cpfcnpj.length)) {
-      throw new Error("Informe o CPF ou CNPJ de um assinante autorizado para testar a consulta SGP.");
-    }
+  const endpoint = endpointTesteConexao(urlBase,tipo);
+  if (tipo === "sgp" && (!token || !app)) {
+    throw new Error("Informe o Token e o App da aplicação SGP.");
   }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
-  try {
-    const resposta = await fetch(destino, {
-      method: tipo === "sgp" ? "POST" : "GET",
-      headers: tipo === "sgp"
-        ? { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" }
-        : {
-            Accept: "application/json, text/plain;q=0.9, */*;q=0.8",
-            ...(token ? { Authorization: "Bearer " + token } : {}),
-          },
-      ...(tipo === "sgp" ? {
-        body: new URLSearchParams({ token, app, cpfcnpj }).toString(),
-      } : {}),
-      cache: "no-store",
-      redirect: "manual",
-      signal: controller.signal,
-    });
-
-    if (resposta.status === 401 || resposta.status === 403) {
-      throw new Error(
-        tipo === "sgp"
-          ? "SGP recusou Token + App. Confira as credenciais e a aplicação vinculada."
-          : "O sistema externo recusou a autenticação. Confira o token.",
-      );
-    }
-    if (!resposta.ok) {
-      throw new Error("O sistema externo respondeu com erro HTTP " + resposta.status + ".");
-    }
-    if (tipo === "sgp") {
-      // Só considera conexão autenticada quando a resposta é JSON esperado do SGP.
-      const dados: unknown = await resposta.json().catch(() => null);
-      if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-        throw new Error("O SGP não retornou uma resposta JSON válida.");
+  const resultado = await testarRecurso({
+    base:baseUrl,endpoint,metodo,formato,tipo,token,app,valores,
+    validarJson: tipo === "sgp" ? (dados) => {
+      if (!dados || typeof dados !== "object") {
+        throw new Error("O SGP não retornou uma estrutura JSON válida.");
       }
-      const objeto = dados as Record<string, unknown>;
-      if (typeof objeto.detail === "string" && /credencia|autentic|token/i.test(objeto.detail)) {
-        throw new Error("O SGP recusou a autenticação Token + App.");
+      const obj = dados as Record<string,unknown>;
+      if (typeof obj.detail === "string" && /credencia|autentic|token|permission|permiss/i.test(obj.detail)) {
+        throw new Error("O SGP recusou as credenciais ou a permissão para este recurso.");
       }
-      if (!("contratos" in objeto) && !("msg" in objeto)) {
-        throw new Error("Resposta recebida, mas o formato não corresponde à consulta de assinantes do SGP.");
+      // Validação de negócio nas rotas conhecidas. Outros recursos não
+      // precisam retornar contratos ou CPF para validar a comunicação.
+      if (/\/api\/ura\/clientes\/$/.test(endpoint) && !Array.isArray(obj.clientes) && !Array.isArray(obj.results) && !Array.isArray(obj.data) && !Array.isArray(dados)) {
+        throw new Error("O SGP respondeu, mas não retornou uma listagem de clientes.");
       }
-    }
-
-    return {
-      status: resposta.status,
-      message: tipo === "sgp"
-        ? "SGP autenticado. Consulta de assinante concluída com sucesso."
-        : "Servidor alcançado com resposta HTTP " + resposta.status + ".",
-    };
-  } finally {
-    clearTimeout(timeout);
+      if (/\/api\/ura\/consultacliente\/$/.test(endpoint) && !("contratos" in obj) && !("msg" in obj)) {
+        throw new Error("O SGP respondeu, mas o formato não corresponde à consulta individual.");
+      }
+    } : undefined,
+  });
+  if (resultado.http_status === 401 || resultado.http_status === 403) {
+    throw new Error("O sistema externo recusou a autenticação ou a permissão para este recurso.");
   }
+  if (resultado.http_status < 200 || resultado.http_status >= 300) {
+    throw new Error("O sistema externo respondeu com erro HTTP " + resultado.http_status + ".");
+  }
+  return {
+    status: resultado.http_status,
+    message: "Recurso alcançado com HTTP " + resultado.http_status + " em " + resultado.duracao_ms + " ms. Valide a regra de negócio separadamente.",
+  };
 }
 
 async function buscarIntegracaoParaTeste(id: string, empresaId: string) {
@@ -504,14 +480,22 @@ export async function POST(request: NextRequest) {
       const tipo = tipoConector(body?.tipo || existente?.tipo, baseUrl);
       const app = String(body?.codigo_empresa ?? existente?.codigo_empresa ?? "").trim();
       const tokenNovo = String(body?.token || "");
-      if (existente && !tokenNovo && baseUrl !== normalizarBaseUrl(existente.base_url)) {
-        throw new Error("Para testar uma URL alterada, informe novamente o token da integração.");
+      if (existente && !tokenNovo && existente.token_criptografado &&
+        (!mesmaOrigemUrl(baseUrl,existente.base_url) || tipo !== tipoConector(existente.tipo,existente.base_url))) {
+        throw new Error("Para alterar o servidor ou o tipo da integração, informe novamente o token.");
       }
       const tokenSalvo = !tokenNovo && existente?.token_criptografado
         ? descriptografarToken(existente.token_criptografado)
         : "";
       const token = tokenNormalizado(tokenNovo || tokenSalvo, tipo);
-      const cpfcnpj = String(body?.cpfcnpj || "").replace(/\D/g, "");
+      const metodo = body?.metodo === undefined ? (tipo === "sgp" ? "POST" : "GET") : body.metodo;
+      if (metodo !== "GET" && metodo !== "POST") throw new Error("Método HTTP inválido.");
+      const formato = metodo === "GET" ? "query" : (body?.formato ?? (tipo === "sgp" ? "form" : "json"));
+      if (formato !== "form" && formato !== "json" && formato !== "query") throw new Error("Formato inválido.");
+      const valores = parametrosRecurso(body?.parametros ?? (body?.cpfcnpj ? [{key:"cpfcnpj",value:String(body.cpfcnpj)}] : []));
+      if (tipo === "sgp" && (metodo !== "POST" || formato === "query")) {
+        throw new Error("No teste SGP, use POST com os parâmetros no corpo para proteger o Token e o App.");
+      }
 
       const mesmoCadastro = Boolean(
         existente && !tokenNovo &&
@@ -521,7 +505,7 @@ export async function POST(request: NextRequest) {
       );
 
       try {
-        const resultado = await executarTesteExterno({ baseUrl, token, tipo, app, cpfcnpj });
+        const resultado = await executarTesteExterno({ baseUrl, token, tipo, app, metodo, formato, valores });
         if (existente && mesmoCadastro) {
           const { error: erroStatus } = await supabase
             .from("integracoes_api_externas")
@@ -715,6 +699,10 @@ export async function PATCH(request: NextRequest) {
       await validarDestinoExterno(url);
       if (tipo === "sgp" && !tokenNovo && !existente.token_criptografado) {
         return NextResponse.json({ ok: false, error: "Informe o token da aplicação SGP." }, { status: 400 });
+      }
+      if (!tokenNovo && existente.token_criptografado &&
+        (!mesmaOrigemUrl(baseUrl,existente.base_url) || tipo !== tipoConector(existente.tipo,existente.base_url))) {
+        throw new Error("Para alterar o servidor ou o tipo da integração, informe novamente o token.");
       }
       const configuracaoAlterada =
         baseUrl !== normalizarBaseUrl(existente.base_url) ||

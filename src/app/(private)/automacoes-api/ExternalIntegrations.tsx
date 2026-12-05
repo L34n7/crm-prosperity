@@ -81,8 +81,10 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   const [codigoEmpresa, setCodigoEmpresa] = useState("");
   const [token, setToken] = useState("");
   const [mostrarToken, setMostrarToken] = useState(false);
-  const [cpfTeste, setCpfTeste] = useState("");
-  const [mostrarCpfTeste, setMostrarCpfTeste] = useState(false);
+  const [parametrosTeste,setParametrosTeste] = useState<{key:string;value:string}[]>([]);
+  const [mostrarParametrosTeste,setMostrarParametrosTeste] = useState(false);
+  const [metodoTeste,setMetodoTeste] = useState<"GET"|"POST">("GET");
+  const [formatoTeste,setFormatoTeste] = useState<"query"|"form"|"json">("query");
   const [conexaoTestada, setConexaoTestada] = useState(false);
   const [erroModal, setErroModal] = useState("");
   const [mensagemTeste, setMensagemTeste] = useState("");
@@ -108,8 +110,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   function fecharModal() {
     if (salvando || testando) return;
     setModalAberto(false);
-    setCpfTeste("");
-    setMostrarCpfTeste(false);
+    setParametrosTeste([]);
+    setMostrarParametrosTeste(false);
     setToken("");
     setErroModal("");
   }
@@ -142,8 +144,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setCodigoEmpresa("");
     setToken("");
     setMostrarToken(false);
-    setCpfTeste("");
-    setMostrarCpfTeste(false);
+    setParametrosTeste([]);
+    setMostrarParametrosTeste(false);
     setConexaoTestada(false);
     setErroModal("");
     setMensagemTeste("");
@@ -161,8 +163,12 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setCodigoEmpresa(integracao.codigo_empresa || "");
     setToken("");
     setMostrarToken(false);
-    setCpfTeste("");
-    setMostrarCpfTeste(testar && tipoDaIntegracao(integracao) === "sgp");
+    setParametrosTeste([]);
+    const sgp = tipoDaIntegracao(integracao) === "sgp";
+    setMostrarParametrosTeste(testar);
+    setMetodoTeste(sgp?"POST":"GET");
+    setFormatoTeste(sgp?"form":"query");
+    setParametrosTeste(testar ? [{key:sgp?"cpfcnpj":"",value:""}] : []);
     setConexaoTestada(integracao.status === "ativa");
     setMensagemTeste(testar
       ? "Informe os dados de teste abaixo e clique em Executar teste. O token salvo será usado sem precisar digitá-lo novamente."
@@ -179,10 +185,14 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   }
 
   function iniciarTeste() {
-    if (tipo === "sgp" && !mostrarCpfTeste) {
-      setMostrarCpfTeste(true);
+    if (!mostrarParametrosTeste) {
+      setMostrarParametrosTeste(true);
+      setMetodoTeste(tipo==="sgp"?"POST":"GET");
+      setFormatoTeste(tipo==="sgp"?"form":"query");
+      setParametrosTeste([{key:tipo==="sgp"?"cpfcnpj":"",value:""}]);
       setErroModal("");
-      setMensagemTeste("Informe um CPF ou CNPJ de teste e clique em Executar teste. O documento não será salvo.");
+      setConexaoTestada(false);
+      setMensagemTeste("Informe os parâmetros exigidos pela rota e clique em Executar teste. Os valores não serão salvos.");
       return;
     }
     void testarConexao();
@@ -204,7 +214,9 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
           base_url: baseUrl.trim(),
           codigo_empresa: codigoEmpresa.trim(),
           token,
-          ...(tipo === "sgp" ? { cpfcnpj: cpfTeste.replace(/\D/g, "") } : {}),
+          metodo: tipo === "sgp" ? "POST" : metodoTeste,
+          formato: tipo !== "sgp" && metodoTeste==="GET" ? "query" : formatoTeste,
+          parametros: parametrosTeste.filter(p=>p.key.trim()||p.value),
         }),
       });
       const data = await response.json();
@@ -213,8 +225,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
       }
       setConexaoTestada(true);
       setMensagemTeste(data.message || "Conexão validada com sucesso.");
-      setCpfTeste("");
-      setMostrarCpfTeste(false);
+      setParametrosTeste([]);
+      setMostrarParametrosTeste(false);
       if (editando && data.status_atualizado) await carregar();
     } catch (error) {
       setErroModal(error instanceof Error ? error.message : "Falha ao testar conexão.");
@@ -270,8 +282,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
         throw new Error(data.error || "Não foi possível salvar a conexão.");
       }
       setModalAberto(false);
-      setCpfTeste("");
-      setMostrarCpfTeste(false);
+      setParametrosTeste([]);
+      setMostrarParametrosTeste(false);
       setToken("");
       setErroModal("");
       await carregar();
@@ -329,11 +341,11 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   }
 
   const precisaCpf = tipo === "sgp";
-  const docTesteValido = [11, 14].includes(cpfTeste.replace(/\D/g, "").length);
+  const parametrosValidos = parametrosTeste.every(p=>!p.value || p.key.trim());
   const permiteTestar = Boolean(
     podeGerenciar && !testando && !salvando && baseUrl.trim() &&
-    (!precisaCpf || !mostrarCpfTeste || (codigoEmpresa.trim() && docTesteValido)) &&
-    (token.trim() || editando),
+    (!precisaCpf || (codigoEmpresa.trim() && (token.trim() || editando))) &&
+    (!mostrarParametrosTeste || parametrosValidos),
   );
   const permiteSalvar = Boolean(
     podeGerenciar && !salvando && !testando && nome.trim() && baseUrl.trim() &&
@@ -479,7 +491,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                   </>
                 ) : (
                 <>
-                <div className={styles.integrationFormGrid}>
+                <fieldset className={styles.integrationFormGrid + " " + styles.connectionTestFieldset} disabled={salvando || testando}>
                   <label className={styles.formField}>
                     <span>Nome da conexão *</span>
                     <input value={nome} onChange={(event) => setNome(event.target.value)} placeholder="Ex.: SGP Prosperity" autoComplete="off" />
@@ -488,8 +500,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                     <span>Tipo de integração *</span>
                     <select value={tipo} onChange={(event) => {
                       setTipo(event.target.value as TipoConector);
-                      setMostrarCpfTeste(false);
-                      setCpfTeste("");
+                      setMostrarParametrosTeste(false);
+                      setParametrosTeste([]);
                       configuracaoAlterada();
                     }}>
                       <option value="api_rest">API REST genérica</option>
@@ -503,8 +515,8 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                       setBaseUrl(valor);
                       if (ehServidorSgp(valor)) setTipo("sgp");
                       configuracaoAlterada();
-                    }} placeholder={precisaCpf ? "https://provedor.sgp.tsmx.com.br/br/api/ura/consultacliente/" : "https://api.sistema.com.br/v1"} spellCheck={false} />
-                    {precisaCpf ? <small className={styles.externalFieldHint}>Use a URL que funcionou no Postman (incluindo /br, se houver). A consulta utiliza POST.</small> : null}
+                    }} placeholder={precisaCpf ? "https://provedor.sgp.tsmx.com.br/api/ura/clientes/" : "https://api.sistema.com.br/v1"} spellCheck={false} />
+                    {precisaCpf ? <small className={styles.externalFieldHint}>Informe a URL completa do recurso SGP (incluindo /br, se houver), ou o domínio. O Token e o App são enviados automaticamente.</small> : null}
                   </label>
                   <label className={styles.formField + " " + styles.externalFieldFull}>
                     <span>Token de acesso {editando ? "(deixe em branco para manter o atual)" : (precisaCpf ? "*" : "")}</span>
@@ -538,21 +550,51 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                     }} placeholder={precisaCpf ? "crmprosperity" : "Ex.: 001"} autoComplete="off" />
                     {precisaCpf ? <small className={styles.externalFieldHint}>Informe o nome técnico da aplicação vinculada ao token, não a descrição do token.</small> : null}
                   </label>
-                  {precisaCpf && mostrarCpfTeste ? (
-                    <label className={styles.formField + " " + styles.externalFieldFull}>
-                      <span>CPF ou CNPJ para testar a consulta</span>
-                      <input
-                        value={cpfTeste}
-                        onChange={(event) => { setCpfTeste(event.target.value); setErroModal(""); }}
-                        placeholder="Somente um assinante autorizado para o teste"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                      <small className={styles.externalFieldHint}>Usado somente neste teste; não é salvo na integração nem exibido no card.</small>
-                    </label>
+                  {mostrarParametrosTeste ? (
+                    <div className={styles.externalFieldFull + " " + styles.connectionTestParams}>
+                      <div className={styles.resourceRoute}>
+                        <label className={styles.formField}><span>Método</span>
+                          <select value={precisaCpf?"POST":metodoTeste} disabled={precisaCpf}
+                            onChange={e=>{const metodo=e.target.value as "GET"|"POST";setMetodoTeste(metodo);setFormatoTeste(metodo==="GET"?"query":"json");configuracaoAlterada();}}>
+                            <option>POST</option><option>GET</option>
+                          </select>
+                        </label>
+                        <label className={styles.formField}><span>Formato da requisição</span>
+                          <select value={!precisaCpf&&metodoTeste==="GET"?"query":formatoTeste}
+                            disabled={!precisaCpf&&metodoTeste==="GET"}
+                            onChange={e=>{setFormatoTeste(e.target.value as "query"|"form"|"json");configuracaoAlterada();}}>
+                            <option value="form">x-www-form-urlencoded</option>
+                            <option value="json">JSON</option>
+                            {!precisaCpf?<option value="query">Query parameters</option>:null}
+                          </select>
+                        </label>
+                      </div>
+                      <div className={styles.resourceParamHeader}>
+                        <strong>Parâmetros de teste</strong>
+                        <button type="button" className={styles.secondaryButton} disabled={parametrosTeste.length>=30}
+                          onClick={()=>{setParametrosTeste(p=>[...p,{key:"",value:""}]);configuracaoAlterada();}}>
+                          <Plus size={14}/> Adicionar
+                        </button>
+                      </div>
+                      {parametrosTeste.map((p,i)=>(
+                        <div className={styles.resourceParam} key={i}>
+                          <input aria-label={"Parâmetro "+(i+1)} placeholder="Ex.: cpfcnpj ou contrato" value={p.key}
+                            autoComplete="off" spellCheck={false}
+                            onChange={e=>{setParametrosTeste(old=>old.map((x,j)=>j===i?{...x,key:e.target.value}:x));configuracaoAlterada();}}/>
+                          <input aria-label={"Valor do parâmetro "+(i+1)} placeholder="Valor de teste" value={p.value}
+                            autoComplete="off" spellCheck={false}
+                            onChange={e=>{setParametrosTeste(old=>old.map((x,j)=>j===i?{...x,value:e.target.value}:x));configuracaoAlterada();}}/>
+                          <button type="button" className={styles.secondaryButton} aria-label="Remover parâmetro"
+                            onClick={()=>{setParametrosTeste(old=>old.filter((_,j)=>j!==i));configuracaoAlterada();}}><Trash2 size={15}/></button>
+                        </div>
+                      ))}
+                      <small className={styles.externalFieldHint}>
+                        {precisaCpf?"Token e App são incluídos automaticamente. ":"O token, quando informado, é enviado como Bearer. "}
+                        Use os parâmetros exigidos pela rota. Os valores não são salvos. Uma requisição POST pode alterar dados no sistema externo.
+                      </small>
+                    </div>
                   ) : null}
-                </div>
+                </fieldset>
 
                 {erroModal ? <div className={styles.externalModalError} role="alert"><AlertCircle size={19} /><div><strong>Não foi possível concluir</strong><p>{erroModal}</p></div></div> : null}
                 {mensagemTeste ? <div className={conexaoTestada ? styles.connectionSuccess : styles.externalTestHint} role="status">{conexaoTestada ? <CheckCircle2 size={19} /> : <Clock3 size={19} />}<div><strong>{conexaoTestada ? "Conexão validada" : "Pronta para testar"}</strong><small>{mensagemTeste}</small></div></div> : null}
@@ -560,7 +602,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                 <div className={styles.connectorFormActions}>
                   <button className={styles.ghostButton} onClick={iniciarTeste} disabled={!permiteTestar}>
                     {testando ? <Loader2 size={17} className={styles.spinning} /> : <RotateCcw size={17} />}
-                    {testando ? "Testando..." : precisaCpf && mostrarCpfTeste ? "Executar teste" : "Testar conexão"}
+                    {testando ? "Testando..." : mostrarParametrosTeste ? "Executar teste" : "Testar conexão"}
                   </button>
                   <button className={styles.primaryButton} onClick={() => void salvar()} disabled={!permiteSalvar}>
                     {salvando ? <Loader2 size={17} className={styles.spinning} /> : <CheckCircle2 size={17} />}

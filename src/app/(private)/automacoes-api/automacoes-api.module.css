@@ -2055,3 +2055,8 @@
 .savedTestSummary small { font-size:11px; color:var(--crm-text-muted); }
 .savedTestSummary strong { font-size:12px; color:var(--crm-text-strong); overflow-wrap:anywhere; }
 @media(max-width:560px) { .savedTestSummary{grid-template-columns:minmax(0,1fr);} }
+
+/* Parâmetros de teste no formulário de configuração da conexão. */
+.connectionTestFieldset { border:0; padding:0; margin:0; min-width:0; }
+.connectionTestParams { display:flex; flex-direction:column; gap:10px; padding:13px; border:1px solid var(--crm-border); border-radius:12px; }
+.connectionTestParams button { font-size:12px; min-height:34px; }
