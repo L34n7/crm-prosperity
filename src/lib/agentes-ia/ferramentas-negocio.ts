@@ -370,7 +370,10 @@ export async function preconsultarNegocio(params: {
   const sinalServico = /\b(servico|servicos|procedimento|atendimento|orcamento de servico|banho|tosa|consulta|instalacao|manutencao)\b/.test(texto);
   const sinalImovel = /\b(imovel|imoveis|casa|apartamento|apto|terreno|sobrado|aluguel|alugar|locacao|quartos|suite|suites|vagas|bairro)\b/.test(texto);
   const sinalOfertaGenerica = /\b(voces tem|voce tem|tem algum|tem alguma|voces fazem|voce faz|oferece|oferecem)\b/.test(texto);
-  const sinalCobranca=/\b(segunda via|2.? via|boleto|pix|fatura|mensalidade|cobranca|linha digitavel|codigo de barras)\b/.test(texto);
+  const sinalCobrancaExplicita=/\b(segunda via|2.? via|boleto|pix|fatura|mensalidade|cobranca|linha digitavel|codigo de barras|pagar|pagamento|acertar)\b/.test(texto);
+  const contextoCobrancaPendente=historico.slice(-8).some((item)=>item.role==="assistant"&&/\b(pix|boleto|segunda via|fatura|cobranca|pagar|pagamento)\b/.test(normalizarTextoNegocio(item.content))&&/\b(qual|confirme|confirmar|deseja|posso|vencimento|valor)\b/.test(normalizarTextoNegocio(item.content)));
+  const respostaContinuidadeCobranca=/^(?:sim|confirmo|confirmado|ok|pode|pode sim|isso|essa|esse|do |da |a de |o de |quero essa|quero esse)/.test(texto)||/\b\d{1,2}[\/.]\d{1,2}(?:[\/.]\d{2,4})?\b/.test(texto);
+  const sinalCobranca=sinalCobrancaExplicita||(contextoCobrancaPendente&&respostaContinuidadeCobranca);
   const sinalDocumento=/\b\d{3}[.\s-]?\d{3}[.\s-]?\d{3}[-.\s]?\d{2}\b|\b\d{2}[.\s-]?\d{3}[.\s-]?\d{3}[\/.\s-]?\d{4}[-.\s]?\d{2}\b/.test(String(params.mensagem||""));
   const aguardandoDocumentoCliente=historico.slice(-4).some((item)=>item.role==="assistant"&&/\b(cpf|cnpj|documento)\b/.test(normalizarTextoNegocio(item.content))&&/\b(consult|informe|envie|preciso)\b/.test(normalizarTextoNegocio(item.content)));
   const contextoClienteRecente=historico.slice(-6).some((item)=>item.role==="user"&&/\b(fatura|boleto|pix|segunda via|2.? via|mensalidade|cobranca|meu cadastro|meu plano|meu contrato|vencimento)\b/.test(normalizarTextoNegocio(item.content)));
@@ -422,7 +425,7 @@ export async function preconsultarNegocio(params: {
   }
 
   if(params.ferramentas.has("consultar_cliente_integracao")&&sinalCliente){resultados.push({ferramenta:"consultar_cliente_integracao",dados:[]});blocos.push("CLIENTE INTEGRADO: use Consultar cliente. Se o CPF/CNPJ não foi informado, solicite somente o documento.");}
-  if(params.ferramentas.has("solicitar_cobranca_integracao")&&sinalCobranca){resultados.push({ferramenta:"solicitar_cobranca_integracao",dados:[]});blocos.push("COBRANÇA: consulte o cliente primeiro e use exatamente o id da fatura em aberto retornada.");}
+  if(params.ferramentas.has("solicitar_cobranca_integracao")&&sinalCobranca){resultados.push({ferramenta:"solicitar_cobranca_integracao",dados:[]});blocos.push("COBRANÇA: preserve a intenção de pagamento/segunda via ao longo das respostas curtas do cliente. Consulte o cliente e use exatamente o id da fatura em aberto retornada. Se o cliente já escolheu inequivocamente a fatura por vencimento, valor ou referência e já pediu PIX/boleto/pagamento, execute Solicitar cobrança no mesmo turno: não peça nova confirmação. Ao apresentar valores de título, prefira valor_corrigido quando ele existir e for maior que zero; valor é o valor original.");}
 
   const vendaRelevante = params.ferramentas.has("realizar_venda") && (confirmacaoVenda || possuiIntencaoDiretaVenda(params.mensagem));
   const houveDado = resultados.some((item) => item.dados.length > 0);
