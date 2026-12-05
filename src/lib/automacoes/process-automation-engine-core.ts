@@ -67,6 +67,7 @@ import {
   resolverRespostaInterativa,
 } from "./resposta-conexao-policy";
 import { validarCaptura } from "./captura-normalizacao";
+import { consultarClienteIntegracaoAgente, solicitarCobrancaIntegracaoAgente } from "@/lib/agentes-ia/ferramentas-negocio";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -3539,6 +3540,47 @@ export async function executarNo(params: {
       runtimeCache,
     });
 
+    return;
+  }
+
+  if (no.tipo_no === "consultar_cliente" || no.tipo_no === "solicitar_cobranca") {
+    const config=no.configuracao_json||{};
+    const documento=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.documento||"{{cpf}}")})).replace(/\D/g,"");
+    const integracaoId=String(config.integracao_id||"").trim();
+    const {data:execucao}=await supabaseAdmin.from("automacao_execucoes").select("*").eq("id",execucaoId).eq("empresa_id",empresaId).maybeSingle();
+    if(!execucao)return;
+    let resultado:any;
+    if(no.tipo_no==="consultar_cliente"){
+      resultado=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
+      if(resultado?.ok&&resultado.cliente){
+        const cliente=resultado.cliente;const titulos=Array.isArray(cliente.titulos)?cliente.titulos:[];
+        const abertos=titulos.filter((t:any)=>!t.pagamento&&!t.cancelamento&&!/pago|quitad|cancelad|liquidad|baixad/i.test(String(t.status||"")))
+          .sort((a:any,b:any)=>String(a.vencimento||"").localeCompare(String(b.vencimento||"")));
+        const titulo=abertos[0]||null;
+        await salvarVariaveisAutomacao({empresaId,execucao,valores:{
+          cliente_encontrado:"true",cliente_nome:String(cliente.nome||""),cliente_documento:String(cliente.documento||documento),
+          cliente_status:String(cliente.status||""),cliente_plano:String(cliente.plano||""),cliente_contrato:String(cliente.contrato||""),
+          cliente_titulo_id:String(titulo?.id||""),cliente_titulo_valor:String(titulo?.valor_corrigido||titulo?.valor||""),
+          cliente_titulo_vencimento:String(titulo?.vencimento||""),cliente_titulos_json:JSON.stringify(titulos)
+        },origem:"consultar_cliente",metadata:{integracao_id:resultado.integracao_id||null,origem:resultado.origem}});
+      }else{
+        await salvarVariaveisAutomacao({empresaId,execucao,valores:{cliente_encontrado:"false"},origem:"consultar_cliente"});
+      }
+    }else{
+      const tituloExternoId=await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.titulo_externo_id||"{{cliente_titulo_id}}")});
+      resultado=await solicitarCobrancaIntegracaoAgente(empresaId,integracaoId,documento,tituloExternoId.trim());
+      if(resultado?.ok&&resultado.cobranca){
+        const cobranca=resultado.cobranca;
+        await salvarVariaveisAutomacao({empresaId,execucao,valores:{
+          cobranca_pix:String(cobranca.pix_copia_cola||""),cobranca_boleto:String(cobranca.link||""),
+          cobranca_linha_digitavel:String(cobranca.linha_digitavel||""),cobranca_codigo_barras:String(cobranca.codigo_barras||""),
+          cobranca_valor:String(cobranca.valor||""),cobranca_vencimento:String(cobranca.vencimento||""),
+          cobranca_protocolo:String(cobranca.protocolo||""),cobranca_titulo_id:String(cobranca.titulo_externo_id||tituloExternoId)
+        },origem:"solicitar_cobranca",metadata:{integracao_id:resultado.integracao_id||null}});
+      }
+    }
+    await registrarLog({empresaId,execucaoId,fluxoId,noId:no.id,tipoEvento:no.tipo_no+"_executado",descricao:no.tipo_no==="consultar_cliente"?"Consulta de cliente executada.":"Solicitação de cobrança executada.",entrada:{integracao_id:integracaoId||null,documento},saida:{ok:resultado?.ok===true,code:resultado?.code||null,error:resultado?.error||null}});
+    await seguirParaProximoNo({empresaId,conversaId,execucaoId,fluxoId,noAtualId:no.id,mensagemTexto:resultado?.ok?"sucesso":"erro",numeroDestino,runtimeCache});
     return;
   }
 

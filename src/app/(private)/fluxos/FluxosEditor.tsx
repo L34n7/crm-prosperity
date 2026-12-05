@@ -38,6 +38,7 @@ import DelayConfig from "./components/node-config/DelayConfig";
 import RedirectConfig from "./components/node-config/RedirectConfig";
 import TransferenciaConfig from "./components/node-config/TransferenciaConfig";
 import InterpretarArquivoIaConfig from "./components/node-config/InterpretarArquivoIaConfig";
+import ClienteIntegracaoConfig from "./components/node-config/ClienteIntegracaoConfig";
 import NodeConfigPanel from "./components/node-config/NodeConfigPanel";
 import MidiaConfig from "./components/node-config/MidiaConfig";
 import PerguntaOpcoesConfig from "./components/node-config/PerguntaOpcoesConfig";
@@ -918,6 +919,10 @@ function FluxosPageContent() {
 
   const [buscaFluxo, setBuscaFluxo] = useState("");
   const [tipoNodeEdicao, setTipoNodeEdicao] = useState("");
+
+  const [clienteIntegracaoIdNode,setClienteIntegracaoIdNode]=useState("");
+  const [clienteDocumentoNode,setClienteDocumentoNode]=useState("{{cpf}}");
+  const [clienteTituloExternoIdNode,setClienteTituloExternoIdNode]=useState("{{cliente_titulo_id}}");
 
   const [configEstoqueNode, setConfigEstoqueNode] =
     useState<ConfiguracaoConsultarEstoque>({
@@ -2654,6 +2659,9 @@ function offsetLabelConexao(edgeId: string) {
     setConfigEstoqueNode(
       normalizarConfiguracaoConsultarEstoque(configuracaoJson)
     );
+    setClienteIntegracaoIdNode(String(configuracaoJson?.integracao_id||""));
+    setClienteDocumentoNode(String(configuracaoJson?.documento||"{{cpf}}"));
+    setClienteTituloExternoIdNode(String(configuracaoJson?.titulo_externo_id||"{{cliente_titulo_id}}"));
     marcarNodeSelecionado(node.id);
     editarNode(node.id);
     setTipoNodeEdicao(String(node.data?.tipo_no || ""));
@@ -3106,6 +3114,19 @@ function aplicarEdicaoNo() {
 async function aplicarEdicaoNoInterno() {
   if (!editandoNodeId) return;
 
+  if (tipoNodeEdicao === "solicitar_cobranca" && !clienteIntegracaoIdNode) {
+    setErro("Selecione uma integração externa para solicitar a cobrança.");
+    return;
+  }
+  if ((tipoNodeEdicao === "consultar_cliente" || tipoNodeEdicao === "solicitar_cobranca") && !clienteDocumentoNode.trim()) {
+    setErro("Informe o CPF/CNPJ ou uma variável que contenha o documento.");
+    return;
+  }
+  if (tipoNodeEdicao === "solicitar_cobranca" && !clienteTituloExternoIdNode.trim()) {
+    setErro("Informe o ID do título ou a variável retornada pela consulta.");
+    return;
+  }
+
   if (tipoNodeEdicao === TIPO_NO_CONSULTAR_ESTOQUE) {
     if (
       configEstoqueNode.origem_produto === "produto_especifico" &&
@@ -3449,7 +3470,9 @@ async function aplicarEdicaoNoInterno() {
       const tipoFinal = tipoAtual === "inicio" ? "inicio" : tipoNodeEdicao;
 
       const configuracao_json: Record<string, any> =
-        tipoFinal === TIPO_NO_CONSULTAR_ESTOQUE
+        (tipoFinal === "consultar_cliente" || tipoFinal === "solicitar_cobranca")
+          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
+          : tipoFinal === TIPO_NO_CONSULTAR_ESTOQUE
           ? {
               ...configEstoqueNode,
               deposito_ids: [...configEstoqueNode.deposito_ids],
@@ -5290,6 +5313,9 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
                             />
                   )}
 
+                    {(tipoNodeEdicao==="consultar_cliente"||tipoNodeEdicao==="solicitar_cobranca")&&(
+                      <ClienteIntegracaoConfig tipo={tipoNodeEdicao} integracaoId={clienteIntegracaoIdNode} documento={clienteDocumentoNode} tituloExternoId={clienteTituloExternoIdNode} onIntegracaoChange={setClienteIntegracaoIdNode} onDocumentoChange={setClienteDocumentoNode} onTituloExternoIdChange={setClienteTituloExternoIdNode}/>
+                    )}
                     {tipoNodeEdicao === TIPO_NO_CONSULTAR_ESTOQUE && (
                       <ConsultarEstoqueConfig
                         configuracao={

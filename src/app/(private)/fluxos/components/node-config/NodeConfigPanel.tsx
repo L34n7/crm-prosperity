@@ -140,6 +140,8 @@ export default function NodeConfigPanel({
             <option value="enviar_botoes">Pergunta com Botões</option>
             <option value="botao_redirect">Botão redirect</option>
             <option value={TIPO_NO_CONSULTAR_ESTOQUE}>Consultar estoque</option>
+            <option value="consultar_cliente">Consultar cliente</option>
+            <option value="solicitar_cobranca">Solicitar cobrança</option>
             <option value={TIPO_NO_CHECKOUT_PAGAMENTO}>Checkout / pagamento</option>
             <option value="agendar_disparo">Agendar disparo</option>
             <option value="agenda_buscar_agendamento">

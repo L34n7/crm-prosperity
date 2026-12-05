@@ -318,7 +318,7 @@ function resumoClienteIntegrado(cliente:ClienteExterno){
   return {id_externo:cliente.id,nome:cliente.nome,documento:cliente.documento,status:cliente.status,plano:cliente.plano,contrato:cliente.contrato,
     contratos:cliente.contratosDetalhes,titulos:(cliente.titulos||[]).map(t=>({id:t.id,contrato:t.contrato,documento:t.documento,status:t.status,vencimento:t.vencimento,pagamento:t.pagamento,valor:t.valor,valor_corrigido:t.corrigido,juros:t.juros,multa:t.multa,portador:t.portador}))};
 }
-async function consultarClienteIntegracaoAgente(empresaId:string,integracaoId:string,documento:string){
+export async function consultarClienteIntegracaoAgente(empresaId:string,integracaoId:string,documento:string){
   const doc=String(documento||"").replace(/\D/g,"");
   if(![11,14].includes(doc.length))return {ok:false,code:"DOCUMENTO_OBRIGATORIO",error:"Informe o CPF ou CNPJ do cliente."};
   if(!integracaoId){
@@ -338,7 +338,7 @@ async function consultarClienteIntegracaoAgente(empresaId:string,integracaoId:st
   const cliente=encontrados[0];const importacao=await importarClientes(empresaId,conexao.id,[cliente]);
   return {ok:true,origem:"integracao_externa",integracao_id:conexao.id,integracao_nome:conexao.nome,cliente:resumoClienteIntegrado(cliente),sincronizacao:importacao};
 }
-async function solicitarCobrancaIntegracaoAgente(empresaId:string,integracaoId:string,documento:string,tituloExternoId:string){
+export async function solicitarCobrancaIntegracaoAgente(empresaId:string,integracaoId:string,documento:string,tituloExternoId:string){
   if(!integracaoId)return {ok:false,code:"INTEGRACAO_OBRIGATORIA",error:"Selecione uma integração externa na configuração da ferramenta Solicitar cobrança."};
   const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
   if(!consulta.ok||!("cliente" in consulta))return consulta;

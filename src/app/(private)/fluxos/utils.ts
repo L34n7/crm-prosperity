@@ -34,6 +34,10 @@ export function labelTipoNo(tipo: string) {
   if (tipo === "capturar_resposta") return "Captura";
   if (tipo === "agendar_disparo") return "Agendar disparo";
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return "Consultar estoque";
+  if (tipo === "consultar_cliente") return "Consultar cliente";
+  if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
+  if (tipo === "consultar_cliente") return "Consultar cliente";
+  if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return "Checkout / pagamento";
   if (tipo === "agenda_buscar_agendamento") return "Buscar agenda";
   if (tipo === "agenda_escolher_horario") return "Escolher horário";
