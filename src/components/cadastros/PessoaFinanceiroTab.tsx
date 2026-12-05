@@ -1,8 +1,36 @@
 "use client";
 
-import { Building2, CreditCard, FileClock, Landmark, ShieldCheck } from "lucide-react";
+import { Building2, CreditCard, FileClock, Landmark, ShieldCheck, Receipt, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { PessoaCadastro } from "./PessoaCadastroModal";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
+
+type Titulo = {
+  id:string; externo_id:string; contrato:string; documento:string; status:string;
+  vencimento:string|null; pagamento:string|null; cancelamento:string|null;
+  valor:number|null; corrigido:number|null; pago:number|null; juros:number|null; multa:number|null;
+  portador:string; presente:boolean; tem_pix:boolean; tem_boleto:boolean; tem_link:boolean;
+};
+type Financeiro = {
+  vinculos:{id:string; financeiro_atualizado_em:string|null}[];
+  titulos:Titulo[];
+};
+type Situacao = "aberto"|"vencido"|"pago"|"cancelado"|"indefinido"|"historico";
+const moeda=(v:number|null|undefined)=>typeof v==="number"?v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"Não informado";
+const data=(v:string|null)=>v ? v.split("-").reverse().join("/"):"Não informada";
+function situacao(t:Titulo):Situacao{
+  if(!t.presente)return "historico";
+  const s=String(t.status||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+  if(t.cancelamento || /^(cancelad[oa]|cancelamento)$/.test(s))return "cancelado";
+  if(/^(pago|paga|quitad[oa]|liquidad[oa]|baixad[oa])$/.test(s))return "pago";
+  // Uma baixa parcial ou data de pagamento isolada não prova quitação.
+  if(/^(aberto|em aberto|a vencer|vencid[oa]|pendente|nao pago|nao paga|atrasad[oa]|parcial|pago parcialmente)$/.test(s)){
+    const hoje=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    return t.vencimento && t.vencimento<hoje ? "vencido":s==="vencido"||s==="vencida"?"vencido":"aberto";
+  }
+  return "indefinido";
+}
+const rotulos:Record<Situacao,string>={aberto:"Em aberto",vencido:"Vencido",pago:"Pago",cancelado:"Cancelado",indefinido:"Status a confirmar",historico:"Não retornado na última consulta"};
 
 type Props = {
   pessoa: PessoaCadastro;
@@ -10,7 +38,32 @@ type Props = {
 };
 
 export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
+  const [financeiro,setFinanceiro]=useState<Financeiro|null>(null);
+  const [carregando,setCarregando]=useState(true);
+  const [erro,setErro]=useState("");
+  const [filtro,setFiltro]=useState<"todos"|Situacao>("todos");
   const vinculos = pessoa.integracao_clientes_vinculos ?? [];
+  useEffect(()=>{
+    const controller=new AbortController();
+    setCarregando(true);setErro("");
+    fetch("/api/pessoas/"+encodeURIComponent(pessoa.id)+"/financeiro",{cache:"no-store",signal:controller.signal})
+      .then(async res=>{const d=await res.json();if(!res.ok||!d.ok)throw new Error("Não foi possível carregar os títulos.");return d as Financeiro;})
+      .then(d=>{if(!controller.signal.aborted)setFinanceiro(d);})
+      .catch(e=>{if(!controller.signal.aborted)setErro(e instanceof Error?e.message:"Falha ao consultar financeiro.");})
+      .finally(()=>{if(!controller.signal.aborted)setCarregando(false);});
+    return ()=>controller.abort();
+  },[pessoa]);
+  const titulos=financeiro?.titulos||[];
+  const ultimo=(financeiro?.vinculos||[]).map(v=>v.financeiro_atualizado_em).filter((x):x is string=>!!x).sort().at(-1);
+  const grupos=titulos.map(t=>({t,s:situacao(t)}));
+  const totais=[
+    {nome:"Em aberto",lista:grupos.filter(x=>x.s==="aberto"||x.s==="vencido"),valor:(t:Titulo)=>t.valor},
+    {nome:"Vencidos",lista:grupos.filter(x=>x.s==="vencido"),valor:(t:Titulo)=>t.corrigido??t.valor},
+    {nome:"Pagos",lista:grupos.filter(x=>x.s==="pago"),valor:(t:Titulo)=>t.pago},
+    {nome:"Cancelados",lista:grupos.filter(x=>x.s==="cancelado"),valor:(t:Titulo)=>t.valor},
+  ];
+  const visiveis=grupos.filter(x=>filtro==="todos"||x.s===filtro||(filtro==="aberto"&&x.s==="vencido"))
+    .sort((a,b)=>(a.t.vencimento||"9999").localeCompare(b.t.vencimento||"9999"));
   const contratos = vinculos.flatMap((vinculo) => {
     const encontrados = vinculo.integracao_clientes_contratos ?? [];
     if (encontrados.length) return encontrados;
@@ -27,7 +80,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
         <div className={styles.financialIntroIcon}><Landmark size={22} /></div>
         <div>
           <h3>Financeiro do {tituloSingular.toLowerCase()}</h3>
-          <p>Contratos vinculados e espaço para acompanhar cobranças e pagamentos.</p>
+          <p>Contratos, títulos e histórico recebidos da integração vinculada.</p>
         </div>
       </div>
 
@@ -76,16 +129,46 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
             <span>Vencimentos, valores, situações e histórico de pagamentos</span>
           </div>
         </div>
-        <div className={styles.financialEmpty}>
-          <div className={styles.financialEmptyIcon}><ShieldCheck size={24} /></div>
-          <strong>Consulta de cobranças ainda não configurada</strong>
-          <p>
-            Os títulos financeiros não estão sendo sincronizados com o cadastro.
-            Após conectar os endpoints financeiros do ERP, esta área poderá mostrar
-            as faturas vinculadas, vencimentos, boletos, Pix e situação de cada pagamento.
-          </p>
-          <span>Não há valores ou links de pagamento verificados para exibir ou enviar.</span>
-        </div>
+        {carregando?<div className={styles.financialQuiet} role="status"><Loader2 size={17}/> Carregando financeiro…</div>:null}
+        {erro?<div className={styles.error} role="alert">{erro} {financeiro?"Exibindo o último resultado carregado.":""}</div>:null}
+        {ultimo?<small className={styles.financialSync}>Última sincronização financeira: {new Date(ultimo).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</small>:null}
+        {ultimo || titulos.length ? <>
+          <div className={styles.financialTotals}>
+            {totais.map(g=><div key={g.nome}><small>{g.nome}</small><strong>{moeda(g.lista.some(x=>g.valor(x.t)===null||g.valor(x.t)===undefined)?null:g.lista.reduce((v,x)=>v+(g.valor(x.t)??0),0))}</strong><span>{g.lista.length} título(s)</span></div>)}
+          </div>
+          <small className={styles.financialSync}>Em aberto inclui vencidos; valores em aberto são originais, vencidos usam o valor corrigido informado. Status não reconhecidos não entram nos totais.</small>
+          <label className={styles.financialFilter}>Situação
+            <select value={filtro} onChange={e=>setFiltro(e.target.value as "todos"|Situacao)}>
+              <option value="todos">Todos os títulos</option>
+              {Object.entries(rotulos).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          {visiveis.map(({t,s})=><div key={t.id} className={styles.financialTitle}>
+            <div className={styles.financialContract}>
+              <div className={styles.financialContractIcon}><Receipt size={18}/></div>
+              <div className={styles.financialContractInfo}>
+                <strong>Fatura {t.documento||t.externo_id}</strong>
+                <span>Vencimento: {data(t.vencimento)}{t.contrato?" · Contrato "+t.contrato:""}</span>
+                <span>{t.portador||"Portador não informado"} · ERP: {t.status||"Não informado"}</span>
+              </div>
+              <div className={styles.financialAmount}><strong>{moeda(s==="pago"?t.pago:t.corrigido??t.valor)}</strong><span className={styles.financialStatus} data-situacao={s}>{rotulos[s]}</span></div>
+            </div>
+            <div className={styles.financialTitleDetails}>
+              <span>Original: {moeda(t.valor)}</span>
+              {t.juros? <span>Juros: {moeda(t.juros)}</span>:null}
+              {t.multa? <span>Multa: {moeda(t.multa)}</span>:null}
+              {t.pagamento?<span>Pagamento: {data(t.pagamento)}</span>:null}
+              {t.cancelamento?<span>Cancelamento: {data(t.cancelamento)}</span>:null}
+              {(s==="aberto"||s==="vencido")&&(t.tem_pix||t.tem_boleto||t.tem_link)?<span>Dados recebidos: {[t.tem_pix?"Pix":"",t.tem_boleto?"Boleto":"",t.tem_link?"Link":""].filter(Boolean).join(" · ")} (validar antes do envio)</span>:null}
+            </div>
+          </div>)}
+          {!visiveis.length?<div className={styles.financialQuiet}>Nenhum título disponível neste filtro.</div>:null}
+        </>:!carregando&&!erro?<div className={styles.financialEmpty}>
+          <div className={styles.financialEmptyIcon}><ShieldCheck size={24}/></div>
+          <strong>Financeiro ainda não sincronizado</strong>
+          <p>Atualize o cadastro pela integração para receber os títulos. Se o ERP não disponibilizar essa informação, o CRM mantém o histórico existente.</p>
+        </div>:null}
+
       </section>
     </div>
   );

@@ -24,6 +24,12 @@ export type ContratoExterno = {
   plano: string;
   status: string;
 };
+type TituloExterno = {
+  id:string; contrato:string; documento:string; status:string;
+  vencimento:string|null; pagamento:string|null; cancelamento:string|null; emissao:string|null;
+  valor:number|null; corrigido:number|null; pago:number|null; juros:number|null; multa:number|null;
+  desconto:number|null; portador:string; pix:string; boleto:string; barras:string; link:string;
+};
 export type ClienteExterno = {
   id: string;
   nome: string;
@@ -38,6 +44,7 @@ export type ClienteExterno = {
   plano: string;
   contrato: string;
   contratosDetalhes: ContratoExterno[];
+  titulos?: TituloExterno[];
   endereco: {
     cep: string; logradouro: string; numero: string;
     bairro: string; cidade: string; estado: string; complemento: string;
@@ -175,10 +182,50 @@ function statusContrato(row: Json): string {
 function planoContrato(row: Json): string {
   const servico = objeto(row.servico);
   const plano = objeto(row.plano);
+  const planosServicos = listaObjetos(row.servicos).map(s=>primeiro(objeto(s.plano),["nome","descricao"]) || primeiro(s,["plano","plano_nome"])).filter(Boolean);
   return primeiro(row, ["servico_plano", "planointernet", "plano_nome", "nomePlano", "nome_plano"])
     || primeiro(plano, ["nome", "descricao"])
     || primeiro(servico, ["plano", "plano_nome"])
-    || (typeof row.plano === "string" ? texto(row.plano) : "");
+    || (typeof row.plano === "string" ? texto(row.plano) : "")
+    || [...new Set(planosServicos)].join(" / ");
+}
+function dataTitulo(raw:unknown): string|null {
+  const val=texto(raw);
+  const iso=/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(val);
+  const br=/^(\d{2})\/(\d{2})\/(\d{4})(?:$|\s)/.exec(val);
+  const date=iso ? iso[1]+"-"+iso[2]+"-"+iso[3] : br ? br[3]+"-"+br[2]+"-"+br[1] : "";
+  if(!date || Number(date.slice(0,4))<1900) return null;
+  const parsed=new Date(date+"T12:00:00Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0,10)===date ? date:null;
+}
+function dinheiro(raw:unknown):number|null {
+  if(raw===null || raw===undefined || typeof raw==="boolean" || typeof raw==="object" || texto(raw)==="") return null;
+  const v=Number(typeof raw==="string" && raw.includes(",") ? raw.replace(/\./g,"").replace(",",".") : raw);
+  return Number.isFinite(v) && Math.abs(v)<1e12 ? Math.round(v*100)/100:null;
+}
+function titulosCliente(row:Json,id:string):TituloExterno[]|undefined {
+  if(!Array.isArray(row.titulos))return undefined;
+  const titulos=new Map<string,TituloExterno>();
+  for(const raw of row.titulos){
+    const t=objeto(raw);
+    const tid=primeiro(t,["id"]);
+    const dono=primeiro(t,["cliente_id"]);
+    if(!tid || (dono && dono!==id))throw new Error("O ERP retornou título sem identificação válida ou de outro cliente.");
+    const link=primeiro(t,["link","link_cobranca"]);
+    let linkSeguro="";
+    try { const u=new URL(link); if(u.protocol==="https:" && !u.username && !u.password) linkSeguro=u.href; } catch {}
+    titulos.set(tid,{
+      id:tid,contrato:primeiro(t,["clientecontrato_id","clienteContrato","contrato_id"]),
+      documento:primeiro(t,["numeroDocumento"]),status:primeiro(t,["status"]),
+      vencimento:dataTitulo(t.dataVencimento),pagamento:dataTitulo(t.dataPagamento),
+      cancelamento:dataTitulo(t.dataCancelamento),emissao:dataTitulo(t.dataEmissao),
+      valor:dinheiro(t.valor),corrigido:dinheiro(t.valorCorrigido),pago:dinheiro(t.valorPago),
+      juros:dinheiro(t.valorJuros),multa:dinheiro(t.valorMulta),desconto:dinheiro(t.valorDesconto),
+      portador:primeiro(t,["portador"]),pix:primeiro(t,["codigoPix"]),
+      boleto:primeiro(t,["linhaDigitavel"]),barras:primeiro(t,["codigoBarras"]),link:linkSeguro,
+    });
+  }
+  return [...titulos.values()];
 }
 function detalhesContratos(row: Json): ContratoExterno[] {
   const itens = listaObjetos(row.contratos);
@@ -270,6 +317,7 @@ function tratarCliente(row: Json): ClienteExterno | null {
     plano: principal?.plano || planoContrato(row),
     contrato: principal?.id || "",
     contratosDetalhes,
+    titulos: titulosCliente(row,id),
     endereco: {
       cep: primeiro(endereco, ["cep"]) || primeiro(row, ["cep", "endereco_cep"]),
       logradouro: primeiro(endereco, ["logradouro", "endereco", "rua"]) ||
@@ -302,6 +350,7 @@ function mesclarClientes(clientes: ClienteExterno[]): ClienteExterno[] {
       dadosAdicionais: {...item.dadosAdicionais,...anterior.dadosAdicionais},
       telefones: [...new Set([...anterior.telefones, ...item.telefones])].slice(0, 3),
       contratosDetalhes: contratos,
+      titulos: anterior.titulos === undefined && item.titulos === undefined ? undefined : [...new Map([...(anterior.titulos || []),...(item.titulos || [])].map(t=>[t.id,t])).values()],
       plano: principal?.plano || "",
       status: statusPrincipal(contratos, objeto({})),
       contrato: principal?.id || "",
@@ -360,8 +409,16 @@ function destinoSgp(conexao: ConexaoClientes): URL {
   if (base.protocol !== "https:" || !base.hostname.includes(".")) {
     throw new Error("O SGP deve estar configurado em um endereço HTTPS público.");
   }
-  const prefix = /\/br(?:\/|$)/.test(base.pathname) ? "/br" : "";
-  return new URL(prefix + "/api/ura/clientes/", base.origin);
+  if (base.username || base.password || base.search || base.hash || (base.port && base.port!=="443")) throw new Error("URL da integração inválida.");
+  const caminho=base.pathname.replace(/\/+$/,"");
+  // Compatibilidade com conexões antigas (domínio ou rota individual).
+  // A rota de listagem configurada é usada diretamente.
+  if (!caminho || caminho==="/br" || /^\/(?:br\/)?api\/ura\/consultacliente$/.test(caminho)) {
+    const prefix=caminho.startsWith("/br")?"/br":"";
+    return new URL(prefix+"/api/ura/clientes/",base.origin);
+  }
+  if (/\/api\/ura\/clientes$/.test(caminho)) base.pathname=caminho+"/";
+  return base;
 }
 async function validarDestino(destino: URL) {
   if (isIP(destino.hostname) || /(^localhost$|\.local$|\.internal$)/i.test(destino.hostname)) {
@@ -397,7 +454,7 @@ function interpretarPagina(dados: unknown, offset: number, limite: number): Pagi
     if (lista) break;
   }
   if (!lista) throw new Error("O SGP respondeu, mas não apresentou uma lista de clientes reconhecível.");
-  const referencia = blocos.find((x) => x.total !== undefined || x.count !== undefined || x.total_clientes !== undefined) || root;
+  const referencia = blocos.find((x) => x.total !== undefined || x.count !== undefined || x.total_clientes !== undefined || objeto(x.paginacao).total !== undefined) || root;
   const totalBruto = referencia.total ?? referencia.count ?? referencia.total_clientes ?? objeto(referencia.paginacao).total;
   const total = Number.isFinite(Number(totalBruto)) && totalBruto !== null && totalBruto !== undefined
     ? Number(totalBruto) : null;
@@ -458,43 +515,6 @@ export async function listarPaginaClientes(
   }
 }
 
-/**
- * Consulta detalhada URA. O retorno pode conter dados de autenticação de contratos:
- * somente o mapeador seguro é usado; o JSON original nunca é persistido ou enviado.
- */
-async function consultarUra(
-  conexao: ConexaoClientes,
-  filtro: { nome?: string; cpfcnpj?: string },
-): Promise<ClienteExterno[]> {
-  const destino = destinoSgp(conexao);
-  destino.pathname = destino.pathname.replace(/\/clientes\/$/, "/consultacliente/");
-  await validarDestino(destino);
-  const token = descriptografarToken(conexao.token_criptografado || "");
-  const app = String(conexao.codigo_empresa || "").trim();
-  if (!token || !app) throw new Error("Token ou App não configurado no SGP.");
-  const body = new URLSearchParams({ token, app });
-  if (filtro.cpfcnpj) body.set("cpfcnpj", filtro.cpfcnpj.replace(/\D/g, ""));
-  if (filtro.nome) body.set("nome", filtro.nome.trim());
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 16_000);
-  try {
-    const resposta = await fetch(destino, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: body.toString(),
-      cache: "no-store", redirect: "manual", signal: controller.signal,
-    });
-    if (!resposta.ok) throw new Error("Consulta detalhada indisponível (HTTP " + resposta.status + ").");
-    const dados: unknown = await resposta.json().catch(() => null);
-    const root = objeto(dados);
-    const itens = Array.isArray(root.contratos) ? root.contratos
-      : Array.isArray(root.clientes) ? root.clientes : Array.isArray(dados) ? dados : [];
-    return mesclarClientes(itens.map((row) => tratarCliente(objeto(row)))
-      .filter((row): row is ClienteExterno => row !== null));
-  } finally {
-    clearTimeout(timer);
-  }
-}
 function semAcentos(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR").trim();
 }
@@ -508,18 +528,6 @@ export async function buscarClientesIntegracao(
 ): Promise<ClienteExterno[]> {
   const doc = consulta.replace(/\D/g, "");
   const porDocumento = [11, 14].includes(doc.length);
-  let detalhados: ClienteExterno[] = [];
-  try {
-    detalhados = await consultarUra(conexao, porDocumento ? { cpfcnpj: doc } : { nome: consulta });
-  } catch {
-    // Algumas versões não habilitam a pesquisa por nome na URA.
-    // A lista paginada será usada como fallback sem confiar em filtro não confirmado.
-  }
-  const achados = detalhados.filter((x) => correspondeBusca(x, consulta, porDocumento));
-  if (achados.length) return achados;
-
-  // Consulta de lista filtrada em servidores que suportam nome/cpfcnpj.
-  // Quando o SGP ignora os filtros, a varredura prossegue até a última página.
   const limite = 100;
   let offset = 0;
   let total: number | null = null;
@@ -538,7 +546,7 @@ export async function buscarClientesIntegracao(
     ultimoPrimeiroId = primeiroId;
     lista.push(...retorno.clientes.filter((x) => correspondeBusca(x, consulta, porDocumento)));
     offset += retorno.recebidos;
-    if (retorno.recebidos < limite || (total !== null && offset >= total)) {
+    if ((total === null && retorno.recebidos < limite) || (total !== null && offset >= total)) {
       return mesclarClientes(lista);
     }
   }
@@ -550,22 +558,20 @@ export async function atualizarClienteVinculado(
 ): Promise<ClienteExterno> {
   const doc=apenasDigitos(documento);
   if (![11,14].includes(doc.length)) throw new Error("O cadastro precisa de CPF/CNPJ válido para atualizar pelo ERP.");
-  // Consulta detalhada por CPF já validada. Complementa somente com o
-  // registro da listagem que corresponde ao mesmo identificador E documento.
-  const [detalhe,lista]=await Promise.allSettled([
-    consultarUra(conexao,{cpfcnpj:doc}),
-    listarPaginaClientes(conexao,{cpfcnpj:doc,limite:100}),
-  ]);
-  const detalhados=detalhe.status==="fulfilled"?detalhe.value.filter(c=>c.documento===doc):[];
-  const listado=lista.status==="fulfilled"?lista.value.clientes.find(c=>c.id===externoId && c.documento===doc):undefined;
-  let cliente=detalhados.find(c=>c.id===externoId);
-  if (!cliente && detalhados.length===1) cliente=detalhados[0];
-  if (!cliente && listado) cliente=listado;
-  if (!cliente) throw new Error("O ERP não retornou um cadastro individual inequívoco para este documento.");
-  if (listado && listado!==cliente) {
-    cliente=mesclarClientes([{...listado,id:externoId},{...cliente,id:externoId}])[0];
+  let offset=0;
+  const vistos=new Set<string>();
+  for(let pagina=0;pagina<20;pagina++){
+    const resultado=await listarPaginaClientes(conexao,{cpfcnpj:doc,offset,limite:100});
+    const cliente=resultado.clientes.find(c=>c.id===externoId && c.documento===doc);
+    if(cliente)return cliente;
+    if(!resultado.recebidos)break;
+    const primeiroId=resultado.clientes[0]?.id;
+    if(!primeiroId||vistos.has(primeiroId))break;
+    vistos.add(primeiroId);
+    offset+=resultado.recebidos;
+    if(resultado.total!==null?offset>=resultado.total:resultado.recebidos<100)break;
   }
-  return {...cliente,id:externoId};
+  throw new Error("O ERP não retornou o cliente vinculado com o mesmo documento. Verifique o vínculo.");
 }
 
 export type ResultadoImportacao = { criados: number; atualizados: number; ignorados: number; pessoaIds: string[] };
