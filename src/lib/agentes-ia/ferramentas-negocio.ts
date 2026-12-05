@@ -371,7 +371,10 @@ export async function preconsultarNegocio(params: {
   const sinalImovel = /\b(imovel|imoveis|casa|apartamento|apto|terreno|sobrado|aluguel|alugar|locacao|quartos|suite|suites|vagas|bairro)\b/.test(texto);
   const sinalOfertaGenerica = /\b(voces tem|voce tem|tem algum|tem alguma|voces fazem|voce faz|oferece|oferecem)\b/.test(texto);
   const sinalCobranca=/\b(segunda via|2.? via|boleto|pix|fatura|mensalidade|cobranca|linha digitavel|codigo de barras)\b/.test(texto);
-  const sinalCliente=sinalCobranca||/\b(meu cadastro|meu plano|meu contrato|situacao do cliente|status do cliente|cliente cadastrado|dados cadastrais)\b/.test(texto);
+  const sinalDocumento=/\b\d{3}[.\s-]?\d{3}[.\s-]?\d{3}[-.\s]?\d{2}\b|\b\d{2}[.\s-]?\d{3}[.\s-]?\d{3}[\/.\s-]?\d{4}[-.\s]?\d{2}\b/.test(String(params.mensagem||""));
+  const aguardandoDocumentoCliente=historico.slice(-4).some((item)=>item.role==="assistant"&&/\b(cpf|cnpj|documento)\b/.test(normalizarTextoNegocio(item.content))&&/\b(consult|informe|envie|preciso)\b/.test(normalizarTextoNegocio(item.content)));
+  const contextoClienteRecente=historico.slice(-6).some((item)=>item.role==="user"&&/\b(fatura|boleto|pix|segunda via|2.? via|mensalidade|cobranca|meu cadastro|meu plano|meu contrato|vencimento)\b/.test(normalizarTextoNegocio(item.content)));
+  const sinalCliente=sinalCobranca||/\b(meu cadastro|meu plano|meu contrato|situacao do cliente|status do cliente|cliente cadastrado|dados cadastrais|vencimento)\b/.test(texto)||(sinalDocumento&&(aguardandoDocumentoCliente||contextoClienteRecente));
   const mencionaCotacao = (conteudo: string) =>
     /\b(cotacao|cotar|cote|simulacao|seguro|protecao veicular|plano premium|plano completo|fipe|veiculo)\b/.test(normalizarTextoNegocio(conteudo));
   const ultimoAgente=[...historico].reverse().find(item=>item.role==="assistant");
@@ -428,6 +431,8 @@ export async function preconsultarNegocio(params: {
     (sinalValor && (params.ferramentas.has("informar_valor_produto") || params.ferramentas.has("consultar_servicos"))) ||
     (sinalServico && params.ferramentas.has("consultar_servicos")) ||
     (sinalImovel && params.ferramentas.has("consultar_imoveis")) ||
+    (sinalCliente && params.ferramentas.has("consultar_cliente_integracao")) ||
+    (sinalCobranca && params.ferramentas.has("solicitar_cobranca_integracao")) ||
     sinalCotacao;
 
   return { relevante: vendaRelevante || houveDado || sinalExplicitoComFerramenta, consulta, blocos, resultados, produtosAutorizados, confirmacaoVenda };
