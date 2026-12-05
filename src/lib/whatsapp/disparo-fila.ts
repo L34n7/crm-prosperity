@@ -13,7 +13,16 @@ import {
 } from "@/lib/whatsapp/send-template-disparo";
 import { notificarCampanhaDisparoPausada } from "@/lib/whatsapp/disparo-alertas";
 import { qstash } from "@/lib/qstash/client";
-import { deveRecuperarEncadeamentoDisparo, tentativaPublicacaoRecuperacaoDisparo } from "@/lib/whatsapp/disparo-recuperacao";
+import {
+  deveRecuperarEncadeamentoDisparo,
+  tentativaPublicacaoRecuperacaoDisparo,
+  INTERVALO_RECUPERACAO_DISPARO_MS,
+  TOLERANCIA_MONITORAMENTO_DISPARO_MS,
+  monitoramentoDisparoAtivo,
+  monitoramentoDisparoVencido,
+  proximoMonitoramentoDisparo,
+  mesmoMonitoramentoDisparo,
+} from "@/lib/whatsapp/disparo-recuperacao";
 import { resolverDisparoAgendadoParaFila } from "@/lib/whatsapp/disparo-agendado-variaveis";
 import { atualizarReservaLimiteMeta } from "@/lib/whatsapp/meta-limites";
 import { telefoneEstaSuprimido } from "@/lib/whatsapp/opt-out";
@@ -642,6 +651,7 @@ export async function publicarItensDisparoQstash(params: {
       erro: null,
       modo: "qstash",
     });
+    await garantirMonitoramentoCampanhaDisparo(params.campanhaId);
   } else {
     await ativarFallbackCronCampanha({
       campanhaId: params.campanhaId,
@@ -947,6 +957,7 @@ export async function cancelarCampanhaDisparo(params: {
         .from("whatsapp_disparo_campanhas")
         .update({
           status: "cancelada",
+          qstash_watchdog_due_at: null,
           pausa_motivo: motivo,
           erro: cancelamentoAutomatico ? motivo : null,
           finished_at: agora,
@@ -1095,6 +1106,7 @@ async function ativarReservasCampanha(campanhaId: string) {
         campanhaId,
         integracaoWhatsappId: campanha.integracao_whatsapp_id,
       });
+      await garantirMonitoramentoCampanhaDisparo(campanhaId);
     }
     return ativados;
   } catch (error) {
@@ -1231,6 +1243,7 @@ async function pausarCampanha(params: {
     .from("whatsapp_disparo_campanhas")
     .update({
       status: params.status,
+      qstash_watchdog_due_at: null,
       pausa_motivo: params.motivo,
       erro: params.motivo,
       paused_at: agora,
@@ -2279,94 +2292,230 @@ export async function processarItemDisparoPorId(itemId: string) {
   }
 }
 
-// Recuperação independente da fila principal. Nunca altera itens já enviados,
-// falhos ou em processamento, nem publica a campanha inteira de uma vez.
-export async function recuperarEncadeamentosDisparoQstash() {
-  if (!process.env.QSTASH_TOKEN || !obterUrlWorkerDisparoQstash()) {
-    return { ok: true, recuperados: 0, falhas: 0 };
+type CampanhaMonitoramentoDisparo = {
+  id: string;
+  integracao_whatsapp_id: string;
+  status: string;
+  processamento_modo: string | null;
+  qstash_watchdog_due_at: string | null;
+};
+
+const CAMPOS_MONITORAMENTO_DISPARO =
+  "id,integracao_whatsapp_id,status,processamento_modo,qstash_watchdog_due_at";
+
+async function buscarCampanhaMonitoramentoDisparo(campanhaId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("whatsapp_disparo_campanhas")
+    .select(CAMPOS_MONITORAMENTO_DISPARO)
+    .eq("id", campanhaId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as CampanhaMonitoramentoDisparo | null;
+}
+
+function obterUrlWorkerMonitoramentoDisparoQstash() {
+  const configurada = process.env.QSTASH_WHATSAPP_DISPARO_WATCHDOG_WORKER_URL;
+  if (configurada) return configurada;
+  const base = obterBaseUrlAplicacao();
+  return base ? `${base}/api/worker/monitorar-disparo-campanha` : "";
+}
+
+// O vencimento persistido é a identidade da geração. O CAS impede que
+// cron, callbacks duplicados ou duas inicializações criem cadeias paralelas.
+async function agendarMonitoramentoCampanhaDisparo(
+  campanha: CampanhaMonitoramentoDisparo
+) {
+  if (!monitoramentoDisparoAtivo(campanha.status, campanha.processamento_modo)) {
+    return false;
+  }
+  const url = obterUrlWorkerMonitoramentoDisparoQstash();
+  if (!process.env.QSTASH_TOKEN || !url) {
+    throw new Error("QStash ou URL de monitoramento indisponível.");
+  }
+  const devidoAnterior = campanha.qstash_watchdog_due_at;
+  const devido = proximoMonitoramentoDisparo(Date.now());
+  let reserva = supabaseAdmin
+    .from("whatsapp_disparo_campanhas")
+    .update({ qstash_watchdog_due_at: devido })
+    .eq("id", campanha.id)
+    .in("status", ["pendente", "enviando"])
+    .eq("processamento_modo", "qstash");
+  reserva = devidoAnterior
+    ? reserva.eq("qstash_watchdog_due_at", devidoAnterior)
+    : reserva.is("qstash_watchdog_due_at", null);
+  const { data, error } = await reserva.select("id").maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return false;
+
+  try {
+    const resultado = await qstash.publishJSON({
+      url,
+      body: { campanhaId: campanha.id, devido },
+      delay: INTERVALO_RECUPERACAO_DISPARO_MS / 1000,
+      retries: obterRetryQstash(),
+      timeout: 60,
+      deduplicationId: `whatsapp-disparo-watchdog-${campanha.id}-${Date.parse(devido)}`,
+      label: labelCampanhaQstash(campanha.id),
+    });
+    if (!extrairMessageIdQstash(resultado)) {
+      throw new Error("QStash não confirmou o monitoramento.");
+    }
+    return true;
+  } catch (erro) {
+    // Se a publicação falhar, devolve a geração anterior para permitir
+    // retry ou recuperação pelo cron. Nunca desfaz uma geração concorrente.
+    const { error: erroReserva } = await supabaseAdmin
+      .from("whatsapp_disparo_campanhas")
+      .update({ qstash_watchdog_due_at: devidoAnterior })
+      .eq("id", campanha.id)
+      .eq("qstash_watchdog_due_at", devido);
+    if (erroReserva) {
+      console.error("[WHATSAPP DISPARO WATCHDOG] Falha ao devolver reserva:", erroReserva);
+    }
+    throw erro;
+  }
+}
+
+async function garantirMonitoramentoCampanhaDisparo(campanhaId: string) {
+  try {
+    const campanha = await buscarCampanhaMonitoramentoDisparo(campanhaId);
+    if (campanha && monitoramentoDisparoVencido(campanha.qstash_watchdog_due_at, Date.now())) {
+      await agendarMonitoramentoCampanhaDisparo(campanha);
+    }
+  } catch (erro) {
+    // O envio inicial não depende do watchdog. O cron de 15 minutos
+    // repara a ausência de monitoramento sem interromper o disparo.
+    console.error("[WHATSAPP DISPARO WATCHDOG] Falha ao iniciar:", { campanhaId, erro });
+  }
+}
+
+// Recupera somente a cabeça que nunca foi enviada. A reivindicação atômica
+// e os controles de envio existentes continuam sendo a autoridade final.
+async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitoramentoDisparo) {
+  const { data: item, error: erroItem } = await supabaseAdmin
+    .from("whatsapp_disparo_itens")
+    .select("id,campanha_id,integracao_whatsapp_id,status,tentativas,message_id,qstash_message_id,qstash_publicado_at,next_attempt_at,created_at")
+    .eq("campanha_id", campanha.id)
+    .eq("status", "pendente")
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (erroItem) throw new Error(erroItem.message);
+  const agora = Date.now();
+  if (!item || !deveRecuperarEncadeamentoDisparo(item, agora)) return false;
+
+  const { data: ativos, error: erroAtivos } = await supabaseAdmin
+    .from("whatsapp_disparo_itens")
+    .select("id")
+    .eq("campanha_id", campanha.id)
+    .eq("status", "processando")
+    .limit(1);
+  if (erroAtivos) throw new Error(erroAtivos.message);
+  if (ativos?.length) return false;
+
+  const { data: atual, error: erroAtual } = await supabaseAdmin
+    .from("whatsapp_disparo_itens")
+    .select("id")
+    .eq("id", item.id)
+    .eq("status", "pendente")
+    .eq("tentativas", 0)
+    .is("message_id", null)
+    .eq("qstash_message_id", item.qstash_message_id)
+    .maybeSingle();
+  if (erroAtual) throw new Error(erroAtual.message);
+  if (!atual) return false;
+  const campanhaAtual = await buscarCampanhaMonitoramentoDisparo(campanha.id);
+  if (!campanhaAtual || !monitoramentoDisparoAtivo(campanhaAtual.status, campanhaAtual.processamento_modo)) return false;
+
+  const flowControlKey = obterFlowControlKeyDisparo(campanha.integracao_whatsapp_id);
+  const publicacao = await publicarItemDisparoQstash({
+    item,
+    campanhaId: campanha.id,
+    flowControlKey,
+    tentativaPublicacao: tentativaPublicacaoRecuperacaoDisparo(agora),
+  });
+  if (!publicacao.ok) {
+    // Se a publicação nem chegou a começar (token/URL ausente), a cabeça
+    // ainda pode ter um ID remoto. Libera somente a identidade validada.
+    const { error: erroLiberacao } = await supabaseAdmin
+      .from("whatsapp_disparo_itens")
+      .update({ qstash_message_id: null, qstash_publicado_at: null })
+      .eq("id", item.id)
+      .eq("status", "pendente")
+      .eq("tentativas", 0)
+      .is("message_id", null)
+      .eq("qstash_message_id", item.qstash_message_id);
+    if (erroLiberacao) throw new Error(erroLiberacao.message);
+    await ativarFallbackCronCampanha({
+      campanhaId: campanha.id,
+      flowControlKey,
+      erro: publicacao.erro || "Falha na recuperação do encadeamento QStash.",
+    });
+    return false;
+  }
+  console.info("[WHATSAPP DISPARO QSTASH] Encadeamento recuperado:", {
+    campanhaId: campanha.id, itemId: item.id,
+  });
+  return true;
+}
+
+export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido: string) {
+  const campanha = await buscarCampanhaMonitoramentoDisparo(campanhaId);
+  if (!campanha || !monitoramentoDisparoAtivo(campanha.status, campanha.processamento_modo) ||
+      !mesmoMonitoramentoDisparo(campanha.qstash_watchdog_due_at, devido)) {
+    return { ok: true, ativo: false, recuperado: false };
   }
 
+  // Reserva e publica a próxima geração antes de verificar a fila. Mesmo
+  // um timeout durante a verificação não perde a próxima oportunidade.
+  const agendado = await agendarMonitoramentoCampanhaDisparo(campanha);
+  if (!agendado) return { ok: true, ativo: false, recuperado: false };
+  const recuperado = await recuperarEncadeamentoCampanhaDisparo(campanha);
+  return { ok: true, ativo: true, recuperado };
+}
+
+// Última camada de segurança: chamada somente pelo cron de fila existente.
+// Uma consulta indexada seleciona campanhas sem watchdog ou vencidas.
+export async function recuperarEncadeamentosDisparoQstash() {
+  const limite = new Date(Date.now() - TOLERANCIA_MONITORAMENTO_DISPARO_MS).toISOString();
   const { data: campanhas, error } = await supabaseAdmin
     .from("whatsapp_disparo_campanhas")
-    .select("id,integracao_whatsapp_id")
+    .select(CAMPOS_MONITORAMENTO_DISPARO)
     .in("status", ["pendente", "enviando"])
     .eq("processamento_modo", "qstash")
-    .order("updated_at", { ascending: true })
+    .or(`qstash_watchdog_due_at.is.null,qstash_watchdog_due_at.lte.${limite}`)
+    .order("qstash_watchdog_due_at", { ascending: true, nullsFirst: true })
     .limit(50);
   if (error) throw new Error(error.message);
 
   let recuperados = 0;
+  let monitoresReativados = 0;
   let falhas = 0;
-  for (const campanha of campanhas || []) {
+  for (const campanha of (campanhas || []) as CampanhaMonitoramentoDisparo[]) {
     try {
-      const { data: item, error: erroItem } = await supabaseAdmin
-        .from("whatsapp_disparo_itens")
-        .select("id,campanha_id,integracao_whatsapp_id,status,tentativas,message_id,qstash_message_id,qstash_publicado_at,next_attempt_at,created_at")
-        .eq("campanha_id", campanha.id)
-        .eq("status", "pendente")
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-      if (erroItem) throw new Error(erroItem.message);
-      const agora = Date.now();
-      if (!item || !deveRecuperarEncadeamentoDisparo(item, agora)) continue;
-
-      const { data: ativos, error: erroAtivos } = await supabaseAdmin
-        .from("whatsapp_disparo_itens")
-        .select("id")
-        .eq("campanha_id", campanha.id)
-        .eq("status", "processando")
-        .limit(1);
-      if (erroAtivos) throw new Error(erroAtivos.message);
-      if (ativos?.length) continue;
-
-      // A reivindicação atômica existente protege contra callbacks simultâneos.
-      // Revalidamos a campanha e o item antes de republicar a mesma identidade.
-      const { data: atual, error: erroAtual } = await supabaseAdmin
-        .from("whatsapp_disparo_itens")
-        .select("id")
-        .eq("id", item.id)
-        .eq("status", "pendente")
-        .eq("tentativas", 0)
-        .is("message_id", null)
-        .eq("qstash_message_id", item.qstash_message_id)
-        .limit(1)
-        .maybeSingle();
-      if (erroAtual) throw new Error(erroAtual.message);
-      if (!atual) continue;
-      const campanhaAtual = await buscarCampanha(String(campanha.id));
-      if (!["pendente", "enviando"].includes(campanhaAtual.status)) continue;
-
-      const publicacao = await publicarItemDisparoQstash({
-        item,
-        campanhaId: String(campanha.id),
-        flowControlKey: obterFlowControlKeyDisparo(String(campanha.integracao_whatsapp_id)),
-        tentativaPublicacao: tentativaPublicacaoRecuperacaoDisparo(agora),
-      });
-      if (!publicacao.ok) {
-        // O fallback já existente preserva as validações de envio.
-        await ativarFallbackCronCampanha({
-          campanhaId: String(campanha.id),
-          flowControlKey: obterFlowControlKeyDisparo(String(campanha.integracao_whatsapp_id)),
-          erro: publicacao.erro || "Falha na recuperação do encadeamento QStash.",
-        });
+      let agendado = false;
+      try {
+        agendado = await agendarMonitoramentoCampanhaDisparo(campanha);
+        if (!agendado) continue; // Outro worker já assumiu a geração.
+        monitoresReativados++;
+      } catch (erro) {
+        // Se o próprio QStash estiver indisponível, ainda tenta recuperar
+        // a cabeça pelo fallback existente, antes do processamento da fila.
         falhas++;
-        continue;
+        console.error("[WHATSAPP DISPARO WATCHDOG] Falha ao reativar:", {
+          campanhaId: campanha.id, erro,
+        });
       }
-      recuperados++;
-      console.info("[WHATSAPP DISPARO QSTASH] Encadeamento recuperado:", {
-        campanhaId: campanha.id, itemId: item.id,
-      });
+      if (await recuperarEncadeamentoCampanhaDisparo(campanha)) recuperados++;
     } catch (erro) {
       falhas++;
-      console.error("[WHATSAPP DISPARO QSTASH] Falha na recuperação:", {
-        campanhaId: campanha.id,
-        erro: erro instanceof Error ? erro.message : String(erro),
+      console.error("[WHATSAPP DISPARO WATCHDOG] Falha na recuperação:", {
+        campanhaId: campanha.id, erro,
       });
     }
   }
-  return { ok: falhas === 0, recuperados, falhas };
+  return { ok: falhas === 0, recuperados, monitoresReativados, falhas };
 }
 
 export async function processarFilaDisparosWhatsapp(params: {

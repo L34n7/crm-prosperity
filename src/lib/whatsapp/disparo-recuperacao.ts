@@ -33,3 +33,25 @@ export function tentativaPublicacaoRecuperacaoDisparo(agora: number) {
   // Chave distinta da publicação original e estável durante a janela.
   return Math.floor(agora / INTERVALO_RECUPERACAO_DISPARO_MS);
 }
+
+export const TOLERANCIA_MONITORAMENTO_DISPARO_MS = 2 * 60 * 1000;
+
+export function monitoramentoDisparoAtivo(status: string, modo: string | null) {
+  return ["pendente", "enviando"].includes(status) && modo === "qstash";
+}
+
+export function monitoramentoDisparoVencido(devido: string | null, agora: number) {
+  if (!devido) return true;
+  const instante = Date.parse(devido);
+  return !Number.isFinite(instante) ||
+    instante <= agora - TOLERANCIA_MONITORAMENTO_DISPARO_MS;
+}
+
+export function proximoMonitoramentoDisparo(agora: number) {
+  return new Date(agora + INTERVALO_RECUPERACAO_DISPARO_MS).toISOString();
+}
+
+export function mesmoMonitoramentoDisparo(devido: string | null, recebido: string) {
+  return Boolean(devido) && Number.isFinite(Date.parse(recebido)) &&
+    Date.parse(devido!) === Date.parse(recebido);
+}

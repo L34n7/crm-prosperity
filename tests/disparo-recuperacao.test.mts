@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deveRecuperarEncadeamentoDisparo, tentativaPublicacaoRecuperacaoDisparo } from "../src/lib/whatsapp/disparo-recuperacao.ts";
+import { deveRecuperarEncadeamentoDisparo, tentativaPublicacaoRecuperacaoDisparo, monitoramentoDisparoAtivo, monitoramentoDisparoVencido, proximoMonitoramentoDisparo, mesmoMonitoramentoDisparo } from "../src/lib/whatsapp/disparo-recuperacao.ts";
 
 const agora = Date.parse("2026-12-05T20:35:00Z");
 const antigo = "2026-12-05T20:24:00Z";
@@ -31,4 +31,24 @@ test("não recupera itens já tentados, enviados, cancelados ou em processamento
 test("deduplicação da recuperação é estável na janela e muda na seguinte", () => {
   assert.equal(tentativaPublicacaoRecuperacaoDisparo(agora), tentativaPublicacaoRecuperacaoDisparo(agora + 1000));
   assert.notEqual(tentativaPublicacaoRecuperacaoDisparo(agora), tentativaPublicacaoRecuperacaoDisparo(agora + 300000));
+});
+
+test("somente campanhas ativas no QStash mantêm o monitoramento", () => {
+  for (const status of ["pendente", "enviando"]) assert.equal(monitoramentoDisparoAtivo(status, "qstash"), true);
+  for (const status of ["concluida", "cancelada", "pausada_por_conta_bloqueada"]) assert.equal(monitoramentoDisparoAtivo(status, "qstash"), false);
+  assert.equal(monitoramentoDisparoAtivo("enviando", "cron_fallback"), false);
+});
+test("cron só recupera monitoramento ausente ou vencido além da tolerância", () => {
+  assert.equal(monitoramentoDisparoVencido(null, agora), true);
+  assert.equal(monitoramentoDisparoVencido(new Date(agora - 120000).toISOString(), agora), true);
+  assert.equal(monitoramentoDisparoVencido(new Date(agora - 119999).toISOString(), agora), false);
+  assert.equal(monitoramentoDisparoVencido(proximoMonitoramentoDisparo(agora), agora), false);
+});
+test("próxima verificação é em cinco minutos e callbacks antigos não renovam a geração", () => {
+  const devido = proximoMonitoramentoDisparo(agora);
+  assert.equal(Date.parse(devido) - agora, 300000);
+  assert.equal(mesmoMonitoramentoDisparo(devido.replace("Z", "+00:00"), devido), true);
+  assert.equal(mesmoMonitoramentoDisparo(proximoMonitoramentoDisparo(agora + 300000), devido), false);
+  assert.equal(mesmoMonitoramentoDisparo(null, devido), false);
+  assert.equal(mesmoMonitoramentoDisparo(devido, "invalido"), false);
 });

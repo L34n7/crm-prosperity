@@ -1,7 +1,7 @@
 import { MODO_CONTINGENCIA_SUPABASE_ATIVO, respostaContingenciaSupabase } from "@/lib/operacional/contingencia-supabase";
 import { NextResponse } from "next/server";
 import { validarChamadaCron } from "@/lib/cron/auth";
-import { processarFilaDisparosWhatsapp } from "@/lib/whatsapp/disparo-fila";
+import { processarFilaDisparosWhatsapp, recuperarEncadeamentosDisparoQstash } from "@/lib/whatsapp/disparo-fila";
 
 export const runtime = "nodejs";
 
@@ -56,6 +56,15 @@ export async function GET(request: Request) {
       return respostaContingenciaSupabase("whatsapp_disparos_fila");
     }
 
+    // O watchdog QStash é a rotina principal. O cron existente só repara
+    // campanhas sem monitoramento ou com a geração vencida.
+    let recuperacao: Awaited<ReturnType<typeof recuperarEncadeamentosDisparoQstash>> | null = null;
+    try {
+      recuperacao = await recuperarEncadeamentosDisparoQstash();
+    } catch (erro) {
+      console.error("[CRON WHATSAPP DISPAROS FILA] Falha na segurança QStash:", erro);
+    }
+
     const resultado = await processarFilaDisparosWhatsapp({
       limite: obterLimite(request),
       apenasSemQstash: true,
@@ -72,7 +81,7 @@ export async function GET(request: Request) {
       });
     }
 
-    return NextResponse.json(resultado);
+    return NextResponse.json({ ...resultado, recuperacao });
   } catch (error) {
     console.error("[CRON WHATSAPP DISPAROS FILA] Erro geral:", error);
 
