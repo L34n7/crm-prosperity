@@ -619,3 +619,126 @@ export async function importarClientes(
       : [],
   };
 }
+
+
+export type SegundaViaCobranca = {
+  integracao_id: string;
+  contrato: string;
+  titulo_externo_id: string;
+  protocolo: string;
+  valor: number | null;
+  vencimento: string | null;
+  valor_original: number | null;
+  vencimento_original: string | null;
+  pix_copia_cola: string;
+  linha_digitavel: string;
+  codigo_barras: string;
+  link: string;
+};
+
+function destinoOperacaoSgp(conexao: ConexaoClientes, operacao: "fatura2via"): URL {
+  const base = new URL(conexao.base_url);
+  if (base.protocol !== "https:" || !base.hostname.includes(".") || base.username || base.password ||
+      base.search || base.hash || (base.port && base.port !== "443")) {
+    throw new Error("URL da integração SGP inválida.");
+  }
+  const prefixo = base.pathname.replace(/\/+$/, "").startsWith("/br") ? "/br" : "";
+  return new URL(prefixo + "/api/ura/" + operacao + "/", base.origin);
+}
+
+function linkHttpsSeguro(raw: unknown): string {
+  const valor = texto(raw);
+  if (!valor) return "";
+  try {
+    const url = new URL(valor);
+    return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+  } catch {
+    return "";
+  }
+}
+
+function localizarSegundaVia(dados: unknown, tituloExternoId: string): Json {
+  const root = objeto(dados);
+  const links = Array.isArray(root.links) ? root.links.map(objeto) : [];
+  if (!links.length) return root;
+  const procurado = String(tituloExternoId || "").trim();
+  return links.find((item) => primeiro(item, ["fatura", "id", "titulo_id", "titulo"]) === procurado)
+    || links[0];
+}
+
+/**
+ * Solicita a cobrança no ERP. Esta operação não substitui a sincronização do cliente:
+ * os consumidores devem atualizar /clientes antes de chamar a segunda via.
+ */
+export async function solicitarSegundaViaSgp(
+  conexao: ConexaoClientes,
+  params: { contrato: string; tituloExternoId: string },
+): Promise<SegundaViaCobranca> {
+  if (conexao.tipo !== "sgp") throw new Error("A conexão selecionada não suporta solicitação de cobrança.");
+  const contrato = String(params.contrato || "").trim();
+  if (!contrato) throw new Error("O título não possui contrato SGP para solicitar a segunda via.");
+  const destino = destinoOperacaoSgp(conexao, "fatura2via");
+  await validarDestino(destino);
+  const token = descriptografarToken(conexao.token_criptografado || "");
+  const app = String(conexao.codigo_empresa || "").trim();
+  if (!app || !token) throw new Error("Token ou App não configurado na integração SGP.");
+
+  const body = new FormData();
+  body.set("token", token);
+  body.set("app", app);
+  body.set("contrato", contrato);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const resposta = await fetch(destino, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      body,
+      redirect: "manual",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (resposta.status === 401 || resposta.status === 403) {
+      throw new Error("O SGP recusou Token + App para solicitar a segunda via.");
+    }
+    if (!resposta.ok) throw new Error("A solicitação de segunda via SGP retornou HTTP " + resposta.status + ".");
+    const dados: unknown = await resposta.json().catch(() => null);
+    const root = objeto(dados);
+    const status = texto(root.status);
+    if (status && status !== "1" && !/sucesso|ok/i.test(status)) {
+      throw new Error(texto(root.msg) || "O SGP não disponibilizou uma segunda via para este contrato.");
+    }
+    const item = localizarSegundaVia(dados, params.tituloExternoId);
+    const linha = primeiro(item, ["linhadigitavel", "linhaDigitavel", "linha_digitavel"])
+      || primeiro(root, ["linhadigitavel", "linhaDigitavel", "linha_digitavel"]);
+    const pix = primeiro(item, ["codigoPix", "pix", "pixCopiaCola", "pix_copia_cola", "qrcode"])
+      || primeiro(root, ["codigoPix", "pix", "pixCopiaCola", "pix_copia_cola", "qrcode"]);
+    const barras = primeiro(item, ["codigoBarras", "codigo_barras", "codigobarras"])
+      || primeiro(root, ["codigoBarras", "codigo_barras", "codigobarras"]);
+    const link = linkHttpsSeguro(item.link) || linkHttpsSeguro(root.link);
+    if (!linha && !pix && !barras && !link) {
+      throw new Error(texto(root.msg) || "O SGP respondeu, mas não retornou uma forma de pagamento utilizável.");
+    }
+    return {
+      integracao_id: conexao.id,
+      contrato,
+      titulo_externo_id: primeiro(item, ["fatura", "id", "titulo_id", "titulo"]) || params.tituloExternoId,
+      protocolo: primeiro(root, ["protocolo"]),
+      valor: dinheiro(item.valor ?? root.valor),
+      vencimento: dataTitulo(item.vencimento ?? root.vencimento),
+      valor_original: dinheiro(item.valor_original ?? root.valor_original),
+      vencimento_original: dataTitulo(item.vencimento_original ?? root.vencimento_original),
+      pix_copia_cola: pix,
+      linha_digitavel: linha,
+      codigo_barras: barras,
+      link,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("O SGP não respondeu à solicitação de segunda via em 20 segundos.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

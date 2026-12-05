@@ -84,6 +84,28 @@ export const CRM_PROSPERITY_SISTEMA_MAPEADO:SistemaIntegracaoMapeado={
   ]
 };
 
-export const SISTEMAS_INTEGRACAO_MAPEADOS:SistemaIntegracaoMapeado[]=[CRM_PROSPERITY_SISTEMA_MAPEADO];
+
+export const SGP_SISTEMA_MAPEADO:SistemaIntegracaoMapeado={
+  chave:"sgp",nome:"SGP",descricao:"Conector nativo para provedores que utilizam o SGP, com consulta e sincronização de clientes e solicitação de segunda via.",tipo_integracao:"sgp",versao_mapeamento:1,
+  autenticacao:{tipo:"custom",descricao:"Token e App da integração SGP. Os endpoints são definidos pelo conector e não precisam ser cadastrados separadamente."},
+  recursos:[
+    {chave:"clientes",nome:"Clientes",descricao:"Consulta cadastro, contratos e títulos e mantém o cliente sincronizado no CRM.",endpoint:"/api/ura/clientes/",identificador:"cliente.id",eventos:[],campos:[
+      {chave:"cliente.id",api_path:"id",nome:"ID do cliente",descricao:"Identificador do cliente no SGP.",tipo:"id"},
+      {chave:"cliente.nome",api_path:"nome",nome:"Nome",descricao:"Nome ou razão social do cliente.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"cliente.documento",api_path:"cpfCnpj",nome:"CPF/CNPJ",descricao:"Documento usado para localizar e vincular o cliente.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"cliente.status",api_path:"status",nome:"Status",descricao:"Situação atual do cliente/contrato.",tipo:"text",disponivel_como_variavel:true}
+    ]},
+    {chave:"segunda_via",nome:"Solicitar cobrança",descricao:"Obtém a cobrança atual do contrato somente após a atualização do cliente pelo recurso Clientes.",endpoint:"/api/ura/fatura2via/",identificador:"fatura",eventos:[],campos:[
+      {chave:"cobranca.fatura",api_path:"fatura",nome:"Fatura",descricao:"Identificador da fatura retornada pelo SGP.",tipo:"id"},
+      {chave:"cobranca.valor",api_path:"valor",nome:"Valor",descricao:"Valor atualizado retornado na segunda via.",tipo:"money",disponivel_como_variavel:true},
+      {chave:"cobranca.vencimento",api_path:"vencimento",nome:"Vencimento",descricao:"Vencimento retornado na segunda via.",tipo:"date",disponivel_como_variavel:true},
+      {chave:"cobranca.pix",api_path:"codigoPix",nome:"PIX Copia e Cola",descricao:"Código PIX quando disponibilizado pelo SGP.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"cobranca.linha_digitavel",api_path:"linhadigitavel",nome:"Linha digitável",descricao:"Linha digitável do boleto.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"cobranca.link",api_path:"link",nome:"Link da fatura",descricao:"Link HTTPS da segunda via.",tipo:"url",disponivel_como_variavel:true}
+    ]}
+  ]
+};
+
+export const SISTEMAS_INTEGRACAO_MAPEADOS:SistemaIntegracaoMapeado[]=[CRM_PROSPERITY_SISTEMA_MAPEADO,SGP_SISTEMA_MAPEADO];
 export function buscarSistemaMapeado(chave:string|null|undefined){const n=String(chave||"").trim().toLowerCase();return SISTEMAS_INTEGRACAO_MAPEADOS.find(s=>s.chave.toLowerCase()===n||s.tipo_integracao.toLowerCase()===n)||null;}
 export function buscarRecursoSistemaMapeado(sistemaChave:string,recursoChave:string|null|undefined){const s=buscarSistemaMapeado(sistemaChave);if(!s)return null;const n=String(recursoChave||"").trim().toLowerCase();return s.recursos.find(r=>r.chave.toLowerCase()===n)||null;}

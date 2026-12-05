@@ -1,16 +1,17 @@
 "use client";
 
-import { Building2, CreditCard, FileClock, Landmark, ShieldCheck, Receipt, Loader2 } from "lucide-react";
+import { Building2, CreditCard, FileClock, Landmark, ShieldCheck, Receipt, Loader2, Copy, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PessoaCadastro } from "./PessoaCadastroModal";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
 
 type Titulo = {
-  id:string; externo_id:string; contrato:string; documento:string; status:string;
+  id:string; integracao_id:string; externo_id:string; contrato:string; documento:string; status:string;
   vencimento:string|null; pagamento:string|null; cancelamento:string|null;
   valor:number|null; corrigido:number|null; pago:number|null; juros:number|null; multa:number|null;
   portador:string; presente:boolean; tem_pix:boolean; tem_boleto:boolean; tem_link:boolean;
 };
+type Cobranca = { titulo_externo_id:string; protocolo:string; valor:number|null; vencimento:string|null; pix_copia_cola:string; linha_digitavel:string; codigo_barras:string; link:string; };
 type Financeiro = {
   vinculos:{id:string; financeiro_atualizado_em:string|null}[];
   titulos:Titulo[];
@@ -42,6 +43,27 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
   const [carregando,setCarregando]=useState(true);
   const [erro,setErro]=useState("");
   const [filtro,setFiltro]=useState<"todos"|Situacao>("todos");
+  const [cobrancas,setCobrancas]=useState<Record<string,Cobranca>>({});
+  const [solicitando,setSolicitando]=useState<string>("");
+  const [erroCobranca,setErroCobranca]=useState<string>("");
+
+  async function solicitarCobranca(titulo:Titulo){
+    setSolicitando(titulo.id);setErroCobranca("");
+    try{
+      const res=await fetch("/api/pessoas/"+encodeURIComponent(pessoa.id)+"/financeiro/segunda-via",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({titulo_id:titulo.id}),
+      });
+      const d=await res.json();
+      if(!res.ok||!d.ok)throw new Error(d.error||"Não foi possível solicitar a cobrança.");
+      setCobrancas(atual=>({...atual,[titulo.id]:d.cobranca as Cobranca}));
+      const atualizado=await fetch("/api/pessoas/"+encodeURIComponent(pessoa.id)+"/financeiro",{cache:"no-store"}).then(r=>r.json());
+      if(atualizado.ok)setFinanceiro(atualizado as Financeiro);
+    }catch(e){setErroCobranca(e instanceof Error?e.message:"Falha ao solicitar cobrança.");}
+    finally{setSolicitando("");}
+  }
+  async function copiar(valor:string){
+    try{await navigator.clipboard.writeText(valor);}catch{setErroCobranca("Não foi possível copiar automaticamente. Selecione o código manualmente.");}
+  }
   const vinculos = pessoa.integracao_clientes_vinculos ?? [];
   useEffect(()=>{
     const controller=new AbortController();
@@ -131,6 +153,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
         </div>
         {carregando?<div className={styles.financialQuiet} role="status"><Loader2 size={17}/> Carregando financeiro…</div>:null}
         {erro?<div className={styles.error} role="alert">{erro} {financeiro?"Exibindo o último resultado carregado.":""}</div>:null}
+        {erroCobranca?<div className={styles.error} role="alert">{erroCobranca}</div>:null}
         {ultimo?<small className={styles.financialSync}>Última sincronização financeira: {new Date(ultimo).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</small>:null}
         {ultimo || titulos.length ? <>
           <div className={styles.financialTotals}>
@@ -159,8 +182,20 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
               {t.multa? <span>Multa: {moeda(t.multa)}</span>:null}
               {t.pagamento?<span>Pagamento: {data(t.pagamento)}</span>:null}
               {t.cancelamento?<span>Cancelamento: {data(t.cancelamento)}</span>:null}
-              {(s==="aberto"||s==="vencido")&&(t.tem_pix||t.tem_boleto||t.tem_link)?<span>Dados recebidos: {[t.tem_pix?"Pix":"",t.tem_boleto?"Boleto":"",t.tem_link?"Link":""].filter(Boolean).join(" · ")} (validar antes do envio)</span>:null}
+              {(s==="aberto"||s==="vencido")&&(t.tem_pix||t.tem_boleto||t.tem_link)?<span>Dados sincronizados: {[t.tem_pix?"Pix":"",t.tem_boleto?"Boleto":"",t.tem_link?"Link":""].filter(Boolean).join(" · ")}</span>:null}
             </div>
+            {(s==="aberto"||s==="vencido")?<div className={styles.financialCharge}>
+              <button type="button" className={styles.subtleButton} disabled={solicitando===t.id} onClick={()=>solicitarCobranca(t)}>
+                {solicitando===t.id?<Loader2 size={15}/>:<RefreshCw size={15}/>} {cobrancas[t.id]?"Atualizar cobrança":"Solicitar cobrança"}
+              </button>
+              {cobrancas[t.id]?<div className={styles.financialChargeResult}>
+                {cobrancas[t.id].pix_copia_cola?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].pix_copia_cola)}><Copy size={14}/> Copiar PIX</button>:null}
+                {cobrancas[t.id].linha_digitavel?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].linha_digitavel)}><Copy size={14}/> Copiar linha digitável</button>:null}
+                {!cobrancas[t.id].linha_digitavel&&cobrancas[t.id].codigo_barras?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].codigo_barras)}><Copy size={14}/> Copiar código de barras</button>:null}
+                {cobrancas[t.id].link?<a className={styles.financialChargeLink} href={cobrancas[t.id].link} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Abrir fatura</a>:null}
+                {cobrancas[t.id].protocolo?<small>Protocolo SGP: {cobrancas[t.id].protocolo}</small>:null}
+              </div>:null}
+            </div>:null}
           </div>)}
           {!visiveis.length?<div className={styles.financialQuiet}>Nenhum título disponível neste filtro.</div>:null}
         </>:!carregando&&!erro?<div className={styles.financialEmpty}>
