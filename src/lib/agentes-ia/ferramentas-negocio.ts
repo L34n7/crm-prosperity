@@ -342,7 +342,7 @@ async function solicitarCobrancaIntegracaoAgente(empresaId:string,integracaoId:s
   if(!integracaoId)return {ok:false,code:"INTEGRACAO_OBRIGATORIA",error:"Selecione uma integração externa na configuração da ferramenta Solicitar cobrança."};
   const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
   if(!consulta.ok||!("cliente" in consulta))return consulta;
-  const conexao=await resolverConexaoClientes(empresaId,consulta.integracao_id);
+  const conexao=await resolverConexaoClientes(empresaId,integracaoId);
   const encontrados=await buscarClientesIntegracao(conexao,String(documento).replace(/\D/g,""));
   const cliente=encontrados[0];const titulo=(cliente?.titulos||[]).find(t=>t.id===String(tituloExternoId||"").trim());
   if(!titulo)return {ok:false,code:"TITULO_NAO_ENCONTRADO",error:"A fatura informada não está disponível após atualizar o cliente. Consulte o cliente novamente."};
