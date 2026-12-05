@@ -329,7 +329,7 @@ async function consultarClienteIntegracaoAgente(empresaId:string,integracaoId:st
     if(!data?.length)return {ok:false,code:"CLIENTE_NAO_ENCONTRADO",error:"Cliente não encontrado no CRM."};
     if(data.length>1)return {ok:false,code:"CLIENTE_AMBIGUO",error:"Existe mais de um cadastro no CRM para o documento informado."};
     const pessoa=data[0];
-    return {ok:true,origem:"crm",integracao_id:null,integracao_nome:null,cliente:{id:pessoa.id,nome:pessoa.nome_social||pessoa.nome||pessoa.razao_social,documento:pessoa.cpf_cnpj,email:pessoa.email,status:pessoa.status,interesse:pessoa.interesse,telefones:pessoa.telefone||[]}};
+    return {ok:true,origem:"crm",integracao_id:null,integracao_nome:null,cliente:{id:pessoa.id,nome:pessoa.nome_social||pessoa.nome||pessoa.razao_social||"Cliente",documento:pessoa.cpf_cnpj,email:pessoa.email,status:pessoa.status,interesse:pessoa.interesse,telefones:pessoa.telefone||[]}};
   }
   const conexao=await resolverConexaoClientes(empresaId,integracaoId);
   const encontrados=await buscarClientesIntegracao(conexao,doc);
