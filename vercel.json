@@ -51,6 +51,10 @@
     {
       "path": "/api/cron/integracoes_clientes_sync",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/whatsapp_disparos_recuperacao",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
