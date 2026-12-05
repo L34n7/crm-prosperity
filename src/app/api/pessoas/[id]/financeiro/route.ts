@@ -39,6 +39,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{id:string}>
             desconto:d.desconto,portador:d.portador,atualizado_em:t.atualizado_em,
             presente:t.presente_na_consulta,
             tem_pix:Boolean(d.pix),tem_boleto:Boolean(d.boleto||d.barras),tem_link:Boolean(d.link),
+            cobranca_solicitada_em:typeof d.cobranca_solicitada_em==="string"?d.cobranca_solicitada_em:null,
           });
         }
         if(!data || data.length<500)break;

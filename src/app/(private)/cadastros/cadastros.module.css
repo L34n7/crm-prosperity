@@ -1298,3 +1298,22 @@
 .financialChargeLink{min-height:36px;padding:7px 11px;border:1px solid var(--crm-primary-border);border-radius:14px;background:var(--crm-primary-soft);color:var(--crm-primary-text);font-size:13px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
 .financialChargeLink:hover{background:var(--crm-primary-soft-hover)}
 @media(max-width:600px){.financialCharge,.financialChargeResult{align-items:stretch;flex-direction:column}.financialCharge button,.financialChargeLink{width:100%}}
+
+/* Financeiro: hierarquia visual premium e tipografia alinhada ao padrão do sistema. */
+.financialView{font-size:13px}
+.financialSectionTitle h4{font-size:15px}
+.financialSectionTitle span,.financialContractInfo span,.financialQuiet,.financialFilter,.financialSync,.financialTotals small,.financialTotals span{font-size:13px}
+.financialContractInfo strong{font-size:14px}
+.financialStatus{font-size:12px}
+.financialPlanCard{background:rgb(228,246,241);border-color:rgba(15,118,110,.18)}
+.financialPlanCard .financialContractIcon{background:rgba(255,255,255,.72)}
+.financialStatusActive{background:rgb(228,246,241);border-color:rgba(22,101,52,.2);color:#166534}
+.financialTitle{background:var(--crm-surface);box-shadow:0 4px 14px rgba(15,23,42,.035);transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}
+.financialTitle:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(15,23,42,.06)}
+.financialTitlePaid{background:linear-gradient(rgba(228,246,241,.6),rgba(228,246,241,.6)),linear-gradient(#fff,#fff);border-color:rgba(22,101,52,.16)}
+.financialTitleOverdue{background:linear-gradient(rgba(254,226,226,.4),rgba(254,226,226,.4)),linear-gradient(#fff,#fff);border-color:rgba(185,28,28,.14)}
+.financialTitlePaid .financialContract,.financialTitlePaid .financialCharge,.financialTitleOverdue .financialContract,.financialTitleOverdue .financialCharge{background:transparent}
+.financialTitleDetails{font-size:13px;line-height:1.55;padding:11px 14px;color:var(--crm-text)}
+.financialTitleDetails span{font-weight:600}
+.financialCharge{background:rgba(255,255,255,.46)}
+.financialChargeResult small{font-size:12px}

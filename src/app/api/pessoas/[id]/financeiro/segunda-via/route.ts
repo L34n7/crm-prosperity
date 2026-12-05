@@ -63,7 +63,12 @@ export async function POST(request:NextRequest,{params}:{params:Promise<{id:stri
     }
     const contrato=String(dados.contrato||"").trim();
     const cobranca=await solicitarSegundaViaSgp(conexao,{contrato,tituloExternoId:tituloAtual.titulo_externo_id});
-    return NextResponse.json({ok:true,cobranca},{headers:{"Cache-Control":"private, no-store"}});
+    const solicitadaEm=new Date().toISOString();
+    const {error:erroRegistro}=await supabase.from("integracao_clientes_titulos").update({
+      dados:{...dados,cobranca_solicitada_em:solicitadaEm},
+    }).eq("empresa_id",empresaId).eq("id",tituloAtual.id);
+    if(erroRegistro)throw new Error("A cobrança foi obtida, mas não foi possível registrar a data da solicitação.");
+    return NextResponse.json({ok:true,cobranca:{...cobranca,solicitada_em:solicitadaEm}},{headers:{"Cache-Control":"private, no-store"}});
   }catch(error){
     const mensagem=error instanceof Error?error.message:"Não foi possível solicitar a cobrança.";
     return NextResponse.json({ok:false,error:mensagem},{status:400});

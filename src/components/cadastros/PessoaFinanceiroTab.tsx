@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CreditCard, FileClock, Landmark, ShieldCheck, Receipt, Loader2, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { Building2, CreditCard, FileClock, ShieldCheck, Receipt, Loader2, Copy, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PessoaCadastro } from "./PessoaCadastroModal";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
@@ -9,7 +9,7 @@ type Titulo = {
   id:string; integracao_id:string; externo_id:string; contrato:string; documento:string; status:string;
   vencimento:string|null; pagamento:string|null; cancelamento:string|null;
   valor:number|null; corrigido:number|null; pago:number|null; juros:number|null; multa:number|null;
-  portador:string; presente:boolean; tem_pix:boolean; tem_boleto:boolean; tem_link:boolean;
+  portador:string; presente:boolean; tem_pix:boolean; tem_boleto:boolean; tem_link:boolean; cobranca_solicitada_em:string|null;
 };
 type Cobranca = { titulo_externo_id:string; protocolo:string; valor:number|null; vencimento:string|null; pix_copia_cola:string; linha_digitavel:string; codigo_barras:string; link:string; };
 type Financeiro = {
@@ -98,14 +98,6 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
 
   return (
     <div className={styles.financialView}>
-      <div className={styles.financialIntro}>
-        <div className={styles.financialIntroIcon}><Landmark size={22} /></div>
-        <div>
-          <h3>Financeiro do {tituloSingular.toLowerCase()}</h3>
-          <p>Contratos, títulos e histórico recebidos da integração vinculada.</p>
-        </div>
-      </div>
-
       {vinculos.length ? (
         <section className={styles.financialSection}>
           <div className={styles.financialSectionTitle}>
@@ -118,14 +110,14 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
           {contratos.length ? (
             <div className={styles.financialContracts}>
               {contratos.map((contrato, index) => (
-                <div className={styles.financialContract} key={contrato.contrato_externo_id + "-" + index}>
+                <div className={`${styles.financialContract} ${styles.financialPlanCard}`} key={contrato.contrato_externo_id + "-" + index}>
                   <div className={styles.financialContractIcon}><CreditCard size={18} /></div>
                   <div className={styles.financialContractInfo}>
                     <strong>Contrato {contrato.contrato_externo_id}</strong>
                     <span>{contrato.plano_nome || "Plano não informado pelo ERP"}</span>
                   </div>
                   {contrato.status_externo ? (
-                    <span className={styles.financialStatus}>{contrato.status_externo}</span>
+                    <span className={`${styles.financialStatus} ${/^ativ[oa]$/i.test(contrato.status_externo) ? styles.financialStatusActive : ""}`}>{contrato.status_externo}</span>
                   ) : null}
                 </div>
               ))}
@@ -166,7 +158,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
               {Object.entries(rotulos).map(([k,v])=><option key={k} value={k}>{v}</option>)}
             </select>
           </label>
-          {visiveis.map(({t,s})=><div key={t.id} className={styles.financialTitle}>
+          {visiveis.map(({t,s})=><div key={t.id} className={`${styles.financialTitle} ${s==="pago"?styles.financialTitlePaid:s==="vencido"?styles.financialTitleOverdue:""}`}>
             <div className={styles.financialContract}>
               <div className={styles.financialContractIcon}><Receipt size={18}/></div>
               <div className={styles.financialContractInfo}>
@@ -182,6 +174,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
               {t.multa? <span>Multa: {moeda(t.multa)}</span>:null}
               {t.pagamento?<span>Pagamento: {data(t.pagamento)}</span>:null}
               {t.cancelamento?<span>Cancelamento: {data(t.cancelamento)}</span>:null}
+              {t.cobranca_solicitada_em?<span>Data solicitação cobrança: {new Date(t.cobranca_solicitada_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</span>:null}
               {(s==="aberto"||s==="vencido")&&(t.tem_pix||t.tem_boleto||t.tem_link)?<span>Dados sincronizados: {[t.tem_pix?"Pix":"",t.tem_boleto?"Boleto":"",t.tem_link?"Link":""].filter(Boolean).join(" · ")}</span>:null}
             </div>
             {(s==="aberto"||s==="vencido")?<div className={styles.financialCharge}>
