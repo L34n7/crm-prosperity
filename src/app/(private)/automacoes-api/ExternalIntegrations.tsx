@@ -88,6 +88,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
   const [conexaoTestada, setConexaoTestada] = useState(false);
   const [erroModal, setErroModal] = useState("");
   const [mensagemTeste, setMensagemTeste] = useState("");
+  const [conexaoPadrao, setConexaoPadrao] = useState(false);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -149,6 +150,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setConexaoTestada(false);
     setErroModal("");
     setMensagemTeste("");
+    setConexaoPadrao(!integracoes.some((item) => item.padrao && item.status !== "inativa"));
     onError("");
     setModalAberto(true);
     void carregarTestes(preferido);
@@ -170,6 +172,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
     setFormatoTeste(sgp?"form":"query");
     setParametrosTeste(testar ? [{key:sgp?"cpfcnpj":"",value:""}] : []);
     setConexaoTestada(integracao.status === "ativa");
+    setConexaoPadrao(Boolean(integracao.padrao));
     setMensagemTeste(testar
       ? "Informe os dados de teste abaixo e clique em Executar teste. O token salvo será usado sem precisar digitá-lo novamente."
       : "");
@@ -275,6 +278,7 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
           codigo_empresa: codigoEmpresa.trim(),
           token,
           conexao_testada: conexaoTestada,
+          padrao: conexaoPadrao,
         }),
       });
       const data = await response.json();
@@ -396,6 +400,11 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                   {integracao.status === "ativa" ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
                   {textoStatus(integracao.status)}
                 </span>
+                {integracao.padrao ? (
+                  <span className={styles.externalStatus + " " + styles.externalStatusSuccess}>
+                    <CheckCircle2 size={15} /> Padrão
+                  </span>
+                ) : null}
                 {integracao.codigo_empresa ? (
                   <span className={styles.externalMeta}>
                     {sgp ? "App" : "Empresa"}: <strong>{integracao.codigo_empresa}</strong>
@@ -594,6 +603,14 @@ export default function ExternalIntegrations({ podeGerenciar, onFeedback, onErro
                       </small>
                     </div>
                   ) : null}
+                  <label className={styles.checkboxOption + " " + styles.externalFieldFull}>
+                    <input type="checkbox" checked={conexaoPadrao}
+                      onChange={(event) => setConexaoPadrao(event.target.checked)} />
+                    <span>Usar como conexão padrão</span>
+                  </label>
+                  <small className={styles.externalFieldHint + " " + styles.externalFieldFull}>
+                    A conexão padrão será pré-selecionada em Clientes e reutilizada pelos recursos que não escolherem uma conexão específica. Somente uma conexão pode ser padrão por empresa.
+                  </small>
                 </fieldset>
 
                 {erroModal ? <div className={styles.externalModalError} role="alert"><AlertCircle size={19} /><div><strong>Não foi possível concluir</strong><p>{erroModal}</p></div></div> : null}

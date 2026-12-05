@@ -384,17 +384,19 @@ function descriptografarToken(criptografado: string): string {
 export async function listarConexoesClientes(empresaId: string): Promise<Omit<ConexaoClientes, "token_criptografado">[]> {
   const { data, error } = await supabase
     .from("integracoes_api_externas")
-    .select("id,empresa_id,nome,tipo,base_url,codigo_empresa,status,clientes_listagem_validada_em,clientes_mapeamento_json")
+    .select("id,empresa_id,nome,tipo,base_url,codigo_empresa,status,padrao,clientes_listagem_validada_em,clientes_mapeamento_json")
     .eq("empresa_id", empresaId)
     .eq("tipo", "sgp")
-    .eq("status", "ativa");
+    .eq("status", "ativa")
+    .order("padrao", { ascending: false })
+    .order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Omit<ConexaoClientes, "token_criptografado">[];
 }
 export async function carregarConexaoClientes(empresaId: string, integracaoId: string): Promise<ConexaoClientes> {
   const { data, error } = await supabase
     .from("integracoes_api_externas")
-    .select("id,empresa_id,nome,tipo,base_url,codigo_empresa,token_criptografado,status,clientes_listagem_validada_em,clientes_mapeamento_json")
+    .select("id,empresa_id,nome,tipo,base_url,codigo_empresa,token_criptografado,status,padrao,clientes_listagem_validada_em,clientes_mapeamento_json")
     .eq("empresa_id", empresaId)
     .eq("id", integracaoId)
     .maybeSingle();
@@ -404,6 +406,24 @@ export async function carregarConexaoClientes(empresaId: string, integracaoId: s
   }
   return data as ConexaoClientes;
 }
+export async function resolverConexaoClientes(empresaId: string, integracaoId?: string): Promise<ConexaoClientes> {
+  const explicita = String(integracaoId || "").trim();
+  if (explicita) return carregarConexaoClientes(empresaId, explicita);
+  const { data, error } = await supabase
+    .from("integracoes_api_externas")
+    .select("id,empresa_id,nome,tipo,base_url,codigo_empresa,token_criptografado,status,padrao,clientes_listagem_validada_em,clientes_mapeamento_json")
+    .eq("empresa_id", empresaId)
+    .eq("tipo", "sgp")
+    .eq("status", "ativa")
+    .order("padrao", { ascending: false })
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Nenhuma conexão ativa está disponível para consultar clientes.");
+  return data as ConexaoClientes;
+}
+
 function destinoSgp(conexao: ConexaoClientes): URL {
   const base = new URL(conexao.base_url);
   if (base.protocol !== "https:" || !base.hostname.includes(".")) {

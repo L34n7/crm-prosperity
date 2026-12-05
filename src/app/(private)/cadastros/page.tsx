@@ -95,7 +95,7 @@ export default function CadastrosPage() {
   const [totalArquivados, setTotalArquivados] = useState(0);
   const [busca, setBusca] = useState("");
   const [buscaAplicada, setBuscaAplicada] = useState("");
-  const [integracoesClientes, setIntegracoesClientes] = useState<Array<{ id: string; nome: string }>>([]);
+  const [integracoesClientes, setIntegracoesClientes] = useState<Array<{ id: string; nome: string; padrao?: boolean }>>([]);
   const [consultarIntegracao, setConsultarIntegracao] = useState(false);
   const [integracaoSelecionada, setIntegracaoSelecionada] = useState("");
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
@@ -241,7 +241,7 @@ export default function CadastrosPage() {
           setIntegracoesClientes(data.conexoes);
           setIntegracaoSelecionada((atual) =>
             data.conexoes.some((item: { id: string }) => item.id === atual)
-              ? atual : (data.conexoes[0]?.id || "")
+              ? atual : (data.conexoes.find((item: { padrao?: boolean }) => item.padrao)?.id || data.conexoes[0]?.id || "")
           );
         }
       })
@@ -647,15 +647,6 @@ export default function CadastrosPage() {
             </div>
             {integracoesClientes.length > 0 ? (
               <div className={styles.integrationInline}>
-                {consultarIntegracao && integracoesClientes.length > 1 ? (
-                  <select className={styles.integrationSelect}
-                    aria-label="Escolher integração externa"
-                    value={integracaoAtiva?.id || ""}
-                    onChange={(event) => setIntegracaoSelecionada(event.target.value)}>
-                    {integracoesClientes.map((item) =>
-                      <option key={item.id} value={item.id}>{item.nome}</option>)}
-                  </select>
-                ) : null}
                 <button type="button" role="switch"
                   className={[styles.integrationSwitch, consultarIntegracao && styles.integrationSwitchOn]
                     .filter(Boolean).join(" ")}
@@ -671,6 +662,16 @@ export default function CadastrosPage() {
                   </span>
                   Consultar integração
                 </button>
+                <select className={styles.integrationSelect}
+                  aria-label="Escolher integração externa"
+                  value={integracaoAtiva?.id || ""}
+                  disabled={!consultarIntegracao || consultandoErp}
+                  onChange={(event) => setIntegracaoSelecionada(event.target.value)}>
+                  {integracoesClientes.map((item) =>
+                    <option key={item.id} value={item.id}>
+                      {item.nome}{item.padrao ? " · Padrão" : ""}
+                    </option>)}
+                </select>
               </div>
             ) : null}
             <button type="button"

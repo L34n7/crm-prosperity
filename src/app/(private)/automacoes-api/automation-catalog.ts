@@ -100,6 +100,7 @@ export type IntegracaoApi = {
   status: string;
   ultimo_teste_em?: string | null;
   ultimo_erro?: string | null;
+  padrao?: boolean;
 };
 
 export type Opcoes = {

@@ -304,7 +304,7 @@ export async function GET() {
       supabase
         .from("integracoes_api_externas")
         .select(
-          "id,nome,tipo,base_url,codigo_empresa,status,ultimo_teste_em,ultimo_erro,created_at",
+          "id,nome,tipo,base_url,codigo_empresa,status,ultimo_teste_em,ultimo_erro,padrao,created_at",
         )
         .eq("empresa_id", ctx.empresaId)
         .order("created_at", { ascending: false }),
@@ -588,8 +588,9 @@ export async function POST(request: NextRequest) {
         status: conexaoTestada ? "ativa" : "nao_testada",
         ultimo_teste_em: conexaoTestada ? agora : null,
         ultimo_erro: null,
+        padrao: body?.padrao === true,
       })
-      .select("id,nome,tipo,base_url,codigo_empresa,status,created_at")
+      .select("id,nome,tipo,base_url,codigo_empresa,status,padrao,created_at")
       .single();
 
     if (error) return respostaErro(new Error(error.message));
@@ -715,6 +716,7 @@ export async function PATCH(request: NextRequest) {
         base_url: baseUrl,
         codigo_empresa: app || null,
         updated_at: new Date().toISOString(),
+        padrao: body?.padrao === true,
       };
       if (tokenNovo) atualizado.token_criptografado = criptografarToken(tokenNovo);
       if (body?.conexao_testada === true && (configuracaoAlterada || existente.status !== "ativa")) {
@@ -731,7 +733,7 @@ export async function PATCH(request: NextRequest) {
         .update(atualizado)
         .eq("id", id)
         .eq("empresa_id", ctx.empresaId)
-        .select("id,nome,tipo,base_url,codigo_empresa,status,ultimo_teste_em,ultimo_erro")
+        .select("id,nome,tipo,base_url,codigo_empresa,status,ultimo_teste_em,ultimo_erro,padrao")
         .single();
       if (error) return respostaErro(new Error(error.message));
       return NextResponse.json({ ok: true, integracao: data });

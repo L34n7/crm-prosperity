@@ -3,7 +3,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { getUsuarioContexto } from "@/lib/auth/get-usuario-contexto";
 import { can } from "@/lib/permissoes/frontend";
 import {
-  carregarConexaoClientes,
+  resolverConexaoClientes,
   buscarClientesIntegracao,
   atualizarClienteVinculado,
   importarClientes,
@@ -53,9 +53,9 @@ export async function POST(request: NextRequest) {
     if (acao === "diagnostico" && !can(usuario.permissoes, "automacoes_api.gerenciar")) {
       throw new Error("Sem permissão para validar integrações nas automações.");
     }
-    const integracaoId = idIntegracao(body?.integracao_id);
-    if (!integracaoId) throw new Error("Selecione uma integração.");
-    const conexao = await carregarConexaoClientes(empresaId, integracaoId);
+    const integracaoSolicitada = idIntegracao(body?.integracao_id);
+    const conexao = await resolverConexaoClientes(empresaId, integracaoSolicitada || undefined);
+    const integracaoId = conexao.id;
 
     if (acao === "diagnostico") {
       const primeira = await listarPaginaClientes(conexao, { limite: 5 });
