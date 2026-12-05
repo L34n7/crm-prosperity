@@ -63,6 +63,7 @@ export async function GET(request: Request) {
       recuperacao = await recuperarEncadeamentosDisparoQstash();
     } catch (erro) {
       console.error("[CRON WHATSAPP DISPAROS FILA] Falha na segurança QStash:", erro);
+      return NextResponse.json({ ok: false, error: "Fila temporariamente indisponível" }, { status: 503 });
     }
 
     const resultado = await processarFilaDisparosWhatsapp({

@@ -38,6 +38,29 @@ import {
 } from "@/lib/whatsapp/disparo-cooldown";
 
 const supabaseAdmin = getSupabaseAdmin();
+
+// Fail closed: sem confirmação de saúde, nenhuma nova tentativa de disparo.
+export async function filaDisparosDisponivel() {
+  const { data, error } = await supabaseAdmin.rpc("whatsapp_disparo_autorizar_fila", { p_tipo: "item" });
+  if (error) throw new Error(`Fila de disparos indisponível: ${error.message}`);
+  return data === true;
+}
+
+function erroBancoDisparo(erro: string) {
+  return /statement timeout|connection timeout|connection terminated|current transaction is aborted|deadlock detected|too many connections|57014|53300|08006|fetch failed/i.test(erro);
+}
+
+async function suspenderFilaPorInstabilidade(erro: string) {
+  console.error("[WHATSAPP DISPARO] Circuit breaker de banco:", erro);
+  try {
+    const { error } = await supabaseAdmin.from("whatsapp_disparo_controle_fila")
+      .update({ suspenso_ate: new Date(Date.now() + 5 * 60_000).toISOString() })
+      .eq("id", true);
+    if (error) console.error("[WHATSAPP DISPARO] Falha ao persistir suspensão:", error.message);
+  } catch (falha) {
+    console.error("[WHATSAPP DISPARO] Falha ao persistir suspensão:", falha);
+  }
+}
 export const QSTASH_DISPARO_CHAIN_PENDING = "chain_pending";
 
 const ERRO_META_SPAM_RATE_LIMIT = 131048;
@@ -675,6 +698,7 @@ async function publicarProximoItemCampanhaQstash(params: {
   campanhaId: string;
   integracaoWhatsappId: string;
 }) {
+  if (!(await filaDisparosDisponivel())) return false;
   const flowControlKey = obterFlowControlKeyDisparo(
     params.integracaoWhatsappId
   );
@@ -2137,6 +2161,10 @@ export async function processarItemDisparoPorId(itemId: string) {
     };
   }
 
+  if (!(await filaDisparosDisponivel())) {
+    throw new Error("Fila de disparos temporariamente suspensa.");
+  }
+
   const { data, error } = await supabaseAdmin.rpc(
     "reivindicar_whatsapp_disparo_item",
     {
@@ -2145,6 +2173,7 @@ export async function processarItemDisparoPorId(itemId: string) {
   );
 
   if (error) {
+    if (erroBancoDisparo(error.message)) await suspenderFilaPorInstabilidade(error.message);
     throw new Error(`Erro ao reivindicar item de disparo: ${error.message}`);
   }
 
@@ -2223,6 +2252,12 @@ export async function processarItemDisparoPorId(itemId: string) {
         }
       );
 
+      if (erroBancoDisparo(erroPublicacao)) {
+        // Falha do banco não significa indisponibilidade do QStash.
+        // Este item ainda não iniciou o envio externo; deixa-o para revisão.
+        await suspenderFilaPorInstabilidade(erroPublicacao);
+        throw new Error(erroPublicacao);
+      }
       await ativarFallbackCronCampanha({
         campanhaId: item.campanha_id,
         flowControlKey: obterFlowControlKeyDisparo(
@@ -2251,6 +2286,11 @@ export async function processarItemDisparoPorId(itemId: string) {
       erro,
     });
 
+    if (erroBancoDisparo(erro)) {
+      await suspenderFilaPorInstabilidade(erro);
+      // Não reenvia um item cujo resultado externo pode ser desconhecido.
+      throw errorItem;
+    }
     const status = await reagendarItemComErro(item, erro);
     await recalcularCampanha(item.campanha_id);
     await sincronizarAgendamentosCampanha(item.campanha_id);
@@ -2461,6 +2501,9 @@ async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitorame
 }
 
 export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido: string) {
+  if (!(await filaDisparosDisponivel())) {
+    throw new Error("Fila de disparos temporariamente suspensa.");
+  }
   const campanha = await buscarCampanhaMonitoramentoDisparo(campanhaId);
   if (!campanha || !monitoramentoDisparoAtivo(campanha.status, campanha.processamento_modo) ||
       !mesmoMonitoramentoDisparo(campanha.qstash_watchdog_due_at, devido)) {
@@ -2478,6 +2521,7 @@ export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido:
 // Última camada de segurança: chamada somente pelo cron de fila existente.
 // Uma consulta indexada seleciona campanhas sem watchdog ou vencidas.
 export async function recuperarEncadeamentosDisparoQstash() {
+  if (!(await filaDisparosDisponivel())) return { ok: true, recuperados: 0, monitoresReativados: 0, falhas: 0 };
   const limite = new Date(Date.now() - TOLERANCIA_MONITORAMENTO_DISPARO_MS).toISOString();
   const { data: campanhas, error } = await supabaseAdmin
     .from("whatsapp_disparo_campanhas")
@@ -2523,12 +2567,8 @@ export async function processarFilaDisparosWhatsapp(params: {
   lockTimeoutMinutos?: number;
   apenasSemQstash?: boolean;
 } = {}) {
-  const limite = normalizarInteiro(
-    params.limite ?? process.env.WHATSAPP_DISPARO_QUEUE_BATCH_LIMIT,
-    10,
-    1,
-    50
-  );
+  // Fallback é contingência, não uma segunda esteira de alto volume.
+  const limite = 1;
   const lockTimeoutMinutos = normalizarInteiro(
     params.lockTimeoutMinutos ??
       process.env.WHATSAPP_DISPARO_QUEUE_LOCK_TIMEOUT_MINUTES,
@@ -2537,15 +2577,23 @@ export async function processarFilaDisparosWhatsapp(params: {
     60
   );
 
+  if (!(await filaDisparosDisponivel())) {
+    return { ok: true, buscados: 0, enviados: 0, falhas: 0, reagendados: 0, ignorados: 0, limite, lockTimeoutMinutos, apenasSemQstash: params.apenasSemQstash || false };
+  }
+
   // Reavalia campanhas aguardando capacidade Meta liberada na janela
   // móvel de 24h. Nunca enfileira reservas antes da validação no banco.
-  const { data: candidatas } = await supabaseAdmin
+  const { data: candidatas, error: erroCandidatas } = await supabaseAdmin
     .from("whatsapp_disparo_campanhas")
     .select("id")
     .contains("metadata_json", { contingencia_reserva_ativa: true })
     .in("status", ["pendente", "enviando", "concluida"])
     .order("updated_at", { ascending: false })
-    .limit(20);
+    .limit(1);
+  if (erroCandidatas) {
+    await suspenderFilaPorInstabilidade(erroCandidatas.message);
+    throw new Error(erroCandidatas.message);
+  }
   for (const campanha of candidatas || []) {
     await ativarReservasCampanha(String(campanha.id));
   }
@@ -2560,6 +2608,7 @@ export async function processarFilaDisparosWhatsapp(params: {
   );
 
   if (error) {
+    if (erroBancoDisparo(error.message)) await suspenderFilaPorInstabilidade(error.message);
     throw new Error(`Erro ao buscar fila de disparos: ${error.message}`);
   }
 
@@ -2585,6 +2634,12 @@ export async function processarFilaDisparosWhatsapp(params: {
         erro,
       });
 
+      if (erroBancoDisparo(erro)) {
+        // A Meta pode ter aceitado o envio antes da falha de persistência.
+        // Mantém o item para reconciliação, sem dispará-lo novamente.
+        await suspenderFilaPorInstabilidade(erro);
+        break;
+      }
       const status = await reagendarItemComErro(item, erro);
       if (status === "reagendado") reagendados += 1;
       if (status === "falha") {
