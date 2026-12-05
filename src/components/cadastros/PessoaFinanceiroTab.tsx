@@ -9,7 +9,7 @@ type Titulo = {
   id:string; integracao_id:string; externo_id:string; contrato:string; documento:string; status:string;
   vencimento:string|null; pagamento:string|null; cancelamento:string|null;
   valor:number|null; corrigido:number|null; pago:number|null; juros:number|null; multa:number|null;
-  portador:string; presente:boolean; tem_pix:boolean; tem_boleto:boolean; tem_link:boolean; cobranca_solicitada_em:string|null;
+  portador:string; presente:boolean; tem_pix:boolean; tem_boleto:boolean; tem_link:boolean; cobranca_solicitada_em:string|null; cobranca:Cobranca|null;
 };
 type Cobranca = { titulo_externo_id:string; protocolo:string; valor:number|null; vencimento:string|null; pix_copia_cola:string; linha_digitavel:string; codigo_barras:string; link:string; };
 type Financeiro = {
@@ -70,7 +70,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
     setCarregando(true);setErro("");
     fetch("/api/pessoas/"+encodeURIComponent(pessoa.id)+"/financeiro",{cache:"no-store",signal:controller.signal})
       .then(async res=>{const d=await res.json();if(!res.ok||!d.ok)throw new Error("Não foi possível carregar os títulos.");return d as Financeiro;})
-      .then(d=>{if(!controller.signal.aborted)setFinanceiro(d);})
+      .then(d=>{if(!controller.signal.aborted){setFinanceiro(d);setCobrancas(Object.fromEntries((d.titulos||[]).filter(t=>t.cobranca).map(t=>[t.id,t.cobranca as Cobranca])));}})
       .catch(e=>{if(!controller.signal.aborted)setErro(e instanceof Error?e.message:"Falha ao consultar financeiro.");})
       .finally(()=>{if(!controller.signal.aborted)setCarregando(false);});
     return ()=>controller.abort();
@@ -174,7 +174,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
               {t.multa? <span>Multa: {moeda(t.multa)}</span>:null}
               {t.pagamento?<span>Pagamento: {data(t.pagamento)}</span>:null}
               {t.cancelamento?<span>Cancelamento: {data(t.cancelamento)}</span>:null}
-              {t.cobranca_solicitada_em?<span>Data solicitação cobrança: {new Date(t.cobranca_solicitada_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</span>:null}
+              {t.cobranca_solicitada_em?<span>Solicitação: {new Date(t.cobranca_solicitada_em).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</span>:null}
               {(s==="aberto"||s==="vencido")&&(t.tem_pix||t.tem_boleto||t.tem_link)?<span>Dados sincronizados: {[t.tem_pix?"Pix":"",t.tem_boleto?"Boleto":"",t.tem_link?"Link":""].filter(Boolean).join(" · ")}</span>:null}
             </div>
             {(s==="aberto"||s==="vencido")?<div className={styles.financialCharge}>

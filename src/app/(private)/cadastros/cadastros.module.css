@@ -1317,3 +1317,19 @@
 .financialTitleDetails span{font-weight:600}
 .financialCharge{background:rgba(255,255,255,.46)}
 .financialChargeResult small{font-size:12px}
+
+/* Legibilidade da ficha integrada e da aba Financeiro. */
+.sectionTitle h3{font-size:16px}
+.sectionTitle small{font-size:13px}
+.erpInfoCard span{font-size:13px}
+.erpInfoCard strong{font-size:14px}
+.erpInfoCard .erpContract span{font-size:13px}
+.erpInfoCard .erpContract strong{font-size:14px}
+.financialSectionTitle h4{font-size:16px}
+.financialSectionTitle span{font-size:13px}
+.financialContractInfo strong{font-size:15px}
+.financialContractInfo span{font-size:13px}
+.financialStatus{font-size:13px}
+.financialSync{font-size:13px;line-height:1.55}
+.financialTotals small,.financialTotals span{font-size:13px}
+.financialTotals strong{font-size:17px}
