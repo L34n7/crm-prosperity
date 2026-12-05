@@ -643,7 +643,8 @@ function destinoOperacaoSgp(conexao: ConexaoClientes, operacao: "fatura2via" | `
     throw new Error("URL da integração SGP inválida.");
   }
   const prefixo = base.pathname.replace(/\/+$/, "").startsWith("/br") ? "/br" : "";
-  return new URL(prefixo + "/api/ura/" + operacao.replace(/^\\/+|\\/+$/g,"") + "/", base.origin);
+  const caminhoOperacao = operacao.startsWith("/") ? operacao.slice(1) : operacao;
+  return new URL(prefixo + "/api/ura/" + caminhoOperacao + (caminhoOperacao.endsWith("/") ? "" : "/"), base.origin);
 }
 
 function linkHttpsSeguro(raw: unknown): string {
