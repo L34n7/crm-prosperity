@@ -249,7 +249,7 @@ const FERRAMENTAS = [
     titulo: "Registrar interesses e preferências",
     descricao: "Salva automaticamente uma observação curta em OBSERVAÇÕES CAPTURADAS do contato quando identificar uma nova preferência.",
   },
-  { tipo:"consultar_cliente_integracao", titulo:"Consultar cliente", descricao:"Consulta e sincroniza cadastro, plano, contrato, situação e títulos no sistema externo configurado, sem gerar cobrança." },
+  { tipo:"consultar_cliente_integracao", titulo:"Consultar cliente", descricao:"Consulta o cadastro no CRM. Se uma integração externa for selecionada, consulta e sincroniza também os dados do sistema conectado." },
   { tipo:"solicitar_cobranca_integracao", titulo:"Solicitar cobrança", descricao:"Atualiza o cliente e solicita a segunda via da fatura selecionada, incluindo boleto e PIX quando disponíveis." },
   {
     tipo: "consultar_produtos_estoque",
@@ -2441,7 +2441,7 @@ export default function AgentesIaPage() {
                           <span className={styles.toggleVisual} />
                         </label>
                         <div>
-                          <strong>{ferramenta.titulo}</strong>
+                          <strong>{ferramenta.titulo}{ferramenta.tipo==="solicitar_cobranca_integracao"&&<span style={{marginLeft:8,fontSize:11,fontWeight:700,padding:"3px 7px",borderRadius:999,background:"var(--surface-soft, #eef2ff)",border:"1px solid var(--border-color, #dbe2ea)",whiteSpace:"nowrap"}}>Integração externa</span>}</strong>
                           <p>{ferramenta.descricao}</p>
                           {ferramenta.tipo==="gerar_cotacao_veicular" && !cotacaoConfigurada&&(
                             <p style={{marginTop:8,fontSize:12,lineHeight:1.5}}>
@@ -2452,9 +2452,12 @@ export default function AgentesIaPage() {
                           )}
                         </div>
                         {(ferramenta.tipo==="consultar_cliente_integracao"||ferramenta.tipo==="solicitar_cobranca_integracao")&&ferramentaAtiva(ferramenta.tipo)&&(
-                          <label style={{marginTop:10,display:"grid",gap:5}}><small>Integração para consulta</small>
+                          <label style={{marginTop:10,display:"grid",gap:5}}><small>{ferramenta.tipo==="consultar_cliente_integracao"?"Fonte da consulta":"Integração externa"}</small>
                             <select value={String(configFerramenta(ferramenta.tipo).integracao_id||"")} onChange={(event)=>atualizarConfigFerramenta(ferramenta.tipo,"integracao_id",event.target.value)}>
-                              <option value="">Usar conexão padrão</option>{integracoesClientes.map(item=><option key={item.id} value={item.id}>{item.nome}{item.padrao?" · Padrão":""}</option>)}
+                              {ferramenta.tipo==="consultar_cliente_integracao"
+                                ?<option value="">Somente CRM</option>
+                                :<option value="">Selecione uma integração</option>}
+                              {integracoesClientes.map(item=><option key={item.id} value={item.id}>{item.nome}{item.padrao?" · Padrão":""}</option>)}
                             </select>
                           </label>
                         )}

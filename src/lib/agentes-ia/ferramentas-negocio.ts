@@ -321,14 +321,25 @@ function resumoClienteIntegrado(cliente:ClienteExterno){
 async function consultarClienteIntegracaoAgente(empresaId:string,integracaoId:string,documento:string){
   const doc=String(documento||"").replace(/\D/g,"");
   if(![11,14].includes(doc.length))return {ok:false,code:"DOCUMENTO_OBRIGATORIO",error:"Informe o CPF ou CNPJ do cliente."};
-  const conexao=await resolverConexaoClientes(empresaId,integracaoId||undefined);
+  if(!integracaoId){
+    const {data,error}=await supabaseAdmin.from("pessoas")
+      .select("id,nome,nome_social,razao_social,cpf_cnpj,email,status,interesse,telefone:pessoas_telefones(numero)")
+      .eq("empresa_id",empresaId).eq("cpf_cnpj",doc).limit(2);
+    if(error)throw new Error(error.message);
+    if(!data?.length)return {ok:false,code:"CLIENTE_NAO_ENCONTRADO",error:"Cliente não encontrado no CRM."};
+    if(data.length>1)return {ok:false,code:"CLIENTE_AMBIGUO",error:"Existe mais de um cadastro no CRM para o documento informado."};
+    const pessoa=data[0];
+    return {ok:true,origem:"crm",integracao_id:null,integracao_nome:null,cliente:{id:pessoa.id,nome:pessoa.nome_social||pessoa.nome||pessoa.razao_social,documento:pessoa.cpf_cnpj,email:pessoa.email,status:pessoa.status,interesse:pessoa.interesse,telefones:pessoa.telefone||[]}};
+  }
+  const conexao=await resolverConexaoClientes(empresaId,integracaoId);
   const encontrados=await buscarClientesIntegracao(conexao,doc);
   if(!encontrados.length)return {ok:false,code:"CLIENTE_NAO_ENCONTRADO",error:"Cliente não encontrado no sistema integrado."};
   if(encontrados.length>1)return {ok:false,code:"CLIENTE_AMBIGUO",error:"O sistema integrado retornou mais de um cliente para o documento informado."};
   const cliente=encontrados[0];const importacao=await importarClientes(empresaId,conexao.id,[cliente]);
-  return {ok:true,integracao_id:conexao.id,integracao_nome:conexao.nome,cliente:resumoClienteIntegrado(cliente),sincronizacao:importacao};
+  return {ok:true,origem:"integracao_externa",integracao_id:conexao.id,integracao_nome:conexao.nome,cliente:resumoClienteIntegrado(cliente),sincronizacao:importacao};
 }
 async function solicitarCobrancaIntegracaoAgente(empresaId:string,integracaoId:string,documento:string,tituloExternoId:string){
+  if(!integracaoId)return {ok:false,code:"INTEGRACAO_OBRIGATORIA",error:"Selecione uma integração externa na configuração da ferramenta Solicitar cobrança."};
   const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
   if(!consulta.ok||!("cliente" in consulta))return consulta;
   const conexao=await resolverConexaoClientes(empresaId,consulta.integracao_id);
@@ -780,7 +791,7 @@ export function definicoesFerramentasNegocio(
   preconsulta: PreconsultaNegocio
 ) {
   const defs: any[] = [];
-  if(ferramentas.has("consultar_cliente_integracao"))defs.push({type:"function",name:"consultar_cliente_integracao",description:"Consulta e sincroniza cadastro, plano, contrato, situação e títulos no ERP configurado. Não gera segunda via.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"}},required:["documento"],additionalProperties:false}});
+  if(ferramentas.has("consultar_cliente_integracao"))defs.push({type:"function",name:"consultar_cliente_integracao",description:"Consulta o cadastro do cliente. Sem integração configurada, consulta somente o CRM. Com integração externa selecionada, consulta e sincroniza cadastro, plano, contrato, situação e títulos. Não gera segunda via.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"}},required:["documento"],additionalProperties:false}});
   if(ferramentas.has("solicitar_cobranca_integracao"))defs.push({type:"function",name:"solicitar_cobranca_integracao",description:"Atualiza o cliente e solicita boleto/PIX da fatura. Use somente com titulo_externo_id retornado por Consultar cliente.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"},titulo_externo_id:{type:"string"}},required:["documento","titulo_externo_id"],additionalProperties:false}});
   if (ferramentas.has("consultar_produtos_estoque")) {
     defs.push({ type: "function", name: "consultar_produtos_estoque", description: "Consulta produtos e saldo disponível real. Não retorna preço. Use antes de afirmar disponibilidade ou vender.", strict: true, parameters: { type: "object", properties: { consulta: { type: "string", maxLength: 180 } }, required: ["consulta"], additionalProperties: false } });
