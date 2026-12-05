@@ -188,7 +188,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
               </button>
               {cobrancas[t.id]?<div className={styles.financialChargeResult}>
                 {cobrancas[t.id].pix_copia_cola?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].pix_copia_cola,"pix-"+t.id)}>{copiado==="pix-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="pix-"+t.id?"PIX copiado":"Copiar PIX"}</button>:null}
-                {cobrancas[t.id].linha_digitavel?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].linha_digitavel,"linha-"+t.id)}>{copiado==="linha-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="linha-"+t.id?"Linha copiada":"Copiar linha digitável"}</button>:null}
+                {cobrancas[t.id].linha_digitavel?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].linha_digitavel,"linha-"+t.id)}>{copiado==="linha-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="linha-"+t.id?"Boleto copiado":"Copiar Boleto"}</button>:null}
                 {!cobrancas[t.id].linha_digitavel&&cobrancas[t.id].codigo_barras?<button type="button" className={styles.subtleButton} onClick={()=>copiar(cobrancas[t.id].codigo_barras,"barras-"+t.id)}>{copiado==="barras-"+t.id?<Check size={14}/>:<Copy size={14}/>} {copiado==="barras-"+t.id?"Código copiado":"Copiar código de barras"}</button>:null}
                 {cobrancas[t.id].link?<a className={styles.financialChargeLink} href={cobrancas[t.id].link} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Abrir fatura</a>:null}
                 {cobrancas[t.id].protocolo?<small>Protocolo SGP: {cobrancas[t.id].protocolo}</small>:null}

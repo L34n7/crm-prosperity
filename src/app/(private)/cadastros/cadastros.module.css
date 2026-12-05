@@ -1333,3 +1333,7 @@
 .financialSync{font-size:13px;line-height:1.55}
 .financialTotals small,.financialTotals span{font-size:13px}
 .financialTotals strong{font-size:17px}
+
+.financialCharge,.financialChargeResult{flex-wrap:nowrap}
+.financialCharge .subtleButton,.financialChargeLink{white-space:nowrap;flex:0 0 auto}
+@media(max-width:900px){.financialCharge{overflow-x:auto;align-items:center}.financialChargeResult{flex-direction:row;align-items:center}.financialCharge button,.financialChargeLink{width:auto}}

@@ -145,6 +145,7 @@ type OpcaoIntegracao = {
 };
 
 type OpcaoInstagram = { id:string; nome_conexao?:string|null; username?:string|null; status?:string|null; };
+type OpcaoIntegracaoCliente = { id:string; nome:string; tipo:string; padrao?:boolean; };
 type Opcao = { id: string; nome: string };
 type OpcaoAgenda = {
   id: string;
@@ -177,6 +178,7 @@ type RespostaLista = {
     agendas: OpcaoAgenda[];
     grupos_distribuicao: OpcaoGrupoDistribuicao[];
     atendentes: OpcaoAtendente[];
+    integracoes_clientes?: OpcaoIntegracaoCliente[];
   };
   error?: string;
 };
@@ -247,6 +249,8 @@ const FERRAMENTAS = [
     titulo: "Registrar interesses e preferências",
     descricao: "Salva automaticamente uma observação curta em OBSERVAÇÕES CAPTURADAS do contato quando identificar uma nova preferência.",
   },
+  { tipo:"consultar_cliente_integracao", titulo:"Consultar cliente", descricao:"Consulta e sincroniza cadastro, plano, contrato, situação e títulos no sistema externo configurado, sem gerar cobrança." },
+  { tipo:"solicitar_cobranca_integracao", titulo:"Solicitar cobrança", descricao:"Atualiza o cliente e solicita a segunda via da fatura selecionada, incluindo boleto e PIX quando disponíveis." },
   {
     tipo: "consultar_produtos_estoque",
     titulo: "Consultar produtos e estoque",
@@ -470,6 +474,7 @@ export default function AgentesIaPage() {
   const [cotacaoPendencias, setCotacaoPendencias] = useState<string[]>([]);
   const [integracoes, setIntegracoes] = useState<OpcaoIntegracao[]>([]);
   const [integracoesInstagram, setIntegracoesInstagram] = useState<OpcaoInstagram[]>([]);
+  const [integracoesClientes, setIntegracoesClientes] = useState<OpcaoIntegracaoCliente[]>([]);
   const [fluxos, setFluxos] = useState<Opcao[]>([]);
   const [setores, setSetores] = useState<Opcao[]>([]);
   const [agendas, setAgendas] = useState<OpcaoAgenda[]>([]);
@@ -627,6 +632,7 @@ export default function AgentesIaPage() {
       setAgentes(agentesNormalizados);
       setIntegracoes(opcoesIntegracoes);
       setIntegracoesInstagram(json.opcoes?.integracoes_instagram || []);
+      setIntegracoesClientes(json.opcoes?.integracoes_clientes || []);
       setFluxos(json.opcoes?.fluxos || []);
       setSetores(json.opcoes?.setores || []);
       setAgendas(json.opcoes?.agendas || []);
@@ -2445,6 +2451,13 @@ export default function AgentesIaPage() {
                             </p>
                           )}
                         </div>
+                        {(ferramenta.tipo==="consultar_cliente_integracao"||ferramenta.tipo==="solicitar_cobranca_integracao")&&ferramentaAtiva(ferramenta.tipo)&&(
+                          <label style={{marginTop:10,display:"grid",gap:5}}><small>Integração para consulta</small>
+                            <select value={String(configFerramenta(ferramenta.tipo).integracao_id||"")} onChange={(event)=>atualizarConfigFerramenta(ferramenta.tipo,"integracao_id",event.target.value)}>
+                              <option value="">Usar conexão padrão</option>{integracoesClientes.map(item=><option key={item.id} value={item.id}>{item.nome}{item.padrao?" · Padrão":""}</option>)}
+                            </select>
+                          </label>
+                        )}
                         {ferramenta.tipo === "interpretar_arquivo" &&
                           ferramentaAtiva(ferramenta.tipo) && (
                             <button type="button" className={styles.secondaryButton}

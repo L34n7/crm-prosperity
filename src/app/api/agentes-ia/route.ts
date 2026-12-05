@@ -20,6 +20,7 @@ import { TAMANHO_MENSAGENS_PADRAO, normalizarTamanhoMensagens } from "@/lib/agen
 import { obterGrupoDistribuicao } from "@/lib/agendas/distribuicao";
 import { podeAcessarInstagram } from "@/lib/instagram/config";
 import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
+import { listarConexoesClientes } from "@/lib/integracoes/clientes-externos";
 
 const supabaseAdmin = getSupabaseAdmin();
 const MODELO_PADRAO = "gpt-5.6-luna";
@@ -44,6 +45,8 @@ const FERRAMENTAS_VALIDAS = new Set([
   "realizar_venda",
   "enviar_material",
   "interpretar_arquivo",
+  "consultar_cliente_integracao",
+  "solicitar_cobranca_integracao",
 ]);
 const FERRAMENTAS_AGENDA = new Set([
   "consultar_agenda",
@@ -667,6 +670,7 @@ export async function GET() {
       usuariosResult,
       vinculosResult,
       gruposDistribuicao,
+      integracoesClientes,
     ] = await Promise.all([
       carregarAgentes(contexto.empresaId),
       supabaseAdmin
@@ -708,6 +712,7 @@ export async function GET() {
         supabase: supabaseAdmin,
         empresaId: contexto.empresaId,
       }),
+      listarConexoesClientes(contexto.empresaId),
     ]);
 
     const vinculos = vinculosResult.data || [];
@@ -734,6 +739,7 @@ export async function GET() {
         agendas: agendasResult.data || [],
         grupos_distribuicao: gruposDistribuicao,
         atendentes,
+        integracoes_clientes: integracoesClientes,
       },
     });
   } catch (error) {

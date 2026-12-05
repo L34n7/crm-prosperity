@@ -17,6 +17,7 @@ import {formatarPropostaVeicular,dividirPropostaWhatsApp} from "@/lib/cotacoes-v
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { ferramentaPermitidaParaNicho } from "./ferramentas-por-nicho";
 import { carregarNichoEmpresa } from "./nicho-empresa";
+import { resolverConexaoClientes,buscarClientesIntegracao,importarClientes,solicitarSegundaViaSgp,type ClienteExterno } from "@/lib/integracoes/clientes-externos";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -28,6 +29,8 @@ export const TIPOS_FERRAMENTAS_NEGOCIO = [
   "gerar_cotacao_veicular",
   "registrar_interesse_preferencia",
   "realizar_venda",
+  "consultar_cliente_integracao",
+  "solicitar_cobranca_integracao",
 ] as const;
 
 export type TipoFerramentaNegocio = (typeof TIPOS_FERRAMENTAS_NEGOCIO)[number];
@@ -311,6 +314,35 @@ function blocoImoveis(imoveis: Imovel[]) {
   return `IMÓVEIS DISPONÍVEIS:\n${imoveis.map((item: Imovel) => `- id=${item.id}; ${item.titulo}${item.codigo ? `; código=${item.codigo}` : ""}${item.finalidade ? `; finalidade=${item.finalidade}` : ""}${item.valor === null ? "" : `; valor=${formatarDinheiro(item.valor)}`}${item.bairro ? `; bairro=${item.bairro}` : ""}${item.cidade ? `; cidade=${item.cidade}` : ""}${item.quartos !== null ? `; quartos=${item.quartos}` : ""}${item.vagas !== null ? `; vagas=${item.vagas}` : ""}${item.descricao ? `; ${item.descricao}` : ""}`).join("\n")}`;
 }
 
+function resumoClienteIntegrado(cliente:ClienteExterno){
+  return {id_externo:cliente.id,nome:cliente.nome,documento:cliente.documento,status:cliente.status,plano:cliente.plano,contrato:cliente.contrato,
+    contratos:cliente.contratosDetalhes,titulos:(cliente.titulos||[]).map(t=>({id:t.id,contrato:t.contrato,documento:t.documento,status:t.status,vencimento:t.vencimento,pagamento:t.pagamento,valor:t.valor,valor_corrigido:t.corrigido,juros:t.juros,multa:t.multa,portador:t.portador}))};
+}
+async function consultarClienteIntegracaoAgente(empresaId:string,integracaoId:string,documento:string){
+  const doc=String(documento||"").replace(/\D/g,"");
+  if(![11,14].includes(doc.length))return {ok:false,code:"DOCUMENTO_OBRIGATORIO",error:"Informe o CPF ou CNPJ do cliente."};
+  const conexao=await resolverConexaoClientes(empresaId,integracaoId||undefined);
+  const encontrados=await buscarClientesIntegracao(conexao,doc);
+  if(!encontrados.length)return {ok:false,code:"CLIENTE_NAO_ENCONTRADO",error:"Cliente não encontrado no sistema integrado."};
+  if(encontrados.length>1)return {ok:false,code:"CLIENTE_AMBIGUO",error:"O sistema integrado retornou mais de um cliente para o documento informado."};
+  const cliente=encontrados[0];const importacao=await importarClientes(empresaId,conexao.id,[cliente]);
+  return {ok:true,integracao_id:conexao.id,integracao_nome:conexao.nome,cliente:resumoClienteIntegrado(cliente),sincronizacao:importacao};
+}
+async function solicitarCobrancaIntegracaoAgente(empresaId:string,integracaoId:string,documento:string,tituloExternoId:string){
+  const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
+  if(!consulta.ok||!("cliente" in consulta))return consulta;
+  const conexao=await resolverConexaoClientes(empresaId,consulta.integracao_id);
+  const encontrados=await buscarClientesIntegracao(conexao,String(documento).replace(/\D/g,""));
+  const cliente=encontrados[0];const titulo=(cliente?.titulos||[]).find(t=>t.id===String(tituloExternoId||"").trim());
+  if(!titulo)return {ok:false,code:"TITULO_NAO_ENCONTRADO",error:"A fatura informada não está disponível após atualizar o cliente. Consulte o cliente novamente."};
+  const status=normalizarTextoNegocio(titulo.status);
+  if(titulo.cancelamento||titulo.pagamento||/pago|paga|quitad|liquidad|baixad|cancelad/.test(status))return {ok:false,code:"TITULO_NAO_ABERTO",error:"A fatura selecionada não está mais em aberto."};
+  const cobranca=await solicitarSegundaViaSgp(conexao,{contrato:titulo.contrato,tituloExternoId:titulo.id});const solicitadaEm=new Date().toISOString();
+  const {data:registro}=await supabaseAdmin.from("integracao_clientes_titulos").select("id,dados").eq("empresa_id",empresaId).eq("integracao_id",conexao.id).eq("titulo_externo_id",titulo.id).maybeSingle();
+  if(registro)await supabaseAdmin.from("integracao_clientes_titulos").update({dados:{...(registro.dados||{}),cobranca_solicitada_em:solicitadaEm,cobranca:{titulo_externo_id:cobranca.titulo_externo_id,protocolo:cobranca.protocolo,valor:cobranca.valor,vencimento:cobranca.vencimento,pix_copia_cola:cobranca.pix_copia_cola,linha_digitavel:cobranca.linha_digitavel,codigo_barras:cobranca.codigo_barras,link:cobranca.link}}}).eq("empresa_id",empresaId).eq("id",registro.id);
+  return {ok:true,integracao_id:conexao.id,integracao_nome:conexao.nome,cliente:consulta.cliente,cobranca:{...cobranca,solicitada_em:solicitadaEm}};
+}
+
 export async function preconsultarNegocio(params: {
   empresaId: string;
   agenteId: string;
@@ -327,6 +359,8 @@ export async function preconsultarNegocio(params: {
   const sinalServico = /\b(servico|servicos|procedimento|atendimento|orcamento de servico|banho|tosa|consulta|instalacao|manutencao)\b/.test(texto);
   const sinalImovel = /\b(imovel|imoveis|casa|apartamento|apto|terreno|sobrado|aluguel|alugar|locacao|quartos|suite|suites|vagas|bairro)\b/.test(texto);
   const sinalOfertaGenerica = /\b(voces tem|voce tem|tem algum|tem alguma|voces fazem|voce faz|oferece|oferecem)\b/.test(texto);
+  const sinalCobranca=/\b(segunda via|2.? via|boleto|pix|fatura|mensalidade|cobranca|linha digitavel|codigo de barras)\b/.test(texto);
+  const sinalCliente=sinalCobranca||/\b(meu cadastro|meu plano|meu contrato|situacao do cliente|status do cliente|cliente cadastrado|dados cadastrais)\b/.test(texto);
   const mencionaCotacao = (conteudo: string) =>
     /\b(cotacao|cotar|cote|simulacao|seguro|protecao veicular|plano premium|plano completo|fipe|veiculo)\b/.test(normalizarTextoNegocio(conteudo));
   const ultimoAgente=[...historico].reverse().find(item=>item.role==="assistant");
@@ -373,6 +407,9 @@ export async function preconsultarNegocio(params: {
     blocos.push("COTAÇÃO VEICULAR: use o ano-MODELO na FIPE (2004/2005 = ano-modelo 2005). Se o cliente já informou motorização/versão (ex.: 2.5 ou Limited), preserve essa informação na busca e NÃO troque 2.5 por 3.0 sem confirmar. Identifique o modelo e o ano a partir do histórico da conversa. Não solicite ao cliente foto, documento ou tabela FIPE: a ferramenta consulta automaticamente a fonte. Não pergunte marca se puder ser inferida pelo modelo, nem motorização/combustível: a ferramenta identifica na FIPE. Quando o cliente disser modelo e ano, use a ferramenta mesmo sem finalidade: envie uso=null. O backend verifica a categoria FIPE e infere comercial em caminhões e vans de carga; pergunta somente nos casos ambíguos. Preserve uso particular explicitamente informado. A versão exata só se a FIPE apontar ambiguidade. Opcionais podem ficar vazios. Nunca invente valores.");
   }
 
+  if(params.ferramentas.has("consultar_cliente_integracao")&&sinalCliente){resultados.push({ferramenta:"consultar_cliente_integracao",dados:[]});blocos.push("CLIENTE INTEGRADO: use Consultar cliente. Se o CPF/CNPJ não foi informado, solicite somente o documento.");}
+  if(params.ferramentas.has("solicitar_cobranca_integracao")&&sinalCobranca){resultados.push({ferramenta:"solicitar_cobranca_integracao",dados:[]});blocos.push("COBRANÇA: consulte o cliente primeiro e use exatamente o id da fatura em aberto retornada.");}
+
   const vendaRelevante = params.ferramentas.has("realizar_venda") && (confirmacaoVenda || possuiIntencaoDiretaVenda(params.mensagem));
   const houveDado = resultados.some((item) => item.dados.length > 0);
   const sinalExplicitoComFerramenta =
@@ -395,6 +432,8 @@ export async function executarFerramentaNegocio(params: {
   confirmacaoVenda: boolean;
   mensagemIds: string[];
 }) {
+  if(params.tipo==="consultar_cliente_integracao"){const config=(await carregarFerramentasNegocioAtivas(params.empresaId,params.agenteId)).get(params.tipo)||{};return consultarClienteIntegracaoAgente(params.empresaId,String(config.integracao_id||""),String(params.argumentos?.documento||""));}
+  if(params.tipo==="solicitar_cobranca_integracao"){const config=(await carregarFerramentasNegocioAtivas(params.empresaId,params.agenteId)).get(params.tipo)||{};return solicitarCobrancaIntegracaoAgente(params.empresaId,String(config.integracao_id||""),String(params.argumentos?.documento||""),String(params.argumentos?.titulo_externo_id||""));}
   if (params.tipo === "gerar_cotacao_veicular") {
     // Esta autorização é lida do BD no momento da execução, e NÃO dos
     // argumentos enviados pelo modelo. Não permitir que a IA escolha
@@ -741,6 +780,8 @@ export function definicoesFerramentasNegocio(
   preconsulta: PreconsultaNegocio
 ) {
   const defs: any[] = [];
+  if(ferramentas.has("consultar_cliente_integracao"))defs.push({type:"function",name:"consultar_cliente_integracao",description:"Consulta e sincroniza cadastro, plano, contrato, situação e títulos no ERP configurado. Não gera segunda via.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"}},required:["documento"],additionalProperties:false}});
+  if(ferramentas.has("solicitar_cobranca_integracao"))defs.push({type:"function",name:"solicitar_cobranca_integracao",description:"Atualiza o cliente e solicita boleto/PIX da fatura. Use somente com titulo_externo_id retornado por Consultar cliente.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"},titulo_externo_id:{type:"string"}},required:["documento","titulo_externo_id"],additionalProperties:false}});
   if (ferramentas.has("consultar_produtos_estoque")) {
     defs.push({ type: "function", name: "consultar_produtos_estoque", description: "Consulta produtos e saldo disponível real. Não retorna preço. Use antes de afirmar disponibilidade ou vender.", strict: true, parameters: { type: "object", properties: { consulta: { type: "string", maxLength: 180 } }, required: ["consulta"], additionalProperties: false } });
   }
