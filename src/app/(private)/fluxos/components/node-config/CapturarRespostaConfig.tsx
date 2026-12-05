@@ -31,6 +31,7 @@ export default function CapturarRespostaConfig({
           <option value="texto">Texto livre</option>
           <option value="nome">Nome</option>
           <option value="cpf">CPF</option>
+          <option value="cpf_cnpj">CPF ou CNPJ</option>
           <option value="cnpj">CNPJ</option>
           <option value="email">Email</option>
           <option value="telefone">Telefone</option>

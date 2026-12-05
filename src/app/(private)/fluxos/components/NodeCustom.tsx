@@ -12,6 +12,7 @@ import {
   SAIDAS_CONSULTA_ESTOQUE,
   TIPO_NO_CONSULTAR_ESTOQUE,
 } from "../consultar-estoque-editor";
+import { SAIDAS_CLIENTE_INTEGRACAO, ehNoClienteIntegracao } from "../cliente-integracao-editor";
 import {
   SAIDAS_CHECKOUT_PAGAMENTO,
   TIPO_NO_CHECKOUT_PAGAMENTO,
@@ -55,11 +56,14 @@ export default function NodeCustom({ data, dragging }: any) {
   const temAlertaTemplateWaba =
     data?.agendar_disparo_template_waba_alerta === true;
   const consultaEstoque = data?.tipo_no === TIPO_NO_CONSULTAR_ESTOQUE;
+  const clienteIntegracao = ehNoClienteIntegracao(data?.tipo_no);
   const checkoutPagamento = data?.tipo_no === TIPO_NO_CHECKOUT_PAGAMENTO;
   const escolherHorarioAgenda =
     data?.tipo_no === TIPO_NO_AGENDA_ESCOLHER_HORARIO;
   const saidasFixas = consultaEstoque
     ? SAIDAS_CONSULTA_ESTOQUE
+    : clienteIntegracao
+      ? SAIDAS_CLIENTE_INTEGRACAO
     : checkoutPagamento
       ? SAIDAS_CHECKOUT_PAGAMENTO
       : escolherHorarioAgenda

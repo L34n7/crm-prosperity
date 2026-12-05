@@ -342,6 +342,20 @@ export function validarCaptura(
         );
   }
 
+  if (tipo === "cpf_cnpj") {
+    const ehCpf = digitos.length === 11;
+    const ehCnpj = digitos.length === 14;
+    const valido = ehCpf ? validarCpf(digitos) : ehCnpj ? validarCnpj(digitos) : false;
+    const formatado = ehCpf
+      ? `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}`
+      : ehCnpj
+        ? `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`
+        : valor;
+    return valido
+      ? resultadoValido({ valorLimpo: digitos, valorFormatado: formatado, valorNormalizado: digitos })
+      : resultadoInvalido(digitos, formatado, digitos);
+  }
+
   if (tipo === "cpf") {
     const formatado =
       digitos.length === 11

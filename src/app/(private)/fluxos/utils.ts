@@ -7,6 +7,7 @@ import {
   SAIDAS_CONSULTA_ESTOQUE,
   TIPO_NO_CONSULTAR_ESTOQUE,
 } from "./consultar-estoque-editor";
+import { SAIDAS_CLIENTE_INTEGRACAO, ehNoClienteIntegracao } from "./cliente-integracao-editor";
 import {
   SAIDAS_CHECKOUT_PAGAMENTO,
   TIPO_NO_CHECKOUT_PAGAMENTO,
@@ -36,8 +37,6 @@ export function labelTipoNo(tipo: string) {
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return "Consultar estoque";
   if (tipo === "consultar_cliente") return "Consultar cliente";
   if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
-  if (tipo === "consultar_cliente") return "Consultar cliente";
-  if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return "Checkout / pagamento";
   if (tipo === "agenda_buscar_agendamento") return "Buscar agenda";
   if (tipo === "agenda_escolher_horario") return "Escolher horário";
@@ -65,6 +64,8 @@ export function tituloPadraoTipoNo(tipo: string) {
   if (tipo === "capturar_resposta") return "Capturar resposta";
   if (tipo === "agendar_disparo") return "Agendar disparo";
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return "Consultar estoque";
+  if (tipo === "consultar_cliente") return "Consultar cliente";
+  if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return "Checkout / pagamento";
   if (tipo === "agenda_buscar_agendamento") return "Buscar agendamento";
   if (tipo === "agenda_escolher_horario") return "Escolher horário";
@@ -156,6 +157,10 @@ export function opcoesRespostaDoNo(
       valor: saida.valor,
       titulo: saida.titulo,
     }));
+  }
+
+  if (ehNoClienteIntegracao(tipoNo)) {
+    return SAIDAS_CLIENTE_INTEGRACAO.map((saida) => ({ valor: saida.valor, titulo: saida.titulo }));
   }
 
   if (tipoNo === TIPO_NO_CHECKOUT_PAGAMENTO) {

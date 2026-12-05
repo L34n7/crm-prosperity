@@ -81,6 +81,12 @@ import {
   TIPO_NO_AGENDA_ESCOLHER_HORARIO,
   saidaAgendaEscolherHorarioPorValor,
 } from "./agenda-escolher-horario-editor";
+import {
+  SAIDAS_CLIENTE_INTEGRACAO,
+  ehNoClienteIntegracao,
+  saidaClienteIntegracaoPorValor,
+  validarNosClienteIntegracaoAntesDeAtivar,
+} from "./cliente-integracao-editor";
 import useFluxoMidias from "./hooks/useFluxoMidias";
 import {
   montarPreviaWhatsappFluxo,
@@ -214,6 +220,7 @@ function tipoNoEsperaResposta(tipoNo: string) {
 function tipoCondicaoPadraoPorTipoNo(tipoNo: string) {
   if (
     tipoNo === TIPO_NO_CONSULTAR_ESTOQUE ||
+    ehNoClienteIntegracao(tipoNo) ||
     tipoNo === TIPO_NO_AGENDA_ESCOLHER_HORARIO
   ) {
     return "resposta_igual";
@@ -1996,7 +2003,9 @@ function FluxosPageContent() {
       source: conexao.no_origem_id,
       target: conexao.no_destino_id,
       sourceHandle:
-        tipoNoOrigem === TIPO_NO_CONSULTAR_ESTOQUE
+        ehNoClienteIntegracao(tipoNoOrigem)
+          ? saidaClienteIntegracaoPorValor(conexao.condicao_json?.valor)?.valor
+          : tipoNoOrigem === TIPO_NO_CONSULTAR_ESTOQUE
           ? saidaConsultaEstoquePorValor(conexao.condicao_json?.valor)?.valor
           : tipoNoOrigem === TIPO_NO_AGENDA_ESCOLHER_HORARIO
             ? saidaAgendaEscolherHorarioPorValor(
@@ -2126,11 +2135,15 @@ const onConnect = useCallback(
     const nodeDestino = nodes.find((node) => node.id === connection.target);
     const tipoOrigem = String(nodeOrigem?.data?.tipo_no || "");
 
+    const origemClienteIntegracao = ehNoClienteIntegracao(tipoOrigem);
     const origemConsultaEstoque =
       tipoOrigem === TIPO_NO_CONSULTAR_ESTOQUE;
     const origemAgendaEscolherHorario =
       tipoOrigem === TIPO_NO_AGENDA_ESCOLHER_HORARIO;
 
+    const saidaClienteIntegracao = origemClienteIntegracao
+      ? SAIDAS_CLIENTE_INTEGRACAO.find((saida)=>saida.valor===String(connection.sourceHandle||""))||null
+      : null;
     const saidaEstoque = origemConsultaEstoque
       ? SAIDAS_CONSULTA_ESTOQUE.find(
           (saida) =>
@@ -2143,16 +2156,18 @@ const onConnect = useCallback(
             saida.valor === String(connection.sourceHandle || "")
         ) || null
       : null;
-    const saidaFixa = saidaEstoque || saidaAgendaEscolherHorario;
+    const saidaFixa = saidaClienteIntegracao || saidaEstoque || saidaAgendaEscolherHorario;
 
     if (
-      (origemConsultaEstoque || origemAgendaEscolherHorario) &&
+      (origemClienteIntegracao || origemConsultaEstoque || origemAgendaEscolherHorario) &&
       !saidaFixa
     ) {
       setErro(
-        origemConsultaEstoque
-          ? "Escolha uma das saídas do bloco Consultar estoque."
-          : "Escolha uma das saídas do bloco Escolher horário."
+        origemClienteIntegracao
+          ? "Escolha uma das saídas Sucesso ou Falha."
+          : origemConsultaEstoque
+            ? "Escolha uma das saídas do bloco Consultar estoque."
+            : "Escolha uma das saídas do bloco Escolher horário."
       );
       return;
     }
@@ -4341,6 +4356,9 @@ async function alterarStatusFluxo(
         setErro(erroValidacao);
         return;
       }
+
+      const erroValidacaoCliente = validarNosClienteIntegracaoAntesDeAtivar(nodesValidacao, edgesValidacao);
+      if (erroValidacaoCliente) { setErro(erroValidacaoCliente); return; }
 
       const erroValidacaoEstoque =
         validarConsultasEstoqueAntesDeAtivar(
