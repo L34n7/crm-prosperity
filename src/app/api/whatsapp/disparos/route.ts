@@ -337,6 +337,7 @@ async function inserirItensCampanha(params: {
   usuarioId: string | null;
   destinatarios: DestinatarioEntrada[];
   telefonesQueConsomemLimite: Set<string>;
+  quantidadePrincipais?: number;
 }) {
   const nomesPorContatoId = new Map<string, string>();
   const contatoIds = Array.from(
@@ -398,14 +399,20 @@ async function inserirItensCampanha(params: {
       telefone_normalizado: telefoneNormalizado,
       nome_contato: contatoId ? nomesPorContatoId.get(contatoId) || null : null,
       variaveis,
-      status: "pendente",
+      status:
+        index < (params.quantidadePrincipais ?? params.destinatarios.length)
+          ? "pendente"
+          : "reserva",
       qstash_message_id: QSTASH_DISPARO_CHAIN_PENDING,
       consome_limite_meta:
+        index < (params.quantidadePrincipais ?? params.destinatarios.length) &&
         telefoneNormalizado.length >= 10 &&
         params.telefonesQueConsomemLimite.has(telefoneNormalizado),
       metadata_json: {
         ordem: index + 1,
         origem: "/api/whatsapp/disparos",
+        contato_reserva:
+          index >= (params.quantidadePrincipais ?? params.destinatarios.length),
       },
       created_at: new Date(ordemBaseMs + index).toISOString(),
       next_attempt_at: new Date(ordemBaseMs + index).toISOString(),
@@ -911,15 +918,12 @@ export async function POST(req: NextRequest) {
 
     const metadataContingencia = {
       contingencia_reserva_ativa: reservaAtiva && reservaDestinatarios.length > 0,
+      contingencia_modelo: reservaAtiva && reservaDestinatarios.length > 0
+        ? "fila_unica"
+        : "sem_reserva",
       contingencia_meta_quantidade_desejada: quantidadeDesejada || destinatarios.length,
       contingencia_meta_contatos_principais: destinatarios.length,
-      contingencia_reserva_contatos: reservaDestinatarios.map((item) => ({
-        contato_id: String(item.contato_id || "").trim() || null,
-        numero: chaveTelefone(item),
-        variaveis: Array.isArray(item.variaveis)
-          ? item.variaveis.slice(0, 6).map((valor) => String(valor ?? ""))
-          : [],
-      })),
+      contingencia_reserva_total: reservaDestinatarios.length,
       contingencia_reserva_cursor: 0,
       contingencia_expira_em: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
     };
@@ -1183,8 +1187,9 @@ export async function POST(req: NextRequest) {
           integracaoWhatsappId,
           templateId: template.id,
           usuarioId: usuario.id,
-          destinatarios,
+          destinatarios: todosDestinatarios,
           telefonesQueConsomemLimite: telefonesQueConsomemLimiteSet,
+          quantidadePrincipais: destinatarios.length,
         });
 
         const publicacaoQstash = await publicarItensDisparoQstash({
@@ -1260,6 +1265,7 @@ export async function POST(req: NextRequest) {
         console.info("[DISPAROS WHATSAPP PREPARACAO] Concluida", {
           campanha_id: campanha.id,
           total: destinatarios.length,
+          reservas_na_fila: reservaDestinatarios.length,
           itens_criados: itensCriados.length,
           qstash_publicados: publicacaoQstash.publicados || 0,
           duracao_ms: Date.now() - inicioPreparacao,

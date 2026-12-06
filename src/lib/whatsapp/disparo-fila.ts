@@ -1112,6 +1112,9 @@ async function sincronizarAgendamentosCampanha(campanhaId: string) {
 
 async function ativarReservasCampanha(campanhaId: string) {
   try {
+    // Campanhas novas já possuem as reservas no fim da própria fila. A RPC
+    // apenas promove o necessário e reserva capacidade Meta de forma atômica.
+    // Campanhas legadas continuam atendidas pela mesma função no PostgreSQL.
     const { data, error } = await supabaseAdmin.rpc(
       "ativar_contatos_reserva_disparo",
       { p_campanha_id: campanhaId }
@@ -1150,17 +1153,21 @@ export async function reconciliarCampanhaDisparo(campanhaId: string) {
   }
 
   let resumo = await recalcularCampanha(id);
-  // A maioria dos callbacks são confirmações de entrega/leitura. Evita
-  // disputar o lock de reservas quando não há falha nova para substituir.
-  if (resumo && Number(resumo.total_falhas || 0) > 0) {
+  // Para fila única, a meta é de envios bem-sucedidos. Uma falha abre
+  // espaço para promover o próximo contato reserva; callbacks tardios também
+  // conseguem reabrir a campanha dentro da janela de contingência.
+  if (resumo) {
     const { data: reserva, error } = await supabaseAdmin
       .from("whatsapp_disparo_campanhas")
-      .select("ativa:metadata_json->>contingencia_reserva_ativa,cursor:metadata_json->>contingencia_reserva_cursor")
+      .select("ativa:metadata_json->>contingencia_reserva_ativa,modelo:metadata_json->>contingencia_modelo,meta:metadata_json->>contingencia_meta_quantidade_desejada,cursor:metadata_json->>contingencia_reserva_cursor")
       .eq("id", id)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (reserva?.ativa === "true" &&
-        Number(resumo.total_falhas) > Number(reserva.cursor || 0)) {
+    const filaUnica = reserva?.modelo === "fila_unica";
+    const precisaReserva = filaUnica
+      ? reserva?.ativa === "true" && Number(resumo.total_enviados || 0) < Number(reserva.meta || 0)
+      : reserva?.ativa === "true" && Number(resumo.total_falhas || 0) > Number(reserva.cursor || 0);
+    if (precisaReserva) {
       const ativados = await ativarReservasCampanha(id);
       if (ativados > 0) resumo = await recalcularCampanha(id);
     }
@@ -2124,12 +2131,11 @@ async function processarItemDisparo(item: DisparoItemRow) {
       erroCodigoMeta: resultado.erroCodigoMeta,
       erroMensagem: resultado.erro,
     });
-    // Uma falha definitiva de destinatário libera a próxima reserva,
-    // somente se houver vaga Meta e sem aumentar o alvo da campanha.
-    if ([131026, 130472, 131049].includes(Number(resultado.erroCodigoMeta))) {
-      const ativados = await ativarReservasCampanha(campanha.id);
-      if (ativados > 0) await recalcularCampanha(campanha.id);
-    }
+    // Na fila única qualquer falha abre uma vaga para buscar outro contato,
+    // desde que a campanha permaneça ativa e exista capacidade Meta.
+    // A função SQL preserva o comportamento seletivo das campanhas legadas.
+    const ativados = await ativarReservasCampanha(campanha.id);
+    if (ativados > 0) await recalcularCampanha(campanha.id);
   }
 
   return { status: resultado.ok ? "enviado" as const : "falha" as const };

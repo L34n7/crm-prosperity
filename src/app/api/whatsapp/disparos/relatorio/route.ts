@@ -423,7 +423,9 @@ async function carregarCampanhaParaRelatorioAcumulado(
   }
 
   const linhas = Array.isArray(linhasData)
-    ? (linhasData as LinhaRelatorio[])
+    ? (linhasData as LinhaRelatorio[]).filter(
+        (linha) => String(linha.status_disparo || "").toLowerCase() !== "reserva"
+      )
     : [];
 
   const { data: itensErroData, error: itensErroError } = await supabaseAdmin
@@ -623,7 +625,9 @@ export async function GET(req: NextRequest) {
     }
 
     const linhas = Array.isArray(linhasData)
-      ? (linhasData as LinhaRelatorio[])
+      ? (linhasData as LinhaRelatorio[]).filter(
+          (linha) => String(linha.status_disparo || "").toLowerCase() !== "reserva"
+        )
       : [];
 
     const { data: itensErroData, error: itensErroError } = await supabaseAdmin
