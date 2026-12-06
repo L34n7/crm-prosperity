@@ -46,6 +46,64 @@ export async function filaDisparosDisponivel() {
   return data === true;
 }
 
+type ControleAdaptativoDisparo = {
+  nivel: "normal" | "moderado" | "reduzido" | "protecao";
+  nivel_numero: number;
+  atraso_segundos: number;
+  backlog_status: number;
+  idade_mais_antigo_segundos: number;
+  medido_em: string | null;
+};
+
+async function obterControleAdaptativoDisparo(): Promise<ControleAdaptativoDisparo> {
+  const fallback: ControleAdaptativoDisparo = {
+    nivel: "normal",
+    nivel_numero: 0,
+    atraso_segundos: 0,
+    backlog_status: 0,
+    idade_mais_antigo_segundos: 0,
+    medido_em: null,
+  };
+
+  try {
+    const { data, error } = await supabaseAdmin.rpc(
+      "whatsapp_disparo_controle_adaptativo"
+    );
+
+    if (error) {
+      console.warn("[WHATSAPP DISPARO] Telemetria adaptativa indisponivel:", error.message);
+      return fallback;
+    }
+
+    const resultado =
+      data && typeof data === "object" && !Array.isArray(data)
+        ? (data as Record<string, unknown>)
+        : {};
+
+    return {
+      nivel: ["normal", "moderado", "reduzido", "protecao"].includes(
+        String(resultado.nivel || "")
+      )
+        ? (String(resultado.nivel) as ControleAdaptativoDisparo["nivel"])
+        : "normal",
+      nivel_numero: Number(resultado.nivel_numero || 0),
+      atraso_segundos: Math.max(0, Number(resultado.atraso_segundos || 0)),
+      backlog_status: Math.max(0, Number(resultado.backlog_status || 0)),
+      idade_mais_antigo_segundos: Math.max(
+        0,
+        Number(resultado.idade_mais_antigo_segundos || 0)
+      ),
+      medido_em: resultado.medido_em ? String(resultado.medido_em) : null,
+    };
+  } catch (error) {
+    console.warn(
+      "[WHATSAPP DISPARO] Falha ao consultar controle adaptativo; mantendo velocidade base:",
+      error
+    );
+    return fallback;
+  }
+}
+
 function erroBancoDisparo(erro: string) {
   return /statement timeout|connection timeout|connection terminated|current transaction is aborted|deadlock detected|too many connections|57014|53300|08006|fetch failed/i.test(erro);
 }
@@ -661,10 +719,12 @@ export async function publicarItensDisparoQstash(params: {
     };
   }
 
+  const controleAdaptativo = await obterControleAdaptativoDisparo();
   const publicacao = await publicarItemDisparoQstash({
     item: primeiroItem,
     campanhaId: params.campanhaId,
     flowControlKey,
+    delaySegundos: controleAdaptativo.atraso_segundos,
   });
 
   if (publicacao.ok) {
@@ -770,6 +830,7 @@ async function publicarProximoItemCampanhaQstash(params: {
     return false;
   }
 
+  const controleAdaptativo = await obterControleAdaptativoDisparo();
   const publicacao = await publicarItemDisparoQstash({
     item: {
       id: String(proximo.id),
@@ -778,6 +839,7 @@ async function publicarProximoItemCampanhaQstash(params: {
     },
     campanhaId: params.campanhaId,
     flowControlKey,
+    delaySegundos: controleAdaptativo.atraso_segundos,
   });
 
   if (!publicacao.ok) {
