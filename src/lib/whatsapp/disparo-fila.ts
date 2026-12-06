@@ -1074,6 +1074,7 @@ async function pausarFlowControlIntegracaoQstash(integracaoWhatsappId: string) {
   }
 }
 
+// Projeta os contadores incrementais do Postgres; a RPC só reconta na conclusão.
 async function recalcularCampanha(campanhaId: string) {
   const { data, error } = await supabaseAdmin.rpc(
     "recalcular_whatsapp_disparo_campanha",
@@ -2126,8 +2127,8 @@ async function processarItemDisparo(item: DisparoItemRow) {
     // Uma falha definitiva de destinatário libera a próxima reserva,
     // somente se houver vaga Meta e sem aumentar o alvo da campanha.
     if ([131026, 130472, 131049].includes(Number(resultado.erroCodigoMeta))) {
-      await ativarReservasCampanha(campanha.id);
-      await recalcularCampanha(campanha.id);
+      const ativados = await ativarReservasCampanha(campanha.id);
+      if (ativados > 0) await recalcularCampanha(campanha.id);
     }
   }
 
@@ -2514,6 +2515,12 @@ export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido:
   // um timeout durante a verificação não perde a próxima oportunidade.
   const agendado = await agendarMonitoramentoCampanhaDisparo(campanha);
   if (!agendado) return { ok: true, ativo: false, recuperado: false };
+  // Repara uma projeção que não foi publicada após a última alteração de item.
+  const resumo = await recalcularCampanha(campanha.id);
+  if (resumo?.status === "concluida") {
+    await sincronizarAgendamentosCampanha(campanha.id);
+    return { ok: true, ativo: false, recuperado: false };
+  }
   const recuperado = await recuperarEncadeamentoCampanhaDisparo(campanha);
   return { ok: true, ativo: true, recuperado };
 }
