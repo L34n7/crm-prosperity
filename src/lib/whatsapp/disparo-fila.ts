@@ -119,6 +119,7 @@ type WebhookStatusUpdateParams = {
   erroCodigoMeta?: number | null;
   rawStatus?: unknown;
   reconciliarCampanha?: boolean;
+  itemPrecarregado?: Record<string, any> | null;
 };
 
 function normalizarInteiro(
@@ -2690,6 +2691,7 @@ export async function atualizarItemDisparoPeloWebhook({
   erroCodigoMeta,
   rawStatus,
   reconciliarCampanha = true,
+  itemPrecarregado,
 }: WebhookStatusUpdateParams) {
   const mensagemExternaId = String(messageId || "").trim();
 
@@ -2697,25 +2699,29 @@ export async function atualizarItemDisparoPeloWebhook({
     return { found: false, updated: false, reason: "message_id_ausente" };
   }
 
-  const { data: item, error } = await supabaseAdmin
-    .from("whatsapp_disparo_itens")
-    .select(
-      "id, campanha_id, empresa_id, integracao_whatsapp_id, template_id, contato_id, numero, telefone_normalizado, status, metadata_json"
-    )
-    .eq("message_id", mensagemExternaId)
-    .maybeSingle();
-
-  if (error || !item) {
-    return {
-      found: false,
-      updated: false,
-      reason: error?.message || "item_nao_encontrado",
-    };
+  let item: any = itemPrecarregado ?? null;
+  if (itemPrecarregado === undefined) {
+    const { data, error } = await supabaseAdmin.from("whatsapp_disparo_itens")
+      .select("id, campanha_id, empresa_id, integracao_whatsapp_id, template_id, contato_id, numero, telefone_normalizado, status, metadata_json")
+      .eq("message_id", mensagemExternaId).maybeSingle();
+    if (error) return { found: false, updated: false, reason: error.message };
+    item = data;
   }
+  if (!item) return { found: false, updated: false, reason: "item_nao_encontrado" };
 
   const metadataAtual = objeto(item.metadata_json);
   const agora = new Date().toISOString();
   const falhou = statusNormalizado === "falha";
+
+  // O worker já marca o item como enviado quando a Meta aceita o envio.
+  // delivered/read não mudam o resultado comercial do item e não precisam
+  // reescrever a mesma linha (nem disparar novamente os triggers de contador).
+  if (!falhou && item.status === "enviado") {
+    return { found: true, updated: false, itemId: item.id, campanhaId: String(item.campanha_id), status: "enviado", reason: "item_ja_enviado" };
+  }
+  if (falhou && item.status === "falha" && Number(item.erro_codigo_meta || 0) === Number(erroCodigoMeta || 0)) {
+    return { found: true, updated: false, itemId: item.id, campanhaId: String(item.campanha_id), status: "falha", reason: "falha_ja_registrada" };
+  }
 
   const { error: updateError } = await supabaseAdmin
     .from("whatsapp_disparo_itens")

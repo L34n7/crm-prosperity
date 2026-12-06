@@ -19,6 +19,7 @@ type UpdateMessageStatusParams = {
   status: "enviada" | "entregue" | "lida" | "falha";
   timestamp?: string | null;
   metadata?: Record<string, unknown> | null;
+  mensagemAtualPrecarregada?: MensagemStatusRow | null;
 };
 
 type MensagemStatusRow = {
@@ -504,23 +505,20 @@ export async function updateWhatsAppMessageStatus({
   status,
   timestamp = null,
   metadata = null,
+  mensagemAtualPrecarregada,
 }: UpdateMessageStatusParams) {
   if (!mensagemExternaId) {
     throw new Error("mensagemExternaId é obrigatório");
   }
 
   const codigoErroMeta = extrairCodigoErroMeta(metadata);
-  const { data: mensagemAtual, error: findError } = await supabaseAdmin
-    .from("mensagens")
-    .select(
-      "id, empresa_id, conversa_id, status_envio, metadata_json, created_at, pricing_moeda, pricing_tarifa_unitaria, pricing_custo_usd, pricing_custo_brl, pricing_rate_card_id"
-    )
-    .eq("mensagem_externa_id", mensagemExternaId)
-    .limit(1)
-    .maybeSingle();
-
-  if (findError) {
-    throw new Error(`Erro ao localizar mensagem: ${findError.message}`);
+  let mensagemAtual: MensagemStatusRow | null = mensagemAtualPrecarregada ?? null;
+  if (mensagemAtualPrecarregada === undefined) {
+    const { data, error: findError } = await supabaseAdmin.from("mensagens")
+      .select("id, empresa_id, conversa_id, status_envio, metadata_json, created_at, pricing_moeda, pricing_tarifa_unitaria, pricing_custo_usd, pricing_custo_brl, pricing_rate_card_id")
+      .eq("mensagem_externa_id", mensagemExternaId).limit(1).maybeSingle();
+    if (findError) throw new Error(`Erro ao localizar mensagem: ${findError.message}`);
+    mensagemAtual = data as MensagemStatusRow | null;
   }
 
   if (!mensagemAtual) {

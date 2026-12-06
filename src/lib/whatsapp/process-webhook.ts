@@ -274,7 +274,8 @@ type PricingRealizadoWebhook = {
 
 async function atualizarLogDisparoPeloWebhook(
   statusItem: any,
-  pricing?: PricingRealizadoWebhook | null
+  pricing?: PricingRealizadoWebhook | null,
+  preloaded?: { log?: any | null; item?: any | null }
 ) {
   const mensagemExternaId = String(
     statusItem?.mensagemExternaId || ""
@@ -329,16 +330,12 @@ async function atualizarLogDisparoPeloWebhook(
     };
   }
 
-  const { data: logDisparo, error: erroBusca } = await supabaseAdmin
-    .from("whatsapp_disparos_logs")
-    .select("id, status, erro, metadata_json")
-    .eq("message_id", mensagemExternaId)
-    .maybeSingle();
-
-  if (erroBusca) {
-    throw new Error(
-      `Erro ao buscar log do disparo pelo message_id: ${erroBusca.message}`
-    );
+  let logDisparo: any = preloaded?.log ?? null;
+  if (preloaded?.log === undefined) {
+    const { data, error: erroBusca } = await supabaseAdmin.from("whatsapp_disparos_logs")
+      .select("id, status, erro, metadata_json").eq("message_id", mensagemExternaId).maybeSingle();
+    if (erroBusca) throw new Error(`Erro ao buscar log do disparo pelo message_id: ${erroBusca.message}`);
+    logDisparo = data;
   }
 
   if (!logDisparo) {
@@ -431,6 +428,7 @@ async function atualizarLogDisparoPeloWebhook(
       erroCodigoMeta: erroMeta?.codigo ?? null,
       rawStatus: statusItem?.rawStatus || null,
       reconciliarCampanha: false,
+      itemPrecarregado: preloaded?.item,
     });
 
     campanhaId =
@@ -453,6 +451,18 @@ async function atualizarLogDisparoPeloWebhook(
   };
 }
 
+type WebhookStatusBatchContext = { mensagens: Map<string, any>; logs: Map<string, any>; itens: Map<string, any> };
+function chaveStatusWebhook(item: any) { return [String(item?.mensagemExternaId || "").trim(), String(item?.status || item?.rawStatus?.status || "").toLowerCase(), String(item?.timestamp || item?.rawStatus?.timestamp || "")].join("|"); }
+function deduplicarStatusesWebhook(statuses: any[]) { const vistos=new Set<string>(); return statuses.filter((item)=>{const chave=chaveStatusWebhook(item);if(!chave||vistos.has(chave))return false;vistos.add(chave);return true;}); }
+async function carregarContextoStatusesWebhook(statuses: any[]): Promise<WebhookStatusBatchContext | null> {
+  const ids=[...new Set(statuses.map((item)=>String(item?.mensagemExternaId||"").trim()).filter(Boolean))]; if(ids.length===0)return {mensagens:new Map(),logs:new Map(),itens:new Map()};
+  const {data,error}=await supabaseAdmin.rpc("carregar_contexto_whatsapp_status_webhook",{p_message_ids:ids});
+  if(error){console.warn("[WEBHOOK WHATSAPP] Pré-carga em lote indisponível; usando fallback individual:",error.message);return null;}
+  const payload=data&&typeof data==="object"&&!Array.isArray(data)?data as Record<string,any>:{};
+  const mapear=(rows:any[],key:string)=>new Map(rows.map((row)=>[String(row?.[key]||""),row]));
+  return {mensagens:mapear(Array.isArray(payload.mensagens)?payload.mensagens:[],"mensagem_externa_id"),logs:mapear(Array.isArray(payload.logs)?payload.logs:[],"message_id"),itens:mapear(Array.isArray(payload.itens)?payload.itens:[],"message_id")};
+}
+
 export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
   const inicioProcessamentoWebhook = Date.now();
   if (body.object !== "whatsapp_business_account") {
@@ -460,7 +470,8 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
   }
 
   const incomingMessages = extractIncomingMessages(body);
-  const incomingStatuses = extractMessageStatuses(body);
+  const incomingStatusesExtraidos = extractMessageStatuses(body);
+  const incomingStatuses = deduplicarStatusesWebhook(incomingStatusesExtraidos);
   const templateStatusUpdates = extractTemplateStatusUpdates(body);
   const templateCategoryUpdates = extractTemplateCategoryUpdates(body);
   const coexistenceItems = countCoexistenceWebhookItems(body);
@@ -489,6 +500,8 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
 
   const processedResults: Array<Record<string, unknown>> = [];
   const recebimentoSuspensoPorEmpresa = new Map<string, boolean>();
+  const contextoStatus = await carregarContextoStatusesWebhook(incomingStatuses);
+  const integracoesStatus = new Map<string, Awaited<ReturnType<typeof findWhatsAppIntegrationByPhoneNumberId>>>();
   const campanhasParaReconciliar = new Set<string>();
   let optOutCriticalError: OptOutCriticalError | null = null;
 
@@ -524,6 +537,9 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
           error_message: statusItem.errorMessage,
           raw_status: statusItem.rawStatus,
         },
+        mensagemAtualPrecarregada: contextoStatus
+          ? (contextoStatus.mensagens.get(statusItem.mensagemExternaId) ?? null)
+          : undefined,
       });
 
       let resultadoLogDisparo: {
@@ -542,7 +558,11 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
         resultadoLogDisparo =
           await atualizarLogDisparoPeloWebhook(
             statusItem,
-            "pricing" in updateResult ? updateResult.pricing : null
+            "pricing" in updateResult ? updateResult.pricing : null,
+            contextoStatus ? {
+              log: contextoStatus.logs.get(statusItem.mensagemExternaId) ?? null,
+              item: contextoStatus.itens.get(statusItem.mensagemExternaId) ?? null,
+            } : undefined
           );
 
         const campanhaId = String(
@@ -577,9 +597,12 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
       }
 
       try {
-        const integration = await findWhatsAppIntegrationByPhoneNumberId(
-          statusItem.phoneNumberId
-        );
+        const phoneNumberId = String(statusItem.phoneNumberId || "");
+        let integration = integracoesStatus.get(phoneNumberId);
+        if (integration === undefined) {
+          integration = await findWhatsAppIntegrationByPhoneNumberId(phoneNumberId);
+          integracoesStatus.set(phoneNumberId, integration);
+        }
 
         if (integration) {
           const avaliacaoService = await registrarPricingStatusEventoMeta({
