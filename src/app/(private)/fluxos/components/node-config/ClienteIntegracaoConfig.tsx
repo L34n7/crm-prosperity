@@ -38,14 +38,29 @@ export default function ClienteIntegracaoConfig({
       <input className={styles.input} value={tituloExternoId} onChange={e=>onTituloExternoIdChange(e.target.value)} placeholder="{{cliente_titulo_id}}" />
       <span className={styles.help}>Use o ID retornado por Consultar cliente. Padrão recomendado: {"{{cliente_titulo_id}}"}.</span>
     </label>}
-    <div style={{border:"1px dashed #86efac",borderRadius:14,padding:14,display:"grid",gap:10}}>
+    <div className={styles.outputs}>
       <strong>Conexões necessárias</strong>
-      <span className={styles.help}>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente.</span>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-        <span style={{padding:10,borderRadius:10,background:"rgba(148,163,184,.12)"}}><strong>Sucesso</strong><br/><code>sucesso</code></span>
-        <span style={{padding:10,borderRadius:10,background:"rgba(148,163,184,.12)"}}><strong>Falha</strong><br/><code>falha</code></span>
+      <small>
+        Arraste cada saída do bloco até o próximo passo. O ID da resposta é
+        configurado automaticamente pela própria saída e não precisa ser digitado.
+      </small>
+      <div className={styles.outputGrid}>
+        <span>
+          <strong>Sucesso</strong>
+          <br />
+          <code>sucesso</code>
+        </span>
+        <span>
+          <strong>Falha</strong>
+          <br />
+          <code>falha</code>
+        </span>
       </div>
-      <span className={styles.help}>{cobranca?"Sucesso → cobrança gerada; Falha → tratar indisponibilidade, tentar novamente ou transferir.":"Sucesso → usar as variáveis do cliente; Falha → solicitar/corrigir o documento, tentar novamente ou transferir."}</span>
+      <small>
+        {cobranca
+          ? "Recomendação: Sucesso → continuar com os dados da cobrança; Falha → informar a indisponibilidade, fazer nova tentativa ou encaminhar para atendimento."
+          : "Recomendação: Sucesso → continuar usando os dados do cliente; Falha → solicitar ou corrigir o CPF/CNPJ, fazer nova tentativa ou encaminhar para atendimento."}
+      </small>
     </div>
     <div className={styles.help}>
       {cobranca
