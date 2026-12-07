@@ -117,6 +117,12 @@ function calcularBodyHash(body: WhatsAppWebhookBody) {
     .digest("hex");
 }
 
+function metadataObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 function erroParaTexto(error: unknown) {
   if (error instanceof Error) return error.message;
   return "Erro desconhecido";
@@ -142,7 +148,7 @@ export function classificarCargaWebhookWhatsapp(params: {
 function getWebhookFlowControl(classe: ClasseCargaWebhookWhatsapp) {
   const ambiente = process.env.VERCEL_ENV || "production";
   if (classe === "bulk") {
-    return { key: `whatsapp-webhooks-bulk-${ambiente}`, rate: 4, period: 1, parallelism: 2 };
+    return { key: `whatsapp-webhooks-bulk-${ambiente}`, rate: 10, period: 1, parallelism: 4 };
   }
   if (classe === "realtime") {
     return { key: `whatsapp-webhooks-realtime-${ambiente}`, rate: 10, period: 1, parallelism: 5 };
