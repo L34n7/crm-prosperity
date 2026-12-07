@@ -3,6 +3,7 @@ export const INTERVALO_RECUPERACAO_DISPARO_MS = 5 * 60 * 1000;
 type ItemRecuperacao = {
   status: string;
   tentativas: number;
+  max_tentativas: number;
   message_id: string | null;
   qstash_message_id: string | null;
   qstash_publicado_at: string | null;
@@ -14,11 +15,11 @@ export function deveRecuperarEncadeamentoDisparo(
   item: ItemRecuperacao,
   agora: number
 ) {
-  // Somente itens que nunca chegaram ao envio. Retentativas com resultado
-  // incerto continuam sob a política normal do worker.
+  // Recupera apenas itens sem resultado externo persistido. Tentativas anteriores
+  // são elegíveis quando o lock órfão já foi devolvido a pendente pelo watchdog.
   if (
     item.status !== "pendente" ||
-    item.tentativas !== 0 ||
+    item.tentativas >= item.max_tentativas ||
     item.message_id ||
     !item.qstash_message_id
   ) return false;

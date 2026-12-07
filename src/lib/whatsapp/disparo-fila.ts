@@ -2499,12 +2499,58 @@ async function garantirMonitoramentoCampanhaDisparo(campanhaId: string) {
   }
 }
 
-// Recupera somente a cabeça que nunca foi enviada. A reivindicação atômica
-// e os controles de envio existentes continuam sendo a autoridade final.
+const LOCK_ORFAO_DISPARO_MS = 5 * 60 * 1000;
+
+async function liberarLocksOrfaosCampanhaDisparo(campanhaId: string) {
+  const limite = new Date(Date.now() - LOCK_ORFAO_DISPARO_MS).toISOString();
+  const { data: candidatos, error } = await supabaseAdmin
+    .from("whatsapp_disparo_itens")
+    .select("id,locked_at,tentativas,max_tentativas")
+    .eq("campanha_id", campanhaId)
+    .eq("status", "processando")
+    .is("message_id", null)
+    .lt("locked_at", limite)
+    .limit(10);
+  if (error) throw new Error(error.message);
+  if (!candidatos?.length) return 0;
+
+  const ids = candidatos.map((item) => String(item.id));
+  const { data: logs, error: erroLogs } = await supabaseAdmin
+    .from("whatsapp_disparos_logs")
+    .select("item_disparo_id")
+    .in("item_disparo_id", ids);
+  if (erroLogs) throw new Error(erroLogs.message);
+  const comResultado = new Set((logs || []).map((log) => String(log.item_disparo_id)));
+  let liberados = 0;
+
+  for (const item of candidatos) {
+    if (comResultado.has(String(item.id)) || Number(item.tentativas) >= Number(item.max_tentativas)) continue;
+    let update = supabaseAdmin
+      .from("whatsapp_disparo_itens")
+      .update({
+        status: "pendente",
+        locked_at: null,
+        next_attempt_at: new Date().toISOString(),
+        erro: "Lock órfão recuperado automaticamente pelo watchdog.",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", item.id)
+      .eq("status", "processando")
+      .is("message_id", null);
+    update = item.locked_at ? update.eq("locked_at", item.locked_at) : update.is("locked_at", null);
+    const { data: liberado, error: erroLiberacao } = await update.select("id").maybeSingle();
+    if (erroLiberacao) throw new Error(erroLiberacao.message);
+    if (liberado) liberados++;
+  }
+  return liberados;
+}
+
+// Recupera a cabeça que perdeu o worker/QStash sem resultado externo persistido.
+// A reivindicação atômica e os controles de envio existentes continuam sendo a autoridade final.
 async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitoramentoDisparo) {
   const { data: item, error: erroItem } = await supabaseAdmin
     .from("whatsapp_disparo_itens")
-    .select("id,campanha_id,integracao_whatsapp_id,status,tentativas,message_id,qstash_message_id,qstash_publicado_at,next_attempt_at,created_at")
+    .select("id,campanha_id,integracao_whatsapp_id,status,tentativas,max_tentativas,message_id,qstash_message_id,qstash_publicado_at,next_attempt_at,created_at")
     .eq("campanha_id", campanha.id)
     .eq("status", "pendente")
     .order("created_at", { ascending: true })
@@ -2529,7 +2575,8 @@ async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitorame
     .select("id")
     .eq("id", item.id)
     .eq("status", "pendente")
-    .eq("tentativas", 0)
+    .eq("tentativas", item.tentativas)
+    .lt("tentativas", item.max_tentativas)
     .is("message_id", null)
     .eq("qstash_message_id", item.qstash_message_id)
     .maybeSingle();
@@ -2584,6 +2631,10 @@ export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido:
   // um timeout durante a verificação não perde a próxima oportunidade.
   const agendado = await agendarMonitoramentoCampanhaDisparo(campanha);
   if (!agendado) return { ok: true, ativo: false, recuperado: false };
+  // Antes de olhar a cabeça da fila, devolve locks órfãos sem qualquer
+  // evidência de envio externo. Workers vivos nunca entram aqui (janela de 5 min).
+  await liberarLocksOrfaosCampanhaDisparo(campanha.id);
+
   // Repara uma projeção que não foi publicada após a última alteração de item.
   const resumo = await recalcularCampanha(campanha.id);
   if (resumo?.status === "concluida") {
