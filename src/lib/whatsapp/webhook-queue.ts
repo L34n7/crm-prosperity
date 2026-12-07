@@ -127,13 +127,32 @@ function getQstashWorkerUrl() {
   return String(process.env.QSTASH_WORKER_URL || "").trim();
 }
 
-function getWebhookFlowControlKey() {
-  return `whatsapp-webhooks-${process.env.VERCEL_ENV || "production"}`;
+export type ClasseCargaWebhookWhatsapp = "realtime" | "normal" | "bulk";
+
+export function classificarCargaWebhookWhatsapp(params: {
+  incomingMessages?: number;
+  incomingStatuses?: number;
+  coexistenceTotal?: number;
+}): ClasseCargaWebhookWhatsapp {
+  if (Number(params.incomingMessages || 0) > 0) return "realtime";
+  if (Number(params.incomingStatuses || 0) > 0) return "bulk";
+  return "normal";
+}
+
+function getWebhookFlowControl(classe: ClasseCargaWebhookWhatsapp) {
+  const ambiente = process.env.VERCEL_ENV || "production";
+  if (classe === "bulk") {
+    return { key: `whatsapp-webhooks-bulk-${ambiente}`, rate: 4, period: 1, parallelism: 2 };
+  }
+  if (classe === "realtime") {
+    return { key: `whatsapp-webhooks-realtime-${ambiente}`, rate: 10, period: 1, parallelism: 5 };
+  }
+  return { key: `whatsapp-webhooks-normal-${ambiente}`, rate: 6, period: 1, parallelism: 3 };
 }
 
 export async function publicarWebhookWhatsappQstash(
   eventoId: string,
-  opcoes: { recuperacao?: boolean } = {}
+  opcoes: { recuperacao?: boolean; classe?: ClasseCargaWebhookWhatsapp } = {}
 ) {
   const id = String(eventoId || "").trim();
   const url = getQstashWorkerUrl();
@@ -151,6 +170,7 @@ export async function publicarWebhookWhatsappQstash(
   }
 
   const recuperacao = opcoes.recuperacao === true;
+  const classe = opcoes.classe || "normal";
 
   try {
     const result = await qstash.publishJSON({
@@ -161,15 +181,10 @@ export async function publicarWebhookWhatsappQstash(
       deduplicationId: recuperacao
         ? `whatsapp-webhook-recovery-${id}`
         : `whatsapp-webhook-${id}`,
-      flowControl: {
-        key: getWebhookFlowControlKey(),
-        rate: 10,
-        period: 1,
-        parallelism: 5,
-      },
+      flowControl: getWebhookFlowControl(classe),
       label: recuperacao
-        ? "whatsapp-webhook-recovery"
-        : "whatsapp-webhook",
+        ? `whatsapp-webhook-${classe}-recovery`
+        : `whatsapp-webhook-${classe}`,
     });
 
     return {
@@ -586,7 +601,7 @@ export async function republicarFilaWebhooksWhatsapp(
     ).toISOString();
     const { data: eventos, error } = await supabaseAdmin
       .from("whatsapp_webhook_eventos")
-      .select("id")
+.select("id,metadata_json")
       .in("status", ["pendente", "erro"])
       .lt("tentativas", maxTentativas)
       .lt("updated_at", antesDe)
@@ -605,8 +620,15 @@ export async function republicarFilaWebhooksWhatsapp(
     let falhas = 0;
 
     for (const evento of eventos || []) {
+      const metadata = metadataObject(evento.metadata_json);
+      const classe = classificarCargaWebhookWhatsapp({
+        incomingMessages: Number(metadata.incoming_messages || 0),
+        incomingStatuses: Number(metadata.incoming_statuses || 0),
+        coexistenceTotal: Number(metadata.coexistence_total || 0),
+      });
       const result = await publicarWebhookWhatsappQstash(evento.id, {
         recuperacao: true,
+        classe,
       });
 
       if (result.ok) {

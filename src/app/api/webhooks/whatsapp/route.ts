@@ -259,7 +259,14 @@ export async function POST(req: NextRequest) {
         possuiStatuses || possuiCoexistenciaPesada || loteMensagens;
 
       if (deveUsarQstash) {
-        const publicacao = await publicarWebhookWhatsappQstash(eventoId);
+        const classeCarga = incomingMessages.length > 0
+          ? "realtime"
+          : possuiStatuses
+            ? "bulk"
+            : "normal";
+        const publicacao = await publicarWebhookWhatsappQstash(eventoId, {
+          classe: classeCarga,
+        });
 
         if (publicacao.ok) {
           logOperacional("[QSTASH] Evento publicado com controle de fluxo", {
@@ -267,6 +274,7 @@ export async function POST(req: NextRequest) {
             incomingMessages: incomingMessages.length,
             incomingStatuses: incomingStatuses.length,
             coexistenceItems: coexistenceItems.total,
+            classeCarga,
           });
         } else {
           // O evento já está persistido como pendente. Não fazemos fallback
