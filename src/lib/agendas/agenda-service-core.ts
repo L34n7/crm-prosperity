@@ -321,28 +321,16 @@ function interpretarDataNumerica(
     const dia = Number(dataSemAno[1]);
     const mes = Number(dataSemAno[2]);
 
-    if (
-      dia >= 1 &&
-      dia <= 31 &&
-      mes >= 1 &&
-      mes <= 12 &&
-      dataRealValida(hojeLocal.year, mes, dia)
-    ) {
-      const data = { year: hojeLocal.year, month: mes, day: dia };
-
-      if (compararYmd(data, hojeLocal) < 0) {
-        return {
-          data: null,
-          data_invalida_motivo: "data_passada_sem_ano" as const,
-          data_informada: dataLabelDiaMes(dia, mes),
-          data_sugestao_ano: dataLabelCompleta(dia, mes, hojeLocal.year + 1),
-        };
+    if (dia >= 1 && dia <= 31 && mes >= 1 && mes <= 12) {
+      // Sem ano explícito, selecione a próxima ocorrência válida.
+      // Também cobre 29/02 em ano não bissexto sem sugerir data impossível.
+      for (let ano = hojeLocal.year; ano <= hojeLocal.year + 8; ano++) {
+        if (!dataRealValida(ano, mes, dia)) continue;
+        const data = { year: ano, month: mes, day: dia };
+        if (compararYmd(data, hojeLocal) >= 0) {
+          return { ...semData, data: ymdKey(data) };
+        }
       }
-
-      return {
-        ...semData,
-        data: ymdKey(data),
-      };
     }
   }
 
