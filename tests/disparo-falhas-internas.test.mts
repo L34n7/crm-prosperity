@@ -28,3 +28,16 @@ test("não classifica outras falhas como ausência de variáveis", () => {
   assert.equal(diagnosticarFalhaInternaDisparo("Numero invalido."), null);
   assert.equal(diagnosticarFalhaInternaDisparo(null), null);
 });
+
+
+test("consolida transação abortada como falha interna de processamento", () => {
+  const diagnostico = diagnosticarFalhaInternaDisparo("Erro ao buscar conversa existente: current transaction is aborted, commands ignored until end of transaction block");
+  assert.equal(diagnostico?.nome, "Falha interna de processamento");
+  assert.match(diagnostico?.significado || "", /falha interna/i);
+});
+
+test("classifica statement timeout como falha interna de processamento", () => {
+  const diagnostico = diagnosticarFalhaInternaDisparo("Erro ao registrar log do disparo: canceling statement due to statement timeout");
+  assert.equal(diagnostico?.nome, "Falha interna de processamento");
+  assert.match(diagnostico?.resumo || "", /tempo limite/i);
+});

@@ -1802,14 +1802,18 @@ function agruparFalhasCampanhaHistorico(c: CampanhaHistoricoFiltro): FalhaAgrupa
     if (!Number.isFinite(quantidade) || !quantidade) continue;
     const detalhe = String(item.erro || "").trim();
     const codigo = identificarCodigoErroMetaWhatsApp(item.erro_codigo_meta, detalhe);
-    const chave = codigo ? `codigo:${codigo}` : `texto:${detalhe.toLowerCase() || "desconhecido"}`;
+    const falhaInterna = codigo ? null : diagnosticarFalhaInternaDisparo(detalhe);
+    const chave = codigo
+      ? `codigo:${codigo}`
+      : falhaInterna
+        ? `interna:${falhaInterna.nome.toLocaleLowerCase("pt-BR")}`
+        : "sem-codigo:nao-classificada";
     const existente = grupos.get(chave);
     if (existente) {
       existente.quantidade += quantidade;
       continue;
     }
     const descricao = descreverErroMetaWhatsApp(codigo, detalhe);
-    const falhaInterna = codigo ? null : diagnosticarFalhaInternaDisparo(detalhe);
     grupos.set(chave, {
       chave, codigo, quantidade,
       nome: falhaInterna?.nome || (codigo ? descricao.nome : "Falha não classificada"),

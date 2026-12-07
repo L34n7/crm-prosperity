@@ -17,7 +17,25 @@ export function diagnosticarFalhaInternaDisparo(
     /^Template agendado com vari[aá]veis obrigat[oó]rias sem valor:\s*(.+)$/i
   );
 
-  if (!falhaVariaveis) return null;
+  if (!falhaVariaveis) {
+    if (/current transaction is aborted|commands ignored until end of transaction block/i.test(texto)) {
+      return {
+        nome: "Falha interna de processamento",
+        resumo: "Uma operação interna do banco foi abortada durante o processamento do disparo.",
+        significado: "O CRM encontrou uma transação de banco já abortada e as operações seguintes desse processamento foram recusadas. É uma falha interna do sistema, não uma rejeição da Meta nem um problema do contato.",
+        acao: "Não é necessário revisar o telefone do contato por esta falha. O detalhe técnico original permanece disponível para diagnóstico da equipe.",
+      };
+    }
+    if (/canceling statement due to statement timeout|statement timeout/i.test(texto)) {
+      return {
+        nome: "Falha interna de processamento",
+        resumo: "Uma operação interna excedeu o tempo limite durante o processamento do disparo.",
+        significado: "O CRM interrompeu uma operação de banco que ultrapassou o tempo permitido. É uma falha interna do sistema, não uma rejeição da Meta.",
+        acao: "Não é necessário revisar o telefone do contato por esta falha. Consulte o detalhe técnico para identificar a etapa que excedeu o limite.",
+      };
+    }
+    return null;
+  }
 
   const componentes = Array.from(
     falhaVariaveis[1].matchAll(
