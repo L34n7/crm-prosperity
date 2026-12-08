@@ -95,6 +95,26 @@ export const SGP_SISTEMA_MAPEADO:SistemaIntegracaoMapeado={
       {chave:"cliente.documento",api_path:"cpfCnpj",nome:"CPF/CNPJ",descricao:"Documento usado para localizar e vincular o cliente.",tipo:"text",disponivel_como_variavel:true},
       {chave:"cliente.status",api_path:"status",nome:"Status",descricao:"Situação atual do cliente/contrato.",tipo:"text",disponivel_como_variavel:true}
     ]},
+    {chave:"titulos",nome:"Faturas",descricao:"Títulos financeiros sincronizados do SGP. Alterações relevantes alimentam as Automações do Prosperity.",endpoint:"local:integracao_clientes_titulos",identificador:"fatura.id",eventos:[
+      {chave:"sgp.fatura.criada",nome:"Fatura criada",tipo:"event",descricao:"Uma nova fatura foi identificada durante a sincronização.",revalidar_antes_de_executar:true},
+      {chave:"sgp.fatura.vencimento_proximo",nome:"Fatura próxima do vencimento",tipo:"event",descricao:"Fatura em aberto com vencimento entre hoje e os próximos 7 dias.",revalidar_antes_de_executar:true},
+      {chave:"sgp.fatura.vence_hoje",nome:"Fatura vence hoje",tipo:"event",descricao:"Fatura em aberto que vence hoje.",revalidar_antes_de_executar:true},
+      {chave:"sgp.fatura.vencida",nome:"Fatura vencida",tipo:"event",descricao:"Fatura permaneceu em aberto após o vencimento.",revalidar_antes_de_executar:true},
+      {chave:"sgp.pagamento.confirmado",nome:"Pagamento confirmado",tipo:"event",descricao:"A sincronização identificou a confirmação do pagamento.",revalidar_antes_de_executar:true},
+      {chave:"sgp.fatura.cancelada",nome:"Fatura cancelada",tipo:"event",descricao:"A fatura passou para situação cancelada.",revalidar_antes_de_executar:true}
+    ],campos:[
+      {chave:"fatura.id",api_path:"id",nome:"ID da fatura",descricao:"Identificador do título no ERP.",tipo:"id",disponivel_como_variavel:true},
+      {chave:"fatura.status",api_path:"status",nome:"Status da fatura",descricao:"Situação atual do título.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"fatura.vencimento",api_path:"vencimento",nome:"Vencimento",descricao:"Data de vencimento.",tipo:"date",disponivel_como_variavel:true},
+      {chave:"fatura.pagamento",api_path:"pagamento",nome:"Pagamento",descricao:"Data de pagamento confirmada pelo ERP.",tipo:"date",disponivel_como_variavel:true},
+      {chave:"fatura.valor",api_path:"valor",nome:"Valor",descricao:"Valor original da fatura.",tipo:"money",disponivel_como_variavel:true},
+      {chave:"fatura.valor_corrigido",api_path:"corrigido",nome:"Valor corrigido",descricao:"Valor atualizado da fatura.",tipo:"money",disponivel_como_variavel:true},
+      {chave:"fatura.valor_pago",api_path:"pago",nome:"Valor pago",descricao:"Valor efetivamente pago.",tipo:"money",disponivel_como_variavel:true},
+      {chave:"cliente.id",api_path:"cliente_id",nome:"ID do cliente",descricao:"Identificador do cliente no ERP.",tipo:"id"},
+      {chave:"cliente.nome",api_path:"cliente_nome",nome:"Nome do cliente",descricao:"Nome ou razão social.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"cliente.documento",api_path:"cliente_documento",nome:"CPF/CNPJ",descricao:"Documento do cliente.",tipo:"text",disponivel_como_variavel:true},
+      {chave:"contato.telefone",api_path:"telefone",nome:"Telefone",descricao:"Telefone do contato vinculado.",tipo:"text",disponivel_como_variavel:true}
+    ]},
     {chave:"segunda_via",nome:"Solicitar cobrança",descricao:"Obtém a cobrança atual do contrato somente após a atualização do cliente pelo recurso Clientes.",endpoint:"/api/ura/fatura2via/",identificador:"fatura",eventos:[],campos:[
       {chave:"cobranca.fatura",api_path:"fatura",nome:"Fatura",descricao:"Identificador da fatura retornada pelo SGP.",tipo:"id"},
       {chave:"cobranca.valor",api_path:"valor",nome:"Valor",descricao:"Valor atualizado retornado na segunda via.",tipo:"money",disponivel_como_variavel:true},

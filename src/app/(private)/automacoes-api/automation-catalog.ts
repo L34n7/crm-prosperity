@@ -1,4 +1,4 @@
-import { CRM_PROSPERITY_SISTEMA_MAPEADO } from "@/lib/integracoes/sistemas-mapeados";
+import { CRM_PROSPERITY_SISTEMA_MAPEADO, SISTEMAS_INTEGRACAO_MAPEADOS } from "@/lib/integracoes/sistemas-mapeados";
 
 export type Categoria =
   | "agenda"
@@ -152,13 +152,14 @@ export const opcoesVazias: Opcoes = {
   integracoes_api: [],
 };
 
-const gatilhosCrmProsperity = CRM_PROSPERITY_SISTEMA_MAPEADO.recursos.flatMap(
-  (recurso) =>
+const gatilhosIntegracoesMapeadas = SISTEMAS_INTEGRACAO_MAPEADOS.flatMap((sistema) =>
+  sistema.recursos.flatMap((recurso) =>
     recurso.eventos.map((evento) => ({
       evento: evento.chave,
-      nome: `CRM Prosperity · ${recurso.nome} · ${evento.nome}`,
+      nome: `${sistema.nome} · ${recurso.nome} · ${evento.nome}`,
       tipo: evento.tipo === "relative_date" ? ("data_relativa" as const) : ("evento" as const),
     })),
+  ),
 );
 
 const camposCrmProsperity = Array.from(
@@ -216,7 +217,7 @@ export const gatilhosPorCategoria: Record<
     { evento: "imovel.indisponivel", nome: "Imóvel ficou indisponível", tipo: "evento" },
   ],
   integracoes: [
-    ...gatilhosCrmProsperity,
+    ...gatilhosIntegracoesMapeadas,
     { evento: "integracao.agendamento", nome: "Horário programado", tipo: "agendamento" },
     { evento: "integracao.webhook_recebido", nome: "Webhook genérico recebido", tipo: "webhook" },
   ],
