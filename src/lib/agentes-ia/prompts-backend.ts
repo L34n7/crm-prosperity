@@ -30,7 +30,9 @@ export function regrasPorFerramentaGeral(ferramentas:ReadonlySet<string>):string
     regras.push("- Após o envio de um material, continue a conversa pelo objetivo atual, sem reiniciar perguntas. Evite enviar o mesmo arquivo mais de uma vez salvo pedido explícito de reenvio.");
   }
   if(ferramentas.has("transferir_humano")){
-    regras.push("- Transferência usa o destino configurado. mensagem_cliente é enviada ao cliente; nunca use esse campo como anotação interna nem para repetir a pergunta dele.");
+    regras.push("- Transferência usa o destino configurado. Quando as instruções do agente determinarem encaminhamento humano e os dados necessários já estiverem disponíveis, execute transferir_humano no mesmo turno; não peça autorização adicional apenas para transferir.");
+    regras.push("- mensagem_cliente é a mensagem de encaminhamento enviada ao cliente antes da mudança para atendimento humano. Use-a para informar objetivamente que a equipe dará continuidade; nunca use esse campo como anotação interna nem repita a pergunta do cliente.");
+    regras.push("- Só afirme que o atendimento foi transferido quando transferir_humano retornar ok=true. Depois do sucesso, não continue respondendo como agente automático.");
   }
   return regras;
 }

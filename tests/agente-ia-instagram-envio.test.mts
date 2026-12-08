@@ -23,3 +23,20 @@ test("o adaptador de resposta distingue WhatsApp de Instagram Direct", () => {
 test("o processamento da IA valida o escopo explicitamente habilitado do Instagram", () => {
   assert.match(runtime, /agente\.integracoes_instagram_ids\.includes\(conversa\.integracao_instagram_id\)/);
 });
+
+
+test("a mensagem de transferência é enviada antes de entregar a conversa ao humano", () => {
+  const inicio = runtime.indexOf('if (nome === "transferir_humano")');
+  const fim = runtime.indexOf("return { ok: false, error: \"Ferramenta não suportada.\" };", inicio);
+  assert.ok(inicio !== -1 && fim > inicio);
+  const trecho = runtime.slice(inicio, fim);
+  const envio = trecho.indexOf("await enviarMensagemAgente({");
+  const transferencia = trecho.indexOf('.from("conversas")', envio);
+  const update = trecho.indexOf(".update({", transferencia);
+  assert.ok(envio !== -1 && transferencia > envio && update > transferencia);
+  assert.match(trecho, /mensagemClienteEnviada = true/);
+  assert.doesNotMatch(
+    trecho.slice(update),
+    /await enviarMensagemAgente\(\{[\s\S]*?texto: mensagemCliente/,
+  );
+});

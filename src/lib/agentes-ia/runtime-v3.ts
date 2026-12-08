@@ -2942,10 +2942,39 @@ async function executarFerramenta(nome: TipoFerramenta, args: any, ctx: Contexto
       };
     }
 
-    // Convite específico do agente é enviado antes da atribuição humana.
-    // Se o envio falhar, priorizar o encaminhamento para não prender o cliente.
+    // A mensagem de transferência precisa sair enquanto a conversa ainda pertence
+    // ao agente. Depois da mudança para fila/humano, o emissor bloqueia corretamente
+    // qualquer automação para evitar respostas tardias da IA.
+    const mensagemCliente = textoCurto(
+      String(config.mensagem_pos_transferencia || "").trim() || args.mensagem_cliente || (setorConfigurado?.nome
+        ? `Certo, vou te encaminhar para o time de ${setorConfigurado.nome}.`
+        : "Certo, vou te encaminhar para um atendente."),
+      320
+    );
+    let mensagemClienteEnviada = false;
+    let erroEnvioCliente: string | null = null;
+    if (mensagemCliente && ctx.pendencia.numero_destino) {
+      try {
+        await enviarMensagemAgente({
+          empresaId,
+          conversaId,
+          agenteId: ctx.agente.id,
+          execucaoId: ctx.execucaoId,
+          numeroDestino: ctx.pendencia.numero_destino,
+          texto: mensagemCliente,
+        });
+        ctx.respostaEnviada = true;
+        mensagemClienteEnviada = true;
+      } catch (error) {
+        erroEnvioCliente = error instanceof Error ? error.message : String(error);
+        console.error("[AGENTE_IA] Falha no aviso prévio da transferência:", error);
+      }
+    }
+
+    // Mensagem pré-transferência continua suportada para configurações legadas,
+    // mas não duplica o aviso quando já há uma mensagem principal configurada.
     const convitePreTransferencia = String(config.mensagem_pre_transferencia || "").trim();
-    if (convitePreTransferencia && ctx.pendencia.numero_destino) {
+    if (!mensagemCliente && convitePreTransferencia && ctx.pendencia.numero_destino) {
       try {
         await enviarMensagemAgente({
           empresaId,
@@ -2956,7 +2985,9 @@ async function executarFerramenta(nome: TipoFerramenta, args: any, ctx: Contexto
           texto: convitePreTransferencia,
         });
         ctx.respostaEnviada = true;
+        mensagemClienteEnviada = true;
       } catch (error) {
+        erroEnvioCliente = error instanceof Error ? error.message : String(error);
         console.error("[AGENTE_IA] Falha no convite pré-transferência:", error);
       }
     }
@@ -2987,32 +3018,6 @@ async function executarFerramenta(nome: TipoFerramenta, args: any, ctx: Contexto
 
     ctx.acaoCriticaExecutada = true;
     ctx.transferidoHumano = true;
-
-    const mensagemCliente = textoCurto(
-      String(config.mensagem_pos_transferencia || "").trim() || args.mensagem_cliente || (setorConfigurado?.nome
-        ? `Certo, vou te encaminhar para o time de ${setorConfigurado.nome}.`
-        : "Certo, vou te encaminhar para um atendente."),
-      320
-    );
-    let mensagemClienteEnviada = false;
-    let erroEnvioCliente: string | null = null;
-    if (mensagemCliente && ctx.pendencia.numero_destino) {
-      try {
-        await enviarMensagemAgente({
-          empresaId,
-          conversaId,
-          agenteId: ctx.agente.id,
-          execucaoId: ctx.execucaoId,
-          numeroDestino: ctx.pendencia.numero_destino,
-          texto: mensagemCliente,
-        });
-        ctx.respostaEnviada = true;
-        mensagemClienteEnviada = true;
-      } catch (error) {
-        erroEnvioCliente = error instanceof Error ? error.message : String(error);
-        console.error("[AGENTE_IA] Transferência concluída, mas falhou o aviso ao cliente:", error);
-      }
-    }
 
     return {
       ok: true,

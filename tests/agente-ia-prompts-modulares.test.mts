@@ -111,6 +111,9 @@ test("regras de agenda e transferencia so entram com ferramenta ativa",()=>{
     new Set(["transferir_humano"])
   ).join(" ");
   assert.match(transferencia,/Transferência/i);
+  assert.match(transferencia,/não peça autorização adicional/i);
+  assert.match(transferencia,/antes da mudança para atendimento humano/i);
+  assert.match(transferencia,/ok=true/i);
   assert.doesNotMatch(transferencia,/agendamento|horário final/i);
 });
 
