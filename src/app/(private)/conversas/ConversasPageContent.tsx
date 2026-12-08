@@ -1799,7 +1799,7 @@ export default function ConversasPageContent() {
       (msg.tipo_mensagem === "video"
         ? "video.mp4"
         : msg.tipo_mensagem === "imagem"
-        ? "imagem"
+        ? "imagem.jpg"
         : "documento");
 
     const mimeType =
@@ -1849,6 +1849,17 @@ export default function ConversasPageContent() {
             </button>
           ) : (
             <p className={styles.messageText}><TextoComEmoji texto={msg.conteudo} /></p>
+          )}
+
+          {url && (
+            <a
+              href={url}
+              download={fileName}
+              className={styles.messageFileLink}
+              title="Baixar imagem"
+            >
+              ⬇ Baixar imagem
+            </a>
           )}
 
           {caption && (
@@ -1924,6 +1935,17 @@ export default function ConversasPageContent() {
             <p className={styles.messageText}>
               <TextoComEmoji texto={msg.conteudo} />
             </p>
+          )}
+
+          {url && (
+            <a
+              href={url}
+              download={fileName}
+              className={styles.messageFileLink}
+              title="Baixar vídeo"
+            >
+              ⬇ Baixar vídeo
+            </a>
           )}
 
           {caption && (
