@@ -1851,17 +1851,6 @@ export default function ConversasPageContent() {
             <p className={styles.messageText}><TextoComEmoji texto={msg.conteudo} /></p>
           )}
 
-          {url && (
-            <a
-              href={url}
-              download={fileName}
-              className={styles.messageFileLink}
-              title="Baixar imagem"
-            >
-              ⬇ Baixar imagem
-            </a>
-          )}
-
           {caption && (
             <p className={styles.messageText}>
               <TextoComEmoji texto={caption} />
@@ -1935,17 +1924,6 @@ export default function ConversasPageContent() {
             <p className={styles.messageText}>
               <TextoComEmoji texto={msg.conteudo} />
             </p>
-          )}
-
-          {url && (
-            <a
-              href={url}
-              download={fileName}
-              className={styles.messageFileLink}
-              title="Baixar vídeo"
-            >
-              ⬇ Baixar vídeo
-            </a>
           )}
 
           {caption && (
@@ -13007,6 +12985,15 @@ const templateFooterTexto = useMemo(() => {
                 >
                   ＋
                 </button>
+
+                <a
+                  href={imagemModalUrl}
+                  download="imagem.jpg"
+                  className={styles.secondaryButton}
+                  title="Baixar imagem"
+                >
+                  ⬇ Baixar
+                </a>
 
                 <button
                   type="button"
