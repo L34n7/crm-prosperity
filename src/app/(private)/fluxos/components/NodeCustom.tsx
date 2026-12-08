@@ -3,6 +3,7 @@
 import { Handle, Position } from "@xyflow/react";
 import InstagramIncompativelIcon from "./InstagramIncompativelIcon";
 import styles from "../fluxos.module.css";
+import integrationNodeStyles from "./ClienteIntegracaoNode.module.css";
 import {
   AVISO_BLOCO_CONEXAO_ERRO_ARQUIVO_IA,
   AVISO_BLOCO_TEMPLATE_WABA_AGENDAR_DISPARO,
@@ -40,6 +41,8 @@ function corTipoNo(tipo: string) {
   if (tipo === "capturar_resposta") return styles.nodeCaptura;
   if (tipo === "agendar_disparo") return styles.nodeAgendarDisparo;
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return styles.nodeEstoque;
+  if (tipo === "consultar_cliente") return integrationNodeStyles.nodeConsultarCliente;
+  if (tipo === "solicitar_cobranca") return integrationNodeStyles.nodeSolicitarCobranca;
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return styles.nodeCheckout;
   if (tipo === "agenda_buscar_agendamento") return styles.nodeAgendaBuscar;
   if (tipo === "agenda_escolher_horario") return styles.nodeAgendaEscolher;

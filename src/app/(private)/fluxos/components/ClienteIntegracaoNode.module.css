@@ -1,0 +1,9 @@
+.nodeConsultarCliente {
+  border-color: #78a7f5;
+  background: linear-gradient(135deg, #eaf3ff 0%, #9fc5ff 100%);
+}
+
+.nodeSolicitarCobranca {
+  border-color: #d6a25f;
+  background: linear-gradient(135deg, #fff4dc 0%, #f1c77f 100%);
+}
