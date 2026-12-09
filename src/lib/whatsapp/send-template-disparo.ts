@@ -886,13 +886,16 @@ export async function enviarTemplateDisparo({
     );
   }
 
-  const recursos = await garantirContatoConversaEProtocolo({
-    empresaId,
-    integracaoWhatsappId,
-    usuarioId,
-    numero: numeroLimpo,
-    nomeContato,
-  });
+  // A fila de campanhas materializa o atendimento somente após evidência de entrega.
+  const protocoloAssincrono = Boolean(campanhaId && itemId && origem === "disparo_template_fila");
+  const recursos = protocoloAssincrono
+    ? { contato: await findOrCreateWhatsAppContact({
+        empresaId, phone: numeroLimpo, profileName: nomeContato || null,
+        salvarProfileNameWhatsapp: false,
+      }), conversa: null, protocoloAtivo: null }
+    : await garantirContatoConversaEProtocolo({
+        empresaId, integracaoWhatsappId, usuarioId, numero: numeroLimpo, nomeContato,
+      });
 
   const nomeContatoFinal =
     recursos.contato?.nome || nomeContato || "Sem nome";
@@ -934,6 +937,8 @@ export async function enviarTemplateDisparo({
     template: templateMeta,
   };
 
+  if (protocoloAssincrono) bodyMeta.biz_opaque_callback_data = `prosperity-disparo:${itemId}`;
+
   await antesEnvioMeta?.();
   const response = await fetch(
     `https://graph.facebook.com/v23.0/${phoneNumberId}/messages`,
@@ -956,8 +961,8 @@ export async function enviarTemplateDisparo({
       empresaId,
       integracaoWhatsappId,
       templateId: template.id,
-      conversaId: recursos.conversa.id,
-      conversaProtocoloId: recursos.protocoloAtivo.id,
+      conversaId: recursos.conversa?.id || null,
+      conversaProtocoloId: recursos.protocoloAtivo?.id || null,
       contatoId: recursos.contato.id,
       usuarioId,
       numero: numeroLimpo,
@@ -987,7 +992,7 @@ export async function enviarTemplateDisparo({
       telefone: numeroLimpo,
       status: "falha",
       contatoId: recursos.contato.id,
-      conversaId: recursos.conversa.id,
+      conversaId: recursos.conversa?.id || null,
       metadataJson: {
         erro: erroMeta.mensagem,
         erro_codigo_meta: erroMeta.codigoMeta,
@@ -998,10 +1003,10 @@ export async function enviarTemplateDisparo({
       },
     });
 
-    await registrarMensagemDeDisparo({
+    if (recursos.conversa) await registrarMensagemDeDisparo({
       empresaId,
       conversaId: recursos.conversa.id,
-      conversaProtocoloId: recursos.protocoloAtivo.id,
+      conversaProtocoloId: recursos.protocoloAtivo?.id || null,
       usuarioId,
       templateId: template.id,
       templateNome: template.nome,
@@ -1021,7 +1026,7 @@ export async function enviarTemplateDisparo({
 
 
 
-    await atualizarUltimaMensagemConversa(recursos.conversa.id);
+    if (recursos.conversa) await atualizarUltimaMensagemConversa(recursos.conversa.id);
 
     return {
       ok: false,
@@ -1031,8 +1036,8 @@ export async function enviarTemplateDisparo({
       erro: erroMeta.mensagem,
       erroCodigoMeta: erroMeta.codigoMeta,
       contatoId: recursos.contato.id,
-      conversaId: recursos.conversa.id,
-      conversaProtocoloId: recursos.protocoloAtivo.id,
+      conversaId: recursos.conversa?.id || null,
+      conversaProtocoloId: recursos.protocoloAtivo?.id || null,
       nomeContato: nomeContatoFinal,
       mensagemTemplate,
       metaResponse: metaData,
@@ -1045,8 +1050,8 @@ export async function enviarTemplateDisparo({
     empresaId,
     integracaoWhatsappId,
     templateId: template.id,
-    conversaId: recursos.conversa.id,
-    conversaProtocoloId: recursos.protocoloAtivo.id,
+    conversaId: recursos.conversa?.id || null,
+    conversaProtocoloId: recursos.protocoloAtivo?.id || null,
     contatoId: recursos.contato.id,
     usuarioId,
     numero: numeroLimpo,
@@ -1065,6 +1070,7 @@ export async function enviarTemplateDisparo({
     metadataJson: {
       tipo: origem,
       status_meta_inicial: extrairStatusMetaInicial(metaData),
+      materializacao_protocolo_pendente: protocoloAssincrono,
       aguardando_webhook: true,
       confirmacao_entrega_pendente: true,
       campanha_disparo_id: campanhaId,
@@ -1078,7 +1084,7 @@ export async function enviarTemplateDisparo({
     status: "processando",
     messageId,
     contatoId: recursos.contato.id,
-    conversaId: recursos.conversa.id,
+    conversaId: recursos.conversa?.id || null,
     metadataJson: {
       message_id: messageId,
       status_meta_inicial: extrairStatusMetaInicial(metaData),
@@ -1088,10 +1094,10 @@ export async function enviarTemplateDisparo({
     },
   });
 
-  await registrarMensagemDeDisparo({
+  if (recursos.conversa) await registrarMensagemDeDisparo({
     empresaId,
     conversaId: recursos.conversa.id,
-    conversaProtocoloId: recursos.protocoloAtivo.id,
+    conversaProtocoloId: recursos.protocoloAtivo?.id || null,
     usuarioId,
     templateId: template.id,
     templateNome: template.nome,
@@ -1116,7 +1122,7 @@ export async function enviarTemplateDisparo({
       contatoId: recursos.contato.id,
       telefone: numeroLimpo,
       integracaoWhatsappId,
-      conversaId: recursos.conversa.id,
+      conversaId: recursos.conversa?.id || null,
       templateId: template.id,
       templateCategoria: template.categoria || "",
       optOutHabilitado: template.opt_out_habilitado === true,
@@ -1140,7 +1146,7 @@ export async function enviarTemplateDisparo({
     );
   }
 
-  await atualizarUltimaMensagemConversa(recursos.conversa.id);
+  if (recursos.conversa) await atualizarUltimaMensagemConversa(recursos.conversa.id);
 
   return {
     ok: true,
@@ -1150,8 +1156,8 @@ export async function enviarTemplateDisparo({
     erro: null,
     erroCodigoMeta: null,
     contatoId: recursos.contato.id,
-    conversaId: recursos.conversa.id,
-    conversaProtocoloId: recursos.protocoloAtivo.id,
+    conversaId: recursos.conversa?.id || null,
+    conversaProtocoloId: recursos.protocoloAtivo?.id || null,
     nomeContato: nomeContatoFinal,
     mensagemTemplate,
     metaResponse: metaData,

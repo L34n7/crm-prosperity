@@ -1,3 +1,5 @@
+import { resolverPricingRealizado } from "@/lib/whatsapp/pricing-realized";
+import { registrarConfirmacoesProtocolosDisparo, agendarProtocolosDisparo } from "@/lib/whatsapp/disparo-protocolos-outbox";
 import {
   extractIncomingMessages,
   extractMessageStatuses,
@@ -347,6 +349,20 @@ async function atualizarLogDisparoPeloWebhook(
   }
 
   const agora = new Date().toISOString();
+  if (!pricing && logDisparo.metadata_json?.materializacao_protocolo_pendente === true) {
+    const item = preloaded?.item;
+    if (item?.empresa_id && typeof statusItem.pricingBillable === "boolean") {
+      const realizado = statusItem.pricingBillable && statusItem.pricingCategory
+        ? await resolverPricingRealizado({
+            empresaId: item.empresa_id,
+            recipientId: statusItem.recipientId,
+            categoria: statusItem.pricingCategory,
+            mensagemCriadaEm: timestampWhatsappParaIso(statusItem.timestamp),
+          }) : null;
+      pricing = { type: statusItem.pricingType, category: statusItem.pricingCategory,
+        model: statusItem.pricingModel, billable: statusItem.pricingBillable, ...realizado };
+    }
+  }
 
   const metadataAnterior =
     logDisparo.metadata_json &&
@@ -354,6 +370,15 @@ async function atualizarLogDisparoPeloWebhook(
     !Array.isArray(logDisparo.metadata_json)
       ? logDisparo.metadata_json
       : {};
+
+  if (metadataAnterior.materializacao_protocolo_pendente === true) {
+    const anterior = String(metadataAnterior.ultimo_status_meta || "");
+    if ((anterior === "falha" && statusNormalizado !== "falha") ||
+        (["entregue", "lida"].includes(anterior) && statusNormalizado === "enviada") ||
+        (anterior === "lida" && statusNormalizado === "entregue")) {
+      return { found: true, updated: false, reason: "status_anterior", status: logDisparo.status };
+    }
+  }
 
   let novoStatus: "sucesso" | "falha";
   let erroDisparo: string | null = null;
@@ -501,6 +526,32 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
   const processedResults: Array<Record<string, unknown>> = [];
   const recebimentoSuspensoPorEmpresa = new Map<string, boolean>();
   const contextoStatus = await carregarContextoStatusesWebhook(incomingStatuses);
+  // Preserve callbacks even when the campaign log has not been committed yet.
+  const confirmacoes = incomingStatuses.flatMap((status) => {
+    const raw = status.rawStatus as unknown as Record<string, unknown>;
+    const callback = String(raw.biz_opaque_callback_data || "");
+    const log = contextoStatus?.logs.get(status.mensagemExternaId);
+    if (!callback.startsWith("prosperity-disparo:") &&
+        log?.metadata_json?.materializacao_protocolo_pendente !== true) return [];
+    const normalizado = String(status.status).toLowerCase();
+    const tipo = ["read", "lida"].includes(normalizado) ? "lida"
+      : ["delivered", "entregue"].includes(normalizado) ? "entregue" : null;
+    return tipo ? [{ phone_number_id: status.phoneNumberId, message_id: status.mensagemExternaId, status_meta: tipo }] : [];
+  });
+  if (confirmacoes.length) {
+    await registrarConfirmacoesProtocolosDisparo(confirmacoes);
+  }
+  // The durable webhook queue retries rather than acknowledging an early
+  // callback whose item has not yet received the Meta message identifier.
+  for (const status of incomingStatuses) {
+    const raw = status.rawStatus as unknown as Record<string, unknown>;
+    if (String(raw.biz_opaque_callback_data || "").startsWith("prosperity-disparo:") &&
+        (!contextoStatus?.logs.has(status.mensagemExternaId) ||
+         !contextoStatus?.itens.has(status.mensagemExternaId))) {
+      throw new Error("Resultado do disparo ainda não persistido; repetir webhook.");
+    }
+  }
+
   const integracoesStatus = new Map<string, Awaited<ReturnType<typeof findWhatsAppIntegrationByPhoneNumberId>>>();
   const campanhasParaReconciliar = new Set<string>();
   let optOutCriticalError: OptOutCriticalError | null = null;
@@ -691,6 +742,8 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
     }
   }
 
+  if (confirmacoes.length) await agendarProtocolosDisparo();
+
   if (campanhasParaReconciliar.size > 0) {
     await Promise.all(
       [...campanhasParaReconciliar].map(async (campanhaId) => {
@@ -794,6 +847,15 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
       perf("PROCESS / buscar ou criar contato", inicioContato, {
         contatoId: contact.id,
       });
+
+      if (message.rawMessage.context?.id) {
+        await registrarConfirmacoesProtocolosDisparo([{
+          phone_number_id: message.phoneNumberId,
+          message_id: message.rawMessage.context.id,
+          status_meta: "resposta",
+        }]);
+        await agendarProtocolosDisparo();
+      }
 
       const inicioConversa = Date.now();
 

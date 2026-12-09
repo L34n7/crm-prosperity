@@ -1,0 +1,46 @@
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { qstash } from "@/lib/qstash/client";
+
+type Confirmacao = {
+  phone_number_id: string;
+  message_id: string;
+  status_meta: string;
+};
+
+export async function registrarConfirmacoesProtocolosDisparo(eventos: Confirmacao[]) {
+  if (!eventos.length) return;
+  const { error } = await getSupabaseAdmin().rpc("registrar_confirmacoes_disparo_protocolo", { p_eventos: eventos });
+  if (error) throw new Error(error.message);
+}
+
+export async function agendarProtocolosDisparo(continuacao = false) {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (!host || !process.env.QSTASH_TOKEN) return;
+  const base = (host.startsWith("http") ? host : `https://${host}`).replace(/\/$/, "");
+  try {
+    await qstash.publishJSON({
+      url: `${base}/api/worker/disparo-protocolos`,
+      body: {},
+      retries: 5,
+      timeout: 60,
+      deduplicationId: continuacao ? undefined : `disparo-protocolos-${Math.floor(Date.now()/5000)}`,
+      flowControl: { key: "disparo-protocolos", parallelism: 1, rate: 1, period: 1 },
+    });
+  } catch (error) {
+    // The durable outbox remains pending; cron will retry.
+    console.error("[DISPARO PROTOCOLOS] Falha QStash:", error);
+  }
+}
+
+export async function processarProtocolosDisparo() {
+  const inicio = Date.now();
+  let processados = 0;
+  while (processados < 20 && Date.now() - inicio < 40_000) {
+    const { data, error } = await getSupabaseAdmin().rpc("materializar_proximo_protocolo_disparo");
+    if (error) throw new Error(error.message);
+    if (!data) break;
+    processados++;
+  }
+  if (processados >= 20 || Date.now() - inicio >= 40_000) await agendarProtocolosDisparo(true);
+  return processados;
+}

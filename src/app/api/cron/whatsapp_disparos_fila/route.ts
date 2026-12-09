@@ -1,3 +1,4 @@
+import { processarProtocolosDisparo } from "@/lib/whatsapp/disparo-protocolos-outbox";
 import { MODO_CONTINGENCIA_SUPABASE_ATIVO, respostaContingenciaSupabase } from "@/lib/operacional/contingencia-supabase";
 import { NextResponse } from "next/server";
 import { validarChamadaCron } from "@/lib/cron/auth";
@@ -55,6 +56,10 @@ export async function GET(request: Request) {
     if (MODO_CONTINGENCIA_SUPABASE_ATIVO) {
       return respostaContingenciaSupabase("whatsapp_disparos_fila");
     }
+
+    // Recover the secondary pipeline independently of sending authorization.
+    try { await processarProtocolosDisparo(); }
+    catch (error) { console.error("[CRON DISPARO PROTOCOLOS]", error); }
 
     // O watchdog QStash é a rotina principal. O cron existente só repara
     // campanhas sem monitoramento ou com a geração vencida.
