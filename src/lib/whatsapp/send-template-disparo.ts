@@ -77,6 +77,7 @@ type EnviarTemplateDisparoParams = {
   campanhaId?: string | null;
   itemId?: string | null;
   origem?: string;
+  antesEnvioMeta?: () => Promise<void>;
 };
 
 const supabaseAdmin = getSupabaseAdmin();
@@ -835,6 +836,7 @@ export async function enviarTemplateDisparo({
   campanhaId = null,
   itemId = null,
   origem = "disparo_template",
+  antesEnvioMeta,
 }: EnviarTemplateDisparoParams): Promise<ResultadoEnvioTemplateDisparo> {
   const numeroLimpo = limparNumeroDisparo(numero);
   const payloadTemplate = template.payload || null;
@@ -937,6 +939,7 @@ export async function enviarTemplateDisparo({
     template: templateMeta,
   };
 
+  await antesEnvioMeta?.();
   const response = await fetch(
     `https://graph.facebook.com/v23.0/${phoneNumberId}/messages`,
     {
@@ -953,6 +956,36 @@ export async function enviarTemplateDisparo({
 
   if (!response.ok) {
     const erroMeta = extrairErroMeta(metaData);
+
+    await registrarLogDisparo({
+      empresaId,
+      integracaoWhatsappId,
+      templateId: template.id,
+      conversaId: recursos.conversa.id,
+      conversaProtocoloId: recursos.protocoloAtivo.id,
+      contatoId: recursos.contato.id,
+      usuarioId,
+      numero: numeroLimpo,
+      nomeContato: nomeContatoFinal,
+      templateNome: template.nome,
+      templateIdioma: template.idioma || null,
+      mensagem: mensagemTemplate,
+      status: "falha",
+      erro: erroMeta.mensagem,
+      statusHttp: response.status,
+      messageId: null,
+      variaveis,
+      metaResponse: metaData,
+      campanhaId,
+      itemId,
+      metadataJson: {
+        tipo: origem,
+        meta_error: erroMeta.erro || null,
+        erro_codigo_meta: erroMeta.codigoMeta,
+        campanha_disparo_id: campanhaId,
+        item_disparo_id: itemId,
+      },
+    });
 
     await atualizarReservaLimiteMeta({
       reservaIds: reservaIdsLimiteMeta,
@@ -991,35 +1024,7 @@ export async function enviarTemplateDisparo({
       origem,
     });
 
-    await registrarLogDisparo({
-      empresaId,
-      integracaoWhatsappId,
-      templateId: template.id,
-      conversaId: recursos.conversa.id,
-      conversaProtocoloId: recursos.protocoloAtivo.id,
-      contatoId: recursos.contato.id,
-      usuarioId,
-      numero: numeroLimpo,
-      nomeContato: nomeContatoFinal,
-      templateNome: template.nome,
-      templateIdioma: template.idioma || null,
-      mensagem: mensagemTemplate,
-      status: "falha",
-      erro: erroMeta.mensagem,
-      statusHttp: response.status,
-      messageId: null,
-      variaveis,
-      metaResponse: metaData,
-      campanhaId,
-      itemId,
-      metadataJson: {
-        tipo: origem,
-        meta_error: erroMeta.erro || null,
-        erro_codigo_meta: erroMeta.codigoMeta,
-        campanha_disparo_id: campanhaId,
-        item_disparo_id: itemId,
-      },
-    });
+
 
     await atualizarUltimaMensagemConversa(recursos.conversa.id);
 
@@ -1040,6 +1045,37 @@ export async function enviarTemplateDisparo({
   }
 
   const messageId = extrairMessageId(metaData);
+
+  await registrarLogDisparo({
+    empresaId,
+    integracaoWhatsappId,
+    templateId: template.id,
+    conversaId: recursos.conversa.id,
+    conversaProtocoloId: recursos.protocoloAtivo.id,
+    contatoId: recursos.contato.id,
+    usuarioId,
+    numero: numeroLimpo,
+    nomeContato: nomeContatoFinal,
+    templateNome: template.nome,
+    templateIdioma: template.idioma || null,
+    mensagem: mensagemTemplate,
+    status: "sucesso",
+    erro: null,
+    statusHttp: response.status,
+    messageId,
+    variaveis,
+    metaResponse: metaData,
+    campanhaId,
+    itemId,
+    metadataJson: {
+      tipo: origem,
+      status_meta_inicial: extrairStatusMetaInicial(metaData),
+      aguardando_webhook: true,
+      confirmacao_entrega_pendente: true,
+      campanha_disparo_id: campanhaId,
+      item_disparo_id: itemId,
+    },
+  });
 
   await atualizarReservaLimiteMeta({
     reservaIds: reservaIdsLimiteMeta,
@@ -1078,36 +1114,6 @@ export async function enviarTemplateDisparo({
     origem,
   });
 
-  await registrarLogDisparo({
-    empresaId,
-    integracaoWhatsappId,
-    templateId: template.id,
-    conversaId: recursos.conversa.id,
-    conversaProtocoloId: recursos.protocoloAtivo.id,
-    contatoId: recursos.contato.id,
-    usuarioId,
-    numero: numeroLimpo,
-    nomeContato: nomeContatoFinal,
-    templateNome: template.nome,
-    templateIdioma: template.idioma || null,
-    mensagem: mensagemTemplate,
-    status: "sucesso",
-    erro: null,
-    statusHttp: response.status,
-    messageId,
-    variaveis,
-    metaResponse: metaData,
-    campanhaId,
-    itemId,
-    metadataJson: {
-      tipo: origem,
-      status_meta_inicial: extrairStatusMetaInicial(metaData),
-      aguardando_webhook: true,
-      confirmacao_entrega_pendente: true,
-      campanha_disparo_id: campanhaId,
-      item_disparo_id: itemId,
-    },
-  });
 
   try {
     await registrarContextoOptOutTemplate({

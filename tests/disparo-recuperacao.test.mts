@@ -16,10 +16,10 @@ test("recupera cabeça publicada e esquecida pelo QStash", () => {
 test("recupera encadeamento sem publicação inicial", () => {
   assert.equal(deveRecuperarEncadeamentoDisparo({ ...item, qstash_message_id: "chain_pending", qstash_publicado_at: null }, agora), true);
 });
-test("não recupera item recém-publicado, futuro, ou sem QStash", () => {
+test("não recupera item recém-publicado, futuro", () => {
   assert.equal(deveRecuperarEncadeamentoDisparo({ ...item, qstash_publicado_at: "2026-12-05T20:34:00Z" }, agora), false);
   assert.equal(deveRecuperarEncadeamentoDisparo({ ...item, next_attempt_at: "2026-12-05T20:40:00Z" }, agora), false);
-  assert.equal(deveRecuperarEncadeamentoDisparo({ ...item, qstash_message_id: null }, agora), false);
+  assert.equal(deveRecuperarEncadeamentoDisparo({ ...item, qstash_message_id: null }, agora), true);
 });
 test("recupera item pendente já tentado quando ainda há tentativas disponíveis", () => {
   assert.equal(deveRecuperarEncadeamentoDisparo({ ...item, tentativas: 1 }, agora), true);

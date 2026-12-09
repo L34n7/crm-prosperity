@@ -1805,7 +1805,7 @@ async function atualizarItemComResultado(
         mensagem_template: resultado.mensagemTemplate,
       },
     })
-    .eq("id", item.id);
+    .eq("id", item.id).eq("empresa_id", item.empresa_id).eq("status", "processando").eq("tentativas", item.tentativas);
 
   if (error) {
     throw new Error(`Erro ao atualizar item de disparo: ${error.message}`);
@@ -1813,6 +1813,10 @@ async function atualizarItemComResultado(
 }
 
 async function reagendarItemComErro(item: DisparoItemRow, erro: string) {
+  const { data: atual, error: leitura } = await supabaseAdmin.from("whatsapp_disparo_itens")
+    .select("status,meta_envio_iniciado_em,tentativas").eq("id", item.id).eq("empresa_id", item.empresa_id).single();
+  if (leitura) throw new Error(leitura.message);
+  if (atual.status !== "processando" || atual.meta_envio_iniciado_em || atual.tentativas !== item.tentativas) return "reconciliacao_pendente";
   const agora = new Date();
   const tentativas = Number(item.tentativas || 0);
   const maxTentativas = Number(item.max_tentativas || 3);
@@ -1835,7 +1839,7 @@ async function reagendarItemComErro(item: DisparoItemRow, erro: string) {
           erro_estrutural_chave: erroEstrutural.chave,
         },
       })
-      .eq("id", item.id);
+      .eq("id", item.id).eq("status", "processando").eq("tentativas", item.tentativas).is("meta_envio_iniciado_em", null);
 
     return "falha";
   }
@@ -1854,7 +1858,7 @@ async function reagendarItemComErro(item: DisparoItemRow, erro: string) {
           falha_interna: true,
         },
       })
-      .eq("id", item.id);
+      .eq("id", item.id).eq("status", "processando").eq("tentativas", item.tentativas).is("meta_envio_iniciado_em", null);
 
     return "falha";
   }
@@ -1879,7 +1883,7 @@ async function reagendarItemComErro(item: DisparoItemRow, erro: string) {
         retry_agendado_em: nextAttemptAt,
       },
     })
-    .eq("id", item.id);
+    .eq("id", item.id).eq("status", "processando").eq("tentativas", item.tentativas).is("meta_envio_iniciado_em", null);
 
   return "reagendado";
 }
@@ -2137,6 +2141,14 @@ async function processarItemDisparo(item: DisparoItemRow) {
   }
 
   const resultado = await enviarTemplateDisparo({
+    antesEnvioMeta: async () => {
+      const { data, error } = await supabaseAdmin.from("whatsapp_disparo_itens")
+        .update({ meta_envio_iniciado_em: new Date().toISOString() })
+        .eq("id", item.id).eq("empresa_id", item.empresa_id)
+        .eq("status", "processando").eq("tentativas", item.tentativas)
+        .is("meta_envio_iniciado_em", null).select("id").maybeSingle();
+      if (error || !data) throw new Error(error?.message || "Tentativa de envio não pertence ao worker.");
+    },
     empresaId: item.empresa_id,
     integracaoWhatsappId: item.integracao_whatsapp_id,
     usuarioId: item.usuario_id || campanha.usuario_id,
@@ -2303,10 +2315,11 @@ export async function processarItemDisparoPorId(itemId: string) {
     // o próximo item. Com parallelism=2 haverá no máximo dois workers ativos
     // por integração, sem enfileirar a campanha inteira de uma vez.
     try {
-      await publicarProximoItemCampanhaQstash({
+      const publicado = await publicarProximoItemCampanhaQstash({
         campanhaId: item.campanha_id,
         integracaoWhatsappId: item.integracao_whatsapp_id,
       });
+      if (!publicado) await garantirMonitoramentoCampanhaDisparo(item.campanha_id);
     } catch (publicacaoError) {
       const erroPublicacao =
         publicacaoError instanceof Error
@@ -2365,6 +2378,7 @@ export async function processarItemDisparoPorId(itemId: string) {
     await recalcularCampanha(item.campanha_id);
     await sincronizarAgendamentosCampanha(item.campanha_id);
 
+    if (status === "reconciliacao_pendente") throw errorItem;
     if (status === "falha") {
       await avaliarCircuitBreakerCampanha({
         campanhaId: item.campanha_id,
@@ -2499,50 +2513,10 @@ async function garantirMonitoramentoCampanhaDisparo(campanhaId: string) {
   }
 }
 
-const LOCK_ORFAO_DISPARO_MS = 5 * 60 * 1000;
-
 async function liberarLocksOrfaosCampanhaDisparo(campanhaId: string) {
-  const limite = new Date(Date.now() - LOCK_ORFAO_DISPARO_MS).toISOString();
-  const { data: candidatos, error } = await supabaseAdmin
-    .from("whatsapp_disparo_itens")
-    .select("id,locked_at,tentativas,max_tentativas")
-    .eq("campanha_id", campanhaId)
-    .eq("status", "processando")
-    .is("message_id", null)
-    .lt("locked_at", limite)
-    .limit(10);
+  const { data, error } = await supabaseAdmin.rpc("reconciliar_itens_orfaos_disparo", { p_campanha_id: campanhaId });
   if (error) throw new Error(error.message);
-  if (!candidatos?.length) return 0;
-
-  const ids = candidatos.map((item) => String(item.id));
-  const { data: logs, error: erroLogs } = await supabaseAdmin
-    .from("whatsapp_disparos_logs")
-    .select("item_disparo_id")
-    .in("item_disparo_id", ids);
-  if (erroLogs) throw new Error(erroLogs.message);
-  const comResultado = new Set((logs || []).map((log) => String(log.item_disparo_id)));
-  let liberados = 0;
-
-  for (const item of candidatos) {
-    if (comResultado.has(String(item.id)) || Number(item.tentativas) >= Number(item.max_tentativas)) continue;
-    let update = supabaseAdmin
-      .from("whatsapp_disparo_itens")
-      .update({
-        status: "pendente",
-        locked_at: null,
-        next_attempt_at: new Date().toISOString(),
-        erro: "Lock órfão recuperado automaticamente pelo watchdog.",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", item.id)
-      .eq("status", "processando")
-      .is("message_id", null);
-    update = item.locked_at ? update.eq("locked_at", item.locked_at) : update.is("locked_at", null);
-    const { data: liberado, error: erroLiberacao } = await update.select("id").maybeSingle();
-    if (erroLiberacao) throw new Error(erroLiberacao.message);
-    if (liberado) liberados++;
-  }
-  return liberados;
+  return Number(data || 0);
 }
 
 // Recupera a cabeça que perdeu o worker/QStash sem resultado externo persistido.
@@ -2566,6 +2540,7 @@ async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitorame
     .select("id")
     .eq("campanha_id", campanha.id)
     .eq("status", "processando")
+    .gte("locked_at", new Date(agora - INTERVALO_RECUPERACAO_DISPARO_MS).toISOString())
     .limit(1);
   if (erroAtivos) throw new Error(erroAtivos.message);
   if (ativos?.length) return false;
@@ -2578,7 +2553,7 @@ async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitorame
     .eq("tentativas", item.tentativas)
     .lt("tentativas", item.max_tentativas)
     .is("message_id", null)
-    .eq("qstash_message_id", item.qstash_message_id)
+    .filter("qstash_message_id", item.qstash_message_id ? "eq" : "is", item.qstash_message_id ?? null)
     .maybeSingle();
   if (erroAtual) throw new Error(erroAtual.message);
   if (!atual) return false;
@@ -2600,9 +2575,9 @@ async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitorame
       .update({ qstash_message_id: null, qstash_publicado_at: null })
       .eq("id", item.id)
       .eq("status", "pendente")
-      .eq("tentativas", 0)
+      .eq("tentativas", item.tentativas)
       .is("message_id", null)
-      .eq("qstash_message_id", item.qstash_message_id);
+      .filter("qstash_message_id", item.qstash_message_id ? "eq" : "is", item.qstash_message_id ?? null);
     if (erroLiberacao) throw new Error(erroLiberacao.message);
     await ativarFallbackCronCampanha({
       campanhaId: campanha.id,
@@ -2618,9 +2593,6 @@ async function recuperarEncadeamentoCampanhaDisparo(campanha: CampanhaMonitorame
 }
 
 export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido: string) {
-  if (!(await filaDisparosDisponivel())) {
-    throw new Error("Fila de disparos temporariamente suspensa.");
-  }
   const campanha = await buscarCampanhaMonitoramentoDisparo(campanhaId);
   if (!campanha || !monitoramentoDisparoAtivo(campanha.status, campanha.processamento_modo) ||
       !mesmoMonitoramentoDisparo(campanha.qstash_watchdog_due_at, devido)) {
@@ -2636,19 +2608,19 @@ export async function monitorarCampanhaDisparoQstash(campanhaId: string, devido:
   await liberarLocksOrfaosCampanhaDisparo(campanha.id);
 
   // Repara uma projeção que não foi publicada após a última alteração de item.
-  const resumo = await recalcularCampanha(campanha.id);
+  const autorizado = await filaDisparosDisponivel();
+  const resumo = autorizado ? await reconciliarCampanhaDisparo(campanha.id) : await recalcularCampanha(campanha.id);
   if (resumo?.status === "concluida") {
     await sincronizarAgendamentosCampanha(campanha.id);
     return { ok: true, ativo: false, recuperado: false };
   }
-  const recuperado = await recuperarEncadeamentoCampanhaDisparo(campanha);
+  const recuperado = autorizado && await recuperarEncadeamentoCampanhaDisparo(campanha);
   return { ok: true, ativo: true, recuperado };
 }
 
 // Última camada de segurança: chamada somente pelo cron de fila existente.
 // Uma consulta indexada seleciona campanhas sem watchdog ou vencidas.
 export async function recuperarEncadeamentosDisparoQstash() {
-  if (!(await filaDisparosDisponivel())) return { ok: true, recuperados: 0, monitoresReativados: 0, falhas: 0 };
   const limite = new Date(Date.now() - TOLERANCIA_MONITORAMENTO_DISPARO_MS).toISOString();
   const { data: campanhas, error } = await supabaseAdmin
     .from("whatsapp_disparo_campanhas")
@@ -2678,7 +2650,11 @@ export async function recuperarEncadeamentosDisparoQstash() {
           campanhaId: campanha.id, erro,
         });
       }
-      if (await recuperarEncadeamentoCampanhaDisparo(campanha)) recuperados++;
+      await liberarLocksOrfaosCampanhaDisparo(campanha.id);
+      if (await filaDisparosDisponivel()) {
+        await reconciliarCampanhaDisparo(campanha.id);
+        if (await recuperarEncadeamentoCampanhaDisparo(campanha)) recuperados++;
+      } else await recalcularCampanha(campanha.id);
     } catch (erro) {
       falhas++;
       console.error("[WHATSAPP DISPARO WATCHDOG] Falha na recuperação:", {
@@ -2768,6 +2744,7 @@ export async function processarFilaDisparosWhatsapp(params: {
         break;
       }
       const status = await reagendarItemComErro(item, erro);
+      if (status === "reconciliacao_pendente") { ignorados += 1; continue; }
       if (status === "reagendado") reagendados += 1;
       if (status === "falha") {
         falhas += 1;

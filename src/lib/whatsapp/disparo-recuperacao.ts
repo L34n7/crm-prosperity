@@ -20,8 +20,7 @@ export function deveRecuperarEncadeamentoDisparo(
   if (
     item.status !== "pendente" ||
     item.tentativas >= item.max_tentativas ||
-    item.message_id ||
-    !item.qstash_message_id
+    item.message_id
   ) return false;
 
   const devido = Date.parse(item.next_attempt_at || item.created_at);
