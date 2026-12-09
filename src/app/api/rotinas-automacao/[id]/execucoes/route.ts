@@ -239,6 +239,27 @@ export async function GET(
   }
 
   const jobsLista = jobs || [];
+  const { data: sincronizacoes, error: sincronizacoesError } = execucaoIds.length
+    ? await supabase
+        .from("integracao_clientes_execucoes")
+        .select("id,automacao_execucao_id,status,offset_atual,pagina_tamanho,total_previsto,total_recebidos,total_criados,total_atualizados,total_ignorados,erro,iniciado_em,atualizado_em,encerrado_em")
+        .eq("empresa_id", usuario.empresa_id)
+        .in("automacao_execucao_id", execucaoIds)
+    : { data: [], error: null };
+
+  if (sincronizacoesError) {
+    return NextResponse.json(
+      { ok: false, error: sincronizacoesError.message },
+      { status: 500 },
+    );
+  }
+
+  const sincronizacaoPorExecucao = new Map(
+    (sincronizacoes || [])
+      .filter((item) => item.automacao_execucao_id)
+      .map((item) => [String(item.automacao_execucao_id), item]),
+  );
+
   const acaoIds = Array.from(
     new Set(jobsLista.map((item) => item.acao_id).filter(Boolean)),
   ) as string[];
@@ -325,6 +346,7 @@ export async function GET(
         execucao.contexto_json as Record<string, unknown> | null,
       ),
       contato: contatoContexto || (contatoId ? contatosPorId.get(contatoId) || null : null),
+      sincronizacao: sincronizacaoPorExecucao.get(execucao.id) || null,
       etapas,
       resumo: {
         total: etapas.length,

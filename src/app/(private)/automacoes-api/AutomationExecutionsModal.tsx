@@ -62,6 +62,21 @@ type Execucao = {
     canceladas: number;
     erros: number;
   };
+  sincronizacao: {
+    id: string;
+    status: string;
+    offset_atual: number;
+    pagina_tamanho: number;
+    total_previsto: number | null;
+    total_recebidos: number;
+    total_criados: number;
+    total_atualizados: number;
+    total_ignorados: number;
+    erro: string | null;
+    iniciado_em: string;
+    atualizado_em: string;
+    encerrado_em: string | null;
+  } | null;
   etapas: Job[];
 };
 
@@ -298,7 +313,14 @@ export default function AutomationExecutionsModal({
                         </div>
                       </div>
                       <div className={styles.groupStats}>
-                        <span><strong>{execucao.resumo.total}</strong> etapas</span>
+                        {execucao.sincronizacao ? (
+                          <>
+                            <span><strong>{execucao.sincronizacao.total_recebidos}</strong>{execucao.sincronizacao.total_previsto ? `/${execucao.sincronizacao.total_previsto}` : ""} clientes</span>
+                            {execucao.sincronizacao.total_criados ? <span>{execucao.sincronizacao.total_criados} novos</span> : null}
+                            {execucao.sincronizacao.total_atualizados ? <span>{execucao.sincronizacao.total_atualizados} atualizados</span> : null}
+                            {execucao.sincronizacao.total_ignorados ? <span>{execucao.sincronizacao.total_ignorados} ignorados</span> : null}
+                          </>
+                        ) : <span><strong>{execucao.resumo.total}</strong> etapas</span>}
                         {execucao.resumo.concluidas ? <span>{execucao.resumo.concluidas} concluídas</span> : null}
                         {execucao.resumo.pendentes + execucao.resumo.processando ? <span>{execucao.resumo.pendentes + execucao.resumo.processando} pendentes</span> : null}
                         {execucao.resumo.erros ? <span>{execucao.resumo.erros} com erro</span> : null}
@@ -308,7 +330,25 @@ export default function AutomationExecutionsModal({
 
                     {aberta ? (
                       <div className={styles.groupItems}>
-                        {!execucao.etapas.length ? <div className={styles.empty}>Nenhuma etapa materializada nesta execução.</div> : null}
+                        {execucao.sincronizacao ? (
+                          <div className={styles.groupItem}>
+                            <div className={styles.stepIndex}><RefreshCw size={15} /></div>
+                            <div className={styles.stepInfo}>
+                              <strong>Sincronização de clientes do ERP</strong>
+                              <small>
+                                {execucao.sincronizacao.total_recebidos}
+                                {execucao.sincronizacao.total_previsto ? ` de ${execucao.sincronizacao.total_previsto}` : ""}
+                                {" clientes processados"}
+                                {execucao.sincronizacao.erro ? ` · ${execucao.sincronizacao.erro}` : ""}
+                              </small>
+                            </div>
+                            <div className={styles.stepActions}>
+                              <span className={badgeClass(execucao.sincronizacao.status === "concluida" ? "concluida" : execucao.sincronizacao.status === "erro" ? "erro" : "processando")}>
+                                {statusLabel(execucao.sincronizacao.status === "executando" || execucao.sincronizacao.status === "pendente" ? "processando" : execucao.sincronizacao.status)}
+                              </span>
+                            </div>
+                          </div>
+                        ) : !execucao.etapas.length ? <div className={styles.empty}>Nenhuma etapa materializada nesta execução.</div> : null}
                         {execucao.etapas.map((job, index) => {
                           const cancelavel = ["pendente", "processando"].includes(job.status) && dados.pode_gerenciar;
                           return (

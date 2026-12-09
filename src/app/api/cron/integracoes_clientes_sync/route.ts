@@ -190,6 +190,15 @@ async function processarExecucao(job: Execucao) {
     assinatura = assinaturaAtual;
     if (pagina.clientes.length) {
       const resultado = await importarClientes(job.empresa_id, job.integracao_id, pagina.clientes);
+      const processadosComSucesso = resultado.criados + resultado.atualizados;
+      const taxaIgnorados = pagina.clientes.length
+        ? resultado.ignorados / pagina.clientes.length
+        : 0;
+      if (pagina.clientes.length >= 10 && taxaIgnorados >= 0.5 && processadosComSucesso < pagina.clientes.length / 2) {
+        throw new Error(
+          `A importação ignorou ${resultado.ignorados} de ${pagina.clientes.length} clientes nesta página. O cursor não avançou para evitar perda silenciosa de dados.`
+        );
+      }
       criados += resultado.criados;
       atualizados += resultado.atualizados;
       ignorados += resultado.ignorados;
