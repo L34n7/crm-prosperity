@@ -18,6 +18,11 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/r/kamila-calcados",
+        destination: "https://chat.whatsapp.com/IF06d3w7N4z73WmnZWYQXp",
+        permanent: false,
+      },
+      {
         source: "/site",
         destination: "/",
         permanent: true,
