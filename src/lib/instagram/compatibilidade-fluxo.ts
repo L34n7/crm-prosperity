@@ -101,9 +101,10 @@ export function validarConfiguracaoInterativaInstagram(
     const opcao = item as Record<string, unknown>;
     const id = String(opcao.id || opcao.valor || "").trim().toLocaleLowerCase("pt-BR");
     const titulo = String(opcao.titulo || "").trim().toLocaleLowerCase("pt-BR");
-    if (!id || id.length > 1000 || !titulo || titulo.length > 20 ||
+    const limiteTitulo = tipo === "pergunta_opcoes" ? 30 : 20;
+    if (!id || id.length > 1000 || !titulo || titulo.length > limiteTitulo ||
         ids.has(id) || titulos.has(titulo)) {
-      return "Preencha IDs e textos únicos nas opções; títulos de até 20 caracteres.";
+      return "Preencha IDs e textos únicos nas opções; títulos de até " + limiteTitulo + " caracteres.";
     }
     ids.add(id);
     titulos.add(titulo);

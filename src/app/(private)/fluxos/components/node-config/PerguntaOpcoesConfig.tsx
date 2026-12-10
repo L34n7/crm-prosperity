@@ -41,7 +41,7 @@ export default function PerguntaOpcoesConfig({
         <p className={styles.help}>Nenhuma opção cadastrada.</p>
       ) : (
         opcoes.map((opcao, index) => (
-          <div key={index} className={styles.optionRow}>
+          <div key={index} className={styles.botaoRespostaRow}>
             <label className={styles.botaoRespostaCampo}>
               <span className={styles.botaoRespostaLabel}>ID da resposta</span>
               <input
@@ -59,7 +59,9 @@ export default function PerguntaOpcoesConfig({
                 value={opcao.titulo}
                 onChange={(e) => onAtualizar(index, "titulo", e.target.value)}
                 placeholder="Comercial"
+                maxLength={30}
               />
+              <span className={styles.botaoRespostaCounter}>{opcao.titulo.length}/30</span>
             </label>
 
             <button

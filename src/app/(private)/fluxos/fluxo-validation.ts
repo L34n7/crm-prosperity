@@ -275,6 +275,25 @@ export function validarFluxoAntesDeAtivar({
       if (!Array.isArray(config.opcoes) || config.opcoes.length === 0) {
         return `O bloco "${titulo}" precisa ter pelo menos uma opção.`;
       }
+
+      const idsOpcoes = new Set<string>();
+      const titulosOpcoes = new Set<string>();
+      for (const opcao of config.opcoes as any[]) {
+        const id = String(opcao?.valor || "").trim().toLocaleLowerCase("pt-BR");
+        const tituloOpcao = String(opcao?.titulo || "").trim();
+        const tituloNormalizado = tituloOpcao.toLocaleLowerCase("pt-BR");
+        if (!id || !tituloOpcao) {
+          return `O bloco "${titulo}" possui uma opção sem ID ou texto.`;
+        }
+        if (tituloOpcao.length > 30) {
+          return `A opção "${tituloOpcao}" do bloco "${titulo}" possui ${tituloOpcao.length} caracteres. O limite é 30.`;
+        }
+        if (idsOpcoes.has(id) || titulosOpcoes.has(tituloNormalizado)) {
+          return `O bloco "${titulo}" precisa ter IDs e textos únicos nas opções.`;
+        }
+        idsOpcoes.add(id);
+        titulosOpcoes.add(tituloNormalizado);
+      }
     }
 
     if (tipoNo === TIPO_NO_PERGUNTA_LIVRE_IA) {
