@@ -136,6 +136,7 @@ async function garantirPostbacksInstagram(integracao: IntegracaoInstagram, token
 
 function validarInterativoInstagram(
   texto: string, opcoes: OpcaoInstagram[], limite: number, maxTexto: number,
+  maxTitulo = 20,
 ) {
   if (!texto.trim() || texto.trim().length > maxTexto) {
     throw new Error("Mensagem interativa do Instagram deve ter até " + maxTexto + " caracteres.");
@@ -147,8 +148,8 @@ function validarInterativoInstagram(
   for (const opcao of opcoes) {
     const id = normalizarRespostaInstagram(opcao.valor);
     if (!id || opcao.valor.length > 1000 ||
-        !opcao.titulo.trim() || opcao.titulo.trim().length > 20 || ids.has(id)) {
-      throw new Error("As opções do Instagram precisam de ID único e texto de até 20 caracteres.");
+        !opcao.titulo.trim() || opcao.titulo.trim().length > maxTitulo || ids.has(id)) {
+      throw new Error("As opções do Instagram precisam de ID único e texto de até " + maxTitulo + " caracteres.");
     }
     ids.add(id);
   }
@@ -259,7 +260,11 @@ export async function enviarTextoFluxoInstagram(
 export async function enviarPerguntaFluxoInstagram(
   ctx: ContextoEnvioInstagram, pergunta: string, opcoes: OpcaoInstagram[],
 ) {
-  validarInterativoInstagram(pergunta, opcoes, 13, 1000);
+  validarInterativoInstagram(pergunta, opcoes, 13, 1000, 30);
+  const quickRepliesNativos = opcoes.every((opcao) => opcao.titulo.trim().length <= 20);
+  if (!quickRepliesNativos) {
+    return enviarTextoFluxoInstagram(ctx, pergunta, opcoes);
+  }
   const corpo = {
     text: pergunta.trim(),
     quick_replies: opcoes.map((opcao) => ({
