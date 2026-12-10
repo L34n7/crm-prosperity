@@ -363,6 +363,42 @@ export async function solicitarCobrancaIntegracaoAgente(empresaId:string,integra
   return {ok:true,integracao_id:conexao.id,integracao_nome:conexao.nome,cliente:consulta.cliente,cobranca:{...cobranca,solicitada_em:solicitadaEm}};
 }
 
+export async function solicitarCobrancaVencidaMaisAntigaAgente(
+  empresaId:string,integracaoId:string,documento:string,
+){
+  if(!integracaoId)return {ok:false,code:"INTEGRACAO_OBRIGATORIA",error:"Selecione uma integração externa na configuração da ferramenta Solicitar cobrança."};
+  const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
+  if(!consulta.ok||!("cliente" in consulta))return consulta;
+  const titulos=Array.isArray(consulta.cliente?.titulos)?consulta.cliente.titulos:[];
+  const hoje=new Date().toISOString().slice(0,10);
+  const vencidos=titulos
+    .filter((titulo:any)=>{
+      const status=normalizarTextoNegocio(titulo?.status);
+      const vencimento=String(titulo?.vencimento||"").slice(0,10);
+      return Boolean(vencimento) && vencimento<hoje &&
+        !titulo?.pagamento &&
+        !/pago|paga|quitad|liquidad|baixad|cancelad/.test(status);
+    })
+    .sort((a:any,b:any)=>String(a.vencimento||"").localeCompare(String(b.vencimento||"")));
+  const titulo=vencidos[0];
+  if(!titulo)return {
+    ok:false,code:"SEM_COBRANCA_VENCIDA",
+    error:"Não há cobrança vencida em aberto para emitir segunda via.",
+    cliente:consulta.cliente,
+  };
+  const resultado=await solicitarCobrancaIntegracaoAgente(
+    empresaId,integracaoId,documento,String(titulo.id),
+  );
+  return {
+    ...resultado,
+    titulo_selecionado:{
+      id:String(titulo.id),vencimento:titulo.vencimento,
+      valor:titulo.valor,valor_corrigido:titulo.valor_corrigido,
+    },
+    quantidade_vencidas:vencidos.length,
+  };
+}
+
 export async function preconsultarNegocio(params: {
   empresaId: string;
   agenteId: string;
