@@ -5018,13 +5018,13 @@ export async function executarNo(params: {
         await Promise.all([
           supabaseAdmin
             .from("agentes_ia")
-            .select("id,nome,status,atende_whatsapp,integracoes_whatsapp_ids")
+            .select("id,nome,status,atende_whatsapp,integracoes_whatsapp_ids,debounce_ms")
             .eq("empresa_id", empresaId)
             .eq("id", agenteId)
             .maybeSingle(),
           supabaseAdmin
             .from("conversas")
-            .select("id,integracao_whatsapp_id,status,responsavel_id,aguardando_atendente")
+            .select("id,contato_id,integracao_whatsapp_id,status,responsavel_id,aguardando_atendente")
             .eq("empresa_id", empresaId)
             .eq("id", conversaId)
             .maybeSingle(),
@@ -5086,6 +5086,51 @@ export async function executarNo(params: {
 
       if (conversaUpdateError) {
         throw new Error(conversaUpdateError.message);
+      }
+
+      // A mensagem que escolheu a opção do Fluxo também precisa ser entregue ao
+      // agente recém-selecionado. Sem isso, a conversa muda de responsável mas
+      // o agente só responde se o cliente enviar uma segunda mensagem.
+      const { data: mensagemEntrada, error: mensagemEntradaError } = await supabaseAdmin
+        .from("mensagens")
+        .select("id,conteudo,tipo_mensagem")
+        .eq("empresa_id", empresaId)
+        .eq("conversa_id", conversaId)
+        .eq("remetente_tipo", "contato")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (mensagemEntradaError) {
+        throw new Error(mensagemEntradaError.message);
+      }
+
+      if (mensagemEntrada?.id && String(mensagemEntrada.conteudo || "").trim()) {
+        const { despacharMensagemParaAgente } = await import("@/lib/agentes-ia/dispatch");
+        await despacharMensagemParaAgente({
+          input: {
+            empresaId,
+            conversaId,
+            contatoId: String(conversa.contato_id || ""),
+            mensagemTexto: String(mensagemEntrada.conteudo || ""),
+            mensagemTipo:
+              ["texto", "imagem", "documento", "audio", "video"].includes(
+                String(mensagemEntrada.tipo_mensagem || "")
+              )
+                ? (String(mensagemEntrada.tipo_mensagem) as
+                    | "texto"
+                    | "imagem"
+                    | "documento"
+                    | "audio"
+                    | "video")
+                : "texto",
+            mensagemId: String(mensagemEntrada.id),
+            numeroDestino,
+            integracaoWhatsappId: conversa.integracao_whatsapp_id || null,
+          },
+          agente,
+          contatoId: conversa.contato_id || null,
+        });
       }
 
       await registrarLog({

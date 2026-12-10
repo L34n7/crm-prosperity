@@ -1099,7 +1099,10 @@ export async function PATCH(request: Request) {
     }
     const modo = normalizarModo(body.modo_atendimento ?? atual.modo_atendimento);
     const fluxosIds = idsString(body.fluxos_ids ?? atual.fluxos_ids);
-    const fallbackExclusivo = booleano(body.fallback_exclusivo ?? atual.fallback_exclusivo);
+    const fallbackExclusivo =
+      modo === "por_fluxo"
+        ? false
+        : booleano(body.fallback_exclusivo ?? atual.fallback_exclusivo);
     const fallbackTipo = normalizarFallbackTipo(body.fallback_tipo ?? atual.fallback_tipo);
     const fallbackFluxoId =
       fallbackTipo === "fluxo"
@@ -1111,9 +1114,12 @@ export async function PATCH(request: Request) {
     const aceiteSemContingencia = booleano(
       body.fallback_sem_contingencia_aceito ?? atual.fallback_sem_contingencia_aceito
     );
-    const gatilhos = Array.isArray(body.gatilhos)
-      ? gatilhosBody(body.gatilhos)
-      : await carregarGatilhosAgente(contexto.empresaId, id);
+    const gatilhos =
+      modo === "por_fluxo"
+        ? []
+        : Array.isArray(body.gatilhos)
+          ? gatilhosBody(body.gatilhos)
+          : await carregarGatilhosAgente(contexto.empresaId, id);
 
     if (integracoesInstagram.length && fallbackTipo === "fluxo" && fallbackFluxoId) {
       const {data: fluxoContingencia,error: erroFluxo} = await supabaseAdmin

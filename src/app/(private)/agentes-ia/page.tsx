@@ -877,6 +877,8 @@ export default function AgentesIaPage() {
       ...editor,
       modo_atendimento: modo,
       fallback_exclusivo: modo === "geral" ? editor.fallback_exclusivo : false,
+      fluxos_ids: modo === "por_fluxo" ? [] : editor.fluxos_ids,
+      gatilhos: modo === "por_fluxo" ? [] : editor.gatilhos,
     });
   }
 
@@ -1991,6 +1993,9 @@ export default function AgentesIaPage() {
                           <div className={styles.scopeHint}>
                             <strong>Acionamento pelo Fluxo:</strong> este agente só assume quando for selecionado explicitamente em um bloco Transferir → Agente de IA. Não participa do fallback e não precisa selecionar “Todos os fluxos”.
                           </div>
+                        </>
+                      ) : (
+                        <>
                           <label className={styles.checkRow}>
                             <input
                               type="checkbox"
@@ -2067,8 +2072,8 @@ export default function AgentesIaPage() {
                           >
                             <Plus size={16} /> Adicionar palavra-chave
                           </button>
+
                         </>
-                      ) : null}
                     </section>
                   </div>
                 </div>
