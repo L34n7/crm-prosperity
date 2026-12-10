@@ -2668,6 +2668,71 @@ export async function processarPendenciaNegocio(
         "a encontrar a melhor alternativa. 😊",
       ];
     }
+    // Garantia operacional: o runtime de negócio não pode afirmar que
+    // encaminhou/transferiu para a equipe sem efetivar a transferência.
+    // Ferramentas genéricas (como transferir_humano) são executadas pelo
+    // runtime conversacional; quando o negócio absorve a mensagem, esta
+    // barreira efetiva a mesma ação antes de publicar a promessa.
+    const prometeTransferenciaHumana = saidaFinal.mensagens.some((texto) =>
+      /\\b(?:vou|vamos|irei|ser[aá]|foi)\\s+(?:encaminhar|transferir|encaminhado|transferido)|\\b(?:encaminhei|transferi)|\\bequipe\\s+(?:dar[aá]|vai dar|continuar[aá])\\s+(?:continuidade|o atendimento)/i.test(
+        String(texto || "")
+      )
+    );
+    const transferenciaJaExecutada = ctx.ferramentasExecutadas.some((item) =>
+      /transferir/i.test(String(item.nome || "")) &&
+      Boolean((item.resultado as { ok?: boolean; transferido?: boolean; jaEstavaComHumano?: boolean } | undefined)?.ok !== false)
+    );
+    if (prometeTransferenciaHumana && !transferenciaJaExecutada) {
+      const { data: ferramentaTransferencia } = await supabaseAdmin
+        .from("agente_ia_ferramentas")
+        .select("config_json")
+        .eq("empresa_id", pendencia.empresa_id)
+        .eq("agente_id", agente.id)
+        .eq("tipo", "transferir_humano")
+        .eq("ativo", true)
+        .maybeSingle();
+      if (ferramentaTransferencia) {
+        const config = (ferramentaTransferencia.config_json || {}) as Record<string, unknown>;
+        const setorId = String(config.setor_id || "").trim() || null;
+        const transferencia = await executarContingenciaAgente(
+          {
+            ...agente,
+            fallback_tipo: "transferir_humano",
+            fallback_transferencia_json: {
+              ...config,
+              escopo_fila: setorId ? "setor" : "geral",
+              setor_id: setorId,
+              estrategia_transferencia: config.estrategia_transferencia || "fila_setor",
+              atendente_id: config.atendente_id || null,
+              incluir_administradores_distribuicao:
+                config.incluir_administradores === true,
+              mensagem: "",
+            },
+          },
+          pendencia
+        );
+        ctx.ferramentasExecutadas.push({
+          nome: "transferir_humano",
+          argumentos: { motivo: "promessa_operacional_runtime_negocio" },
+          resultado: transferencia,
+        });
+        const transferenciaOk =
+          transferencia?.ok === true &&
+          (transferencia?.executado !== false);
+        if (transferenciaOk) {
+          ctx.acaoCriticaExecutada = true;
+        } else {
+          saidaFinal.mensagens = [
+            "Não consegui encaminhar seu atendimento neste momento. Por favor, tente novamente em instantes.",
+          ];
+        }
+      } else {
+        saidaFinal.mensagens = [
+          "Não consegui encaminhar seu atendimento neste momento. Por favor, tente novamente em instantes.",
+        ];
+      }
+    }
+
     // Sequência da cotação: proposta -> mídia -> texto complementar ->
     // continuação natural da IA. A confirmação de entrega da mídia evita que
     // o WhatsApp mostre o convite comercial antes da imagem.

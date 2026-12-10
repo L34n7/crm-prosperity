@@ -344,7 +344,16 @@ export async function solicitarCobrancaIntegracaoAgente(empresaId:string,integra
   if(!consulta.ok||!("cliente" in consulta))return consulta;
   const conexao=await resolverConexaoClientes(empresaId,integracaoId);
   const encontrados=await buscarClientesIntegracao(conexao,String(documento).replace(/\D/g,""));
-  const cliente=encontrados[0];const titulo=(cliente?.titulos||[]).find(t=>t.id===String(tituloExternoId||"").trim());
+  const cliente=encontrados[0];
+  const referenciaTitulo=String(tituloExternoId||"").trim();
+  const referenciaData=referenciaTitulo.match(/^(\\d{1,2})[\\/.](\\d{1,2})[\\/.](\\d{4})$/);
+  const vencimentoReferencia=referenciaData
+    ? `${referenciaData[3]}-${referenciaData[2].padStart(2,"0")}-${referenciaData[1].padStart(2,"0")}`
+    : "";
+  const titulo=(cliente?.titulos||[]).find(t=>
+    t.id===referenciaTitulo ||
+    (Boolean(vencimentoReferencia) && String(t.vencimento||"").slice(0,10)===vencimentoReferencia)
+  );
   if(!titulo)return {ok:false,code:"TITULO_NAO_ENCONTRADO",error:"A fatura informada não está disponível após atualizar o cliente. Consulte o cliente novamente."};
   const status=normalizarTextoNegocio(titulo.status);
   if(titulo.cancelamento||titulo.pagamento||/pago|paga|quitad|liquidad|baixad|cancelad/.test(status))return {ok:false,code:"TITULO_NAO_ABERTO",error:"A fatura selecionada não está mais em aberto."};
