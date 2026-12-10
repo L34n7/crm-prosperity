@@ -17,6 +17,7 @@ import { listarGruposDistribuicao } from "@/lib/agendas/capacidade";
 import { normalizarJanelaEnvioFollowup } from "@/lib/agentes-ia/followup-ciclo";
 import { DELAY_DINAMICO_PADRAO, normalizarDelayDinamico } from "@/lib/agentes-ia/delay-dinamico";
 import { TAMANHO_MENSAGENS_PADRAO, normalizarTamanhoMensagens } from "@/lib/agentes-ia/tamanho-mensagens";
+import { normalizarEncerramentoInatividadeAgente } from "@/lib/agentes-ia/encerramento-inatividade-config";
 import { obterGrupoDistribuicao } from "@/lib/agendas/distribuicao";
 import { podeAcessarInstagram } from "@/lib/instagram/config";
 import { escopoInstagramDoFluxo } from "@/lib/instagram/compatibilidade-fluxo";
@@ -1312,6 +1313,9 @@ export async function PATCH(request: Request) {
     const followupInatividade = normalizarFollowupInatividade(
       body.followup_inatividade ?? metadataAtual.followup_inatividade
     );
+    const encerramentoInatividade = normalizarEncerramentoInatividadeAgente(
+      body.encerramento_inatividade ?? metadataAtual.encerramento_inatividade
+    );
     // Campos configuráveis por agente; não existem regras de empresa no código.
     const janelaEntrada = body.followup_janela_envio ?? metadataAtual.followup_janela_envio;
     const janelaFollowup = normalizarJanelaEnvioFollowup(janelaEntrada);
@@ -1398,6 +1402,7 @@ export async function PATCH(request: Request) {
       metadata_json: {
         ...metadataAtual,
         followup_inatividade: followupInatividade,
+        encerramento_inatividade: encerramentoInatividade,
         followup_janela_envio: janelaFollowup,
         followup_fallback_textos: fallbackTextos,
         delay_dinamico: delayDinamico,

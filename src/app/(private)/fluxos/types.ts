@@ -69,6 +69,15 @@ export type EstrategiaTransferenciaNode =
   | "menos_conversas";
 
 export type EscopoFilaNode = "setor" | "geral";
+export type TipoDestinoTransferenciaNode = "humano" | "agente_ia";
+
+export type AgenteIaOpcao = {
+  id: string;
+  nome: string;
+  status: string;
+  atende_whatsapp?: boolean | null;
+  integracoes_whatsapp_ids?: string[] | null;
+};
 
 export type AtendenteOpcao = {
   id: string;

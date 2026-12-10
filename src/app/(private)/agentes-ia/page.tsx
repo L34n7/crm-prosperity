@@ -40,6 +40,11 @@ import FollowupInatividadeEditor from "./components/FollowupInatividadeEditor";
 import DelayDinamicoEditor from "./components/DelayDinamicoEditor";
 import { normalizarDelayDinamico } from "@/lib/agentes-ia/delay-dinamico";
 import { OPCOES_TAMANHO_MENSAGENS, normalizarTamanhoMensagens } from "@/lib/agentes-ia/tamanho-mensagens";
+import {
+  MAX_ENCERRAMENTO_INATIVIDADE_MINUTOS,
+  MIN_ENCERRAMENTO_INATIVIDADE_MINUTOS,
+  normalizarEncerramentoInatividadeAgente,
+} from "@/lib/agentes-ia/encerramento-inatividade-config";
 import CotacaoPosCotacaoEditor from "./components/CotacaoPosCotacaoEditor";
 import CotacaoPlanosFerramentaEditor from "./components/CotacaoPlanosFerramentaEditor";
 import {
@@ -427,6 +432,7 @@ function normalizarAgente(
   clone.metadata_json = {
     ...metadata,
     followup_inatividade: normalizarFollowupInatividade(metadata.followup_inatividade),
+    encerramento_inatividade: normalizarEncerramentoInatividadeAgente(metadata.encerramento_inatividade),
     followup_janela_envio: normalizarJanelaEnvioFollowup(metadata.followup_janela_envio),
     followup_fallback_textos: Array.isArray(metadata.followup_fallback_textos)
       ? metadata.followup_fallback_textos : [],
@@ -589,6 +595,10 @@ export default function AgentesIaPage() {
 
   const followupInatividade = useMemo(
     () => normalizarFollowupInatividade(editor?.metadata_json?.followup_inatividade),
+    [editor?.metadata_json]
+  );
+  const encerramentoInatividade = useMemo(
+    () => normalizarEncerramentoInatividadeAgente(editor?.metadata_json?.encerramento_inatividade),
     [editor?.metadata_json]
   );
 
@@ -1052,6 +1062,7 @@ export default function AgentesIaPage() {
           tamanho_mensagens: normalizarTamanhoMensagens(editor.metadata_json?.tamanho_mensagens),
           delay_dinamico: delayDinamico,
           followup_inatividade: followupInatividade,
+          encerramento_inatividade: encerramentoInatividade,
           followup_janela_envio: janelaFollowup,
           followup_fallback_textos: fallbackTextosFollowup,
           modo_atendimento: editor.modo_atendimento,
@@ -1748,6 +1759,72 @@ export default function AgentesIaPage() {
                         setErro("");
                       }}
                     />
+                    <div className={styles.scopeHint} style={{ marginTop: 14 }}>
+                      <strong>Encerramento por inatividade:</strong> aplica-se somente
+                      enquanto este Agente de IA for o responsável pela conversa. Se o
+                      atendimento for transferido para um humano, este encerramento deixa
+                      de atuar.
+                    </div>
+                    <label className={styles.checkRow}>
+                      <input
+                        type="checkbox"
+                        checked={encerramentoInatividade.ativo}
+                        onChange={(event) => {
+                          if (!editor) return;
+                          setEditor({
+                            ...editor,
+                            metadata_json: {
+                              ...(editor.metadata_json || {}),
+                              encerramento_inatividade: {
+                                ...encerramentoInatividade,
+                                ativo: event.target.checked,
+                              },
+                            },
+                          });
+                        }}
+                      />
+                      <span>
+                        <strong>Encerrar conversa automaticamente por inatividade</strong>
+                        <small>
+                          Fecha a conversa e o protocolo quando o cliente parar de interagir
+                          com este agente. Uma nova mensagem futura poderá iniciar o fluxo
+                          novamente.
+                        </small>
+                      </span>
+                    </label>
+                    {encerramentoInatividade.ativo && (
+                      <div className={styles.formGrid} style={{ marginTop: 10 }}>
+                        <label className={styles.field}>
+                          <span>Encerrar após</span>
+                          <input
+                            type="number"
+                            min={MIN_ENCERRAMENTO_INATIVIDADE_MINUTOS}
+                            max={MAX_ENCERRAMENTO_INATIVIDADE_MINUTOS}
+                            step={5}
+                            value={encerramentoInatividade.minutos}
+                            onChange={(event) => {
+                              if (!editor) return;
+                              const minutos = Number(event.target.value);
+                              setEditor({
+                                ...editor,
+                                metadata_json: {
+                                  ...(editor.metadata_json || {}),
+                                  encerramento_inatividade:
+                                    normalizarEncerramentoInatividadeAgente({
+                                      ...encerramentoInatividade,
+                                      minutos,
+                                    }),
+                                },
+                              });
+                            }}
+                          />
+                          <small className={styles.fieldHint}>
+                            Minutos de inatividade. O processamento ocorre em ciclos de até
+                            5 minutos.
+                          </small>
+                        </label>
+                      </div>
+                    )}
                     {followupInatividade.ativo && (
                       <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
                         <label className={styles.checkRow}>

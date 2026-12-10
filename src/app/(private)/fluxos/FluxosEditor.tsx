@@ -123,6 +123,7 @@ import type {
   PreviaGeracaoDescricaoIa,
   ResultadoEncerramentoFluxo,
   TemplateWhatsappOpcao,
+  TipoDestinoTransferenciaNode,
   TipoValorConversao,
 } from "./types";
 import {
@@ -812,6 +813,9 @@ function FluxosPageContent() {
     responsaveisAgenda,
     carregandoAgendasOpcoes,
     carregarAgendasOpcoes,
+    agentesIa,
+    carregandoAgentesIa,
+    carregarAgentesIa,
     setores,
     atendentes,
     carregandoSetores,
@@ -939,6 +943,9 @@ function FluxosPageContent() {
 
   const [erroEdicaoFluxo, setErroEdicaoFluxo] = useState("");
 
+  const [tipoDestinoTransferenciaNode, setTipoDestinoTransferenciaNode] =
+    useState<TipoDestinoTransferenciaNode>("humano");
+  const [agenteIaDestinoNode, setAgenteIaDestinoNode] = useState("");
   const [setorDestino, setSetorDestino] = useState("");
   const [escopoFilaTransferenciaNode, setEscopoFilaTransferenciaNode] =
     useState<EscopoFilaNode>("geral");
@@ -2114,6 +2121,7 @@ function FluxosPageContent() {
   useEffect(() => {
     carregarFluxos();
     carregarSetores();
+    carregarAgentesIa();
     carregarMidias();
     carregarIntegracoesWhatsapp();
     carregarIntegracoesInstagram();
@@ -2526,6 +2534,8 @@ const onConnect = useCallback(
           : tipoNo === "transferir_setor"
           ? {
               mensagem: "Vou te encaminhar para um atendente.",
+              destino_tipo: "humano",
+              agente_ia_id: null,
               escopo_fila:
                 fluxoSistemaCalendario || !empresaPossuiSetores
                   ? "geral"
@@ -2717,6 +2727,12 @@ function offsetLabelConexao(edgeId: string) {
       String(configuracaoJson?.botao_texto || "Acessar")
     );
     setRedirectUrlNode(String(configuracaoJson?.url || ""));
+    setTipoDestinoTransferenciaNode(
+      String(configuracaoJson?.destino_tipo || "") === "agente_ia"
+        ? "agente_ia"
+        : "humano"
+    );
+    setAgenteIaDestinoNode(String(configuracaoJson?.agente_ia_id || ""));
     setSetorDestino(
       empresaPossuiSetores ? configuracaoJson?.setor_id || "" : ""
     );
@@ -3204,25 +3220,35 @@ async function aplicarEdicaoNoInterno() {
   }
 
   if (tipoNodeEdicao === "transferir_setor") {
-      if (escopoFilaTransferenciaNode === "setor" && !setorDestino) {
-        setErro("Selecione o setor destino da transferência.");
-        return;
-      }
-
-      if (
-        escopoFilaTransferenciaNode === "setor" &&
-        estrategiaTransferenciaNode === "atendente_especifico"
-      ) {
-        const atendenteValido = atendentes.some(
-          (atendente) =>
-            atendente.id === atendenteDestinoNode &&
-            (atendente.is_administrador === true ||
-              atendente.setor_ids.includes(setorDestino))
+      if (tipoDestinoTransferenciaNode === "agente_ia") {
+        const agenteValido = agentesIa.some(
+          (agente) => agente.id === agenteIaDestinoNode && agente.status === "ativo"
         );
-
-        if (!atendenteValido) {
-          setErro("Selecione um atendente ativo vinculado ao setor destino.");
+        if (!agenteValido) {
+          setErro("Selecione um Agente de IA ativo para assumir o atendimento.");
           return;
+        }
+      } else {
+        if (escopoFilaTransferenciaNode === "setor" && !setorDestino) {
+          setErro("Selecione o setor destino da transferência.");
+          return;
+        }
+
+        if (
+          escopoFilaTransferenciaNode === "setor" &&
+          estrategiaTransferenciaNode === "atendente_especifico"
+        ) {
+          const atendenteValido = atendentes.some(
+            (atendente) =>
+              atendente.id === atendenteDestinoNode &&
+              (atendente.is_administrador === true ||
+                atendente.setor_ids.includes(setorDestino))
+          );
+
+          if (!atendenteValido) {
+            setErro("Selecione um atendente ativo vinculado ao setor destino.");
+            return;
+          }
         }
       }
     }
@@ -3761,10 +3787,22 @@ async function aplicarEdicaoNoInterno() {
       }
 
       if (tipoFinal === "transferir_setor") {
-        configuracao_json.escopo_fila = escopoFilaTransferenciaEfetivo;
+        configuracao_json.destino_tipo = tipoDestinoTransferenciaNode;
+        configuracao_json.agente_ia_id =
+          tipoDestinoTransferenciaNode === "agente_ia"
+            ? agenteIaDestinoNode || null
+            : null;
+        configuracao_json.escopo_fila =
+          tipoDestinoTransferenciaNode === "humano"
+            ? escopoFilaTransferenciaEfetivo
+            : "geral";
         configuracao_json.setor_id =
-          escopoFilaTransferenciaEfetivo === "setor" ? setorDestino : null;
+          tipoDestinoTransferenciaNode === "humano" &&
+          escopoFilaTransferenciaEfetivo === "setor"
+            ? setorDestino
+            : null;
         configuracao_json.estrategia_transferencia =
+          tipoDestinoTransferenciaNode === "humano" &&
           escopoFilaTransferenciaEfetivo === "setor"
             ? estrategiaDistribuicaoDisponivel(
                 estrategiaTransferenciaNode,
@@ -3773,10 +3811,12 @@ async function aplicarEdicaoNoInterno() {
               )
             : "fila_setor";
         configuracao_json.incluir_administradores_distribuicao =
+          tipoDestinoTransferenciaNode === "humano" &&
           escopoFilaTransferenciaEfetivo === "setor"
             ? incluirAdministradoresTransferenciaNode
             : false;
         configuracao_json.atendente_id =
+          tipoDestinoTransferenciaNode === "humano" &&
           escopoFilaTransferenciaEfetivo === "setor" &&
           estrategiaTransferenciaNode === "atendente_especifico"
             ? atendenteDestinoNode || null
@@ -5665,6 +5705,10 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
 
                                           {tipoNodeEdicao === "transferir_setor" && (
                     <TransferenciaConfig
+                              tipoDestino={tipoDestinoTransferenciaNode}
+                              agenteIaDestino={agenteIaDestinoNode}
+                              agentesIa={agentesIa}
+                              carregandoAgentesIa={carregandoAgentesIa}
                               escopoFila={
                                 empresaPossuiSetores
                                   ? escopoFilaTransferenciaNode
@@ -5690,6 +5734,31 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
                                   atendente.is_administrador === true ||
                                   atendente.setor_ids.includes(setorDestino)
                               )}
+                              onTipoDestinoChange={(tipo) => {
+                                setTipoDestinoTransferenciaNode(tipo);
+                                if (tipo === "agente_ia") {
+                                  setSetorDestino("");
+                                  setAtendenteDestinoNode("");
+                                  setEstrategiaTransferenciaNode("fila_setor");
+                                  setIncluirAdministradoresTransferenciaNode(false);
+                                  if (
+                                    mensagemNode.trim() === "Vou te encaminhar para um atendente."
+                                  ) {
+                                    setMensagemNode(
+                                      "Vou direcionar seu atendimento para nosso assistente virtual."
+                                    );
+                                  }
+                                } else {
+                                  setAgenteIaDestinoNode("");
+                                  if (
+                                    mensagemNode.trim() ===
+                                    "Vou direcionar seu atendimento para nosso assistente virtual."
+                                  ) {
+                                    setMensagemNode("Vou te encaminhar para um atendente.");
+                                  }
+                                }
+                              }}
+                              onAgenteIaDestinoChange={setAgenteIaDestinoNode}
                               onEscopoFilaChange={(escopo) => {
                                 setEscopoFilaTransferenciaNode(escopo);
                                 if (escopo === "geral") {

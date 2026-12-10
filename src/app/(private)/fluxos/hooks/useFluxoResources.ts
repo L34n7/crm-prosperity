@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import type {
   AgendaGrupoDistribuicaoOpcao,
   AgendaOpcao,
+  AgenteIaOpcao,
   AtendenteOpcao,
   IntegracaoWhatsappOpcao,
   IntegracaoInstagramOpcao,
@@ -46,6 +47,9 @@ export default function useFluxoResources({
   const [responsaveisAgenda, setResponsaveisAgenda] = useState<
     AtendenteOpcao[]
   >([]);
+
+  const [agentesIa, setAgentesIa] = useState<AgenteIaOpcao[]>([]);
+  const [carregandoAgentesIa, setCarregandoAgentesIa] = useState(false);
 
   const [setores, setSetores] = useState<SetorOpcao[]>([]);
   const [atendentes, setAtendentes] = useState<AtendenteOpcao[]>([]);
@@ -191,6 +195,39 @@ export default function useFluxoResources({
     }
   }, [onError]);
 
+  const carregarAgentesIa = useCallback(async () => {
+    try {
+      setCarregandoAgentesIa(true);
+      const res = await fetch("/api/agentes-ia", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || "Erro ao carregar agentes de IA.");
+      }
+      setAgentesIa(
+        (Array.isArray(json.agentes) ? json.agentes : [])
+          .filter(
+            (item: AgenteIaOpcao) =>
+              item.status === "ativo" && item.atende_whatsapp !== false,
+          )
+          .map((item: AgenteIaOpcao) => ({
+            id: item.id,
+            nome: item.nome,
+            status: item.status,
+            atende_whatsapp: item.atende_whatsapp,
+            integracoes_whatsapp_ids: Array.isArray(item.integracoes_whatsapp_ids)
+              ? item.integracoes_whatsapp_ids
+              : [],
+          })),
+      );
+    } catch (error) {
+      onError(
+        error instanceof Error ? error.message : "Erro ao carregar agentes de IA.",
+      );
+    } finally {
+      setCarregandoAgentesIa(false);
+    }
+  }, [onError]);
+
   const carregarSetores = useCallback(async () => {
     try {
       setCarregandoSetores(true);
@@ -232,6 +269,9 @@ export default function useFluxoResources({
     responsaveisAgenda,
     carregandoAgendasOpcoes,
     carregarAgendasOpcoes,
+    agentesIa,
+    carregandoAgentesIa,
+    carregarAgentesIa,
     setores,
     atendentes,
     carregandoSetores,

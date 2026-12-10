@@ -4968,127 +4968,250 @@ export async function executarNo(params: {
   }
 
   if (no.tipo_no === "transferir_setor") {
-  const configTransferencia = no.configuracao_json || {};
-  const mensagem = String(configTransferencia.mensagem || "").trim();
-  // CRM_QUEUE_SCOPE_ENGINE_V1
-  const escopoFilaTransferencia =
-    String(configTransferencia.escopo_fila || "").trim() === "geral"
-      ? "geral"
-      : "setor";
-  const setorDestino =
-    escopoFilaTransferencia === "geral"
-      ? null
-      : String(configTransferencia.setor_id || "").trim() || null;
-  const atribuicao = await resolverAtribuicaoTransferencia({
-    empresaId,
-    setorId: setorDestino,
-    escopoFila: escopoFilaTransferencia,
-    estrategia: configTransferencia.estrategia_transferencia,
-    atendenteId: configTransferencia.atendente_id,
-    incluirAdministradores:
-      configTransferencia.incluir_administradores_distribuicao,
-  });
-  const protocoloAtivo = await buscarOuCriarProtocoloAutomacao({
-    empresaId,
-    conversaId,
-  });
-
-  if (mensagem) {
-    const envio = await enviarMensagemAutomacao({
+    const configTransferencia = no.configuracao_json || {};
+    const mensagem = String(configTransferencia.mensagem || "").trim();
+    const destinoTipo =
+      String(configTransferencia.destino_tipo || "") === "agente_ia"
+        ? "agente_ia"
+        : "humano";
+    const protocoloAtivo = await buscarOuCriarProtocoloAutomacao({
       empresaId,
       conversaId,
-      numeroDestino,
-      conteudo: mensagem,
-      execucaoId,
-      noId: no.id,
     });
 
-    if (
-      await interromperNoPorFalhaEnvioAutomacao({
+    if (mensagem) {
+      const envio = await enviarMensagemAutomacao({
+        empresaId,
+        conversaId,
+        numeroDestino,
+        conteudo: mensagem,
+        execucaoId,
+        noId: no.id,
+      });
+
+      if (
+        await interromperNoPorFalhaEnvioAutomacao({
+          empresaId,
+          conversaId,
+          execucaoId,
+          fluxoId,
+          no,
+          numeroDestino,
+          resultado: envio,
+          tipoEnvio: "transferir_setor",
+          mensagemTexto,
+        })
+      ) {
+        return;
+      }
+    }
+
+    const agora = new Date().toISOString();
+
+    if (destinoTipo === "agente_ia") {
+      const agenteId = String(configTransferencia.agente_ia_id || "").trim();
+      if (!agenteId) {
+        throw new Error("O bloco Transferir não possui um Agente de IA configurado.");
+      }
+
+      const [{ data: agente, error: agenteError }, { data: conversa, error: conversaError }] =
+        await Promise.all([
+          supabaseAdmin
+            .from("agentes_ia")
+            .select("id,nome,status,atende_whatsapp,integracoes_whatsapp_ids")
+            .eq("empresa_id", empresaId)
+            .eq("id", agenteId)
+            .maybeSingle(),
+          supabaseAdmin
+            .from("conversas")
+            .select("id,integracao_whatsapp_id,status,responsavel_id,aguardando_atendente")
+            .eq("empresa_id", empresaId)
+            .eq("id", conversaId)
+            .maybeSingle(),
+        ]);
+
+      if (agenteError) throw new Error(agenteError.message);
+      if (conversaError) throw new Error(conversaError.message);
+      if (!agente || agente.status !== "ativo" || agente.atende_whatsapp === false) {
+        throw new Error("O Agente de IA selecionado está inativo ou não atende WhatsApp.");
+      }
+      if (!conversa) {
+        throw new Error("A conversa não foi encontrada para transferir ao Agente de IA.");
+      }
+      if (conversa.responsavel_id || conversa.aguardando_atendente === true) {
+        throw new Error("A conversa já está sob responsabilidade de atendimento humano.");
+      }
+
+      const integracoesAgente = Array.isArray(agente.integracoes_whatsapp_ids)
+        ? agente.integracoes_whatsapp_ids.map(String).filter(Boolean)
+        : [];
+      if (
+        integracoesAgente.length > 0 &&
+        (!conversa.integracao_whatsapp_id ||
+          !integracoesAgente.includes(String(conversa.integracao_whatsapp_id)))
+      ) {
+        throw new Error(
+          `O Agente de IA "${agente.nome}" não está habilitado para a integração WhatsApp desta conversa.`
+        );
+      }
+
+      await supabaseAdmin
+        .from("automacao_execucoes")
+        .update({
+          status: "finalizado",
+          finished_at: agora,
+          updated_at: agora,
+        })
+        .eq("id", execucaoId)
+        .eq("empresa_id", empresaId);
+
+      const { error: conversaUpdateError } = await supabaseAdmin
+        .from("conversas")
+        .update({
+          setor_id: null,
+          escopo_fila: "geral",
+          status: "bot",
+          responsavel_id: null,
+          bot_ativo: true,
+          aguardando_atendente: false,
+          origem_atendimento: "bot",
+          agente_ia_id: agente.id,
+          agente_ia_protocolo_id: protocoloAtivo.id,
+          agente_ia_fallback_ativo: false,
+          closed_at: null,
+          updated_at: agora,
+        })
+        .eq("id", conversaId)
+        .eq("empresa_id", empresaId);
+
+      if (conversaUpdateError) {
+        throw new Error(conversaUpdateError.message);
+      }
+
+      await registrarLog({
+        empresaId,
+        execucaoId,
+        fluxoId,
+        noId: no.id,
+        tipoEvento: "execucao_transferida_agente_ia",
+        descricao: "Execução finalizada com transferência de responsabilidade para Agente de IA.",
+        entrada: configTransferencia,
+        saida: {
+          mensagem_enviada: !!mensagem,
+          mensagem,
+          agente_ia_id: agente.id,
+          agente_ia_nome: agente.nome,
+          conversa_protocolo_id: protocoloAtivo.id,
+        },
+      });
+
+      await registrarEventoRastreamentoFluxo({
         empresaId,
         conversaId,
         execucaoId,
         fluxoId,
-        no,
-        numeroDestino,
-        resultado: envio,
-        tipoEnvio: "transferir_setor",
-        mensagemTexto,
-      })
-    ) {
+        noId: no.id,
+        tipo: "fluxo_transferido_atendimento",
+        metadata: {
+          tipo_encerramento: "transferencia_agente_ia",
+          agente_ia_id: agente.id,
+          agente_ia_nome: agente.nome,
+          conversa_protocolo_id: protocoloAtivo.id,
+        },
+      });
+
       return;
     }
+
+    // CRM_QUEUE_SCOPE_ENGINE_V1
+    const escopoFilaTransferencia =
+      String(configTransferencia.escopo_fila || "").trim() === "geral"
+        ? "geral"
+        : "setor";
+    const setorDestino =
+      escopoFilaTransferencia === "geral"
+        ? null
+        : String(configTransferencia.setor_id || "").trim() || null;
+    const atribuicao = await resolverAtribuicaoTransferencia({
+      empresaId,
+      setorId: setorDestino,
+      escopoFila: escopoFilaTransferencia,
+      estrategia: configTransferencia.estrategia_transferencia,
+      atendenteId: configTransferencia.atendente_id,
+      incluirAdministradores:
+        configTransferencia.incluir_administradores_distribuicao,
+    });
+
+    await supabaseAdmin
+      .from("automacao_execucoes")
+      .update({
+        status: "finalizado",
+        finished_at: agora,
+        updated_at: agora,
+      })
+      .eq("id", execucaoId)
+      .eq("empresa_id", empresaId);
+
+    await supabaseAdmin
+      .from("conversas")
+      .update({
+        setor_id: atribuicao.setorId,
+        escopo_fila: atribuicao.escopoFila,
+        status: atribuicao.responsavelId ? "em_atendimento" : "fila",
+        responsavel_id: atribuicao.responsavelId,
+        bot_ativo: false,
+        aguardando_atendente: !atribuicao.responsavelId,
+        agente_ia_id: null,
+        agente_ia_protocolo_id: null,
+        agente_ia_fallback_ativo: false,
+        updated_at: agora,
+      })
+      .eq("id", conversaId)
+      .eq("empresa_id", empresaId);
+
+    await registrarLog({
+      empresaId,
+      execucaoId,
+      fluxoId,
+      noId: no.id,
+      tipoEvento: "execucao_transferida_atendimento",
+      descricao: atribuicao.responsavelId
+        ? "Execução finalizada com transferência direta para atendente."
+        : "Execução finalizada com transferência para a fila do setor.",
+      entrada: configTransferencia,
+      saida: {
+        mensagem_enviada: !!mensagem,
+        mensagem,
+        setor_id: setorDestino,
+        responsavel_id: atribuicao.responsavelId,
+        atendente_nome: atribuicao.atendenteNome,
+        estrategia_solicitada: atribuicao.estrategiaSolicitada,
+        estrategia_aplicada: atribuicao.estrategiaAplicada,
+        fallback_motivo: atribuicao.fallbackMotivo,
+        conversa_protocolo_id: protocoloAtivo.id,
+      },
+    });
+
+    await registrarEventoRastreamentoFluxo({
+      empresaId,
+      conversaId,
+      execucaoId,
+      fluxoId,
+      noId: no.id,
+      tipo: "fluxo_transferido_atendimento",
+      metadata: {
+        tipo_encerramento: "transferencia_atendimento",
+        setor_id: setorDestino,
+        responsavel_id: atribuicao.responsavelId,
+        estrategia_solicitada: atribuicao.estrategiaSolicitada,
+        estrategia_aplicada: atribuicao.estrategiaAplicada,
+        fallback_motivo: atribuicao.fallbackMotivo,
+        conversa_protocolo_id: protocoloAtivo.id,
+      },
+    });
+
+    return;
   }
-
-  const agora = new Date().toISOString();
-
-  await supabaseAdmin
-    .from("automacao_execucoes")
-    .update({
-      status: "finalizado",
-      finished_at: agora,
-      updated_at: agora,
-    })
-    .eq("id", execucaoId)
-    .eq("empresa_id", empresaId);
-
-  await supabaseAdmin
-    .from("conversas")
-    .update({
-      setor_id: atribuicao.setorId,
-      escopo_fila: atribuicao.escopoFila,
-      status: atribuicao.responsavelId ? "em_atendimento" : "fila",
-      responsavel_id: atribuicao.responsavelId,
-      bot_ativo: false,
-      aguardando_atendente: !atribuicao.responsavelId,
-      updated_at: agora,
-    })
-    .eq("id", conversaId)
-    .eq("empresa_id", empresaId);
-
-  await registrarLog({
-    empresaId,
-    execucaoId,
-    fluxoId,
-    noId: no.id,
-    tipoEvento: "execucao_transferida_atendimento",
-    descricao: atribuicao.responsavelId
-      ? "Execução finalizada com transferência direta para atendente."
-      : "Execução finalizada com transferência para a fila do setor.",
-    entrada: configTransferencia,
-    saida: {
-      mensagem_enviada: !!mensagem,
-      mensagem,
-      setor_id: setorDestino,
-      responsavel_id: atribuicao.responsavelId,
-      atendente_nome: atribuicao.atendenteNome,
-      estrategia_solicitada: atribuicao.estrategiaSolicitada,
-      estrategia_aplicada: atribuicao.estrategiaAplicada,
-      fallback_motivo: atribuicao.fallbackMotivo,
-      conversa_protocolo_id: protocoloAtivo.id,
-    },
-  });
-
-  await registrarEventoRastreamentoFluxo({
-    empresaId,
-    conversaId,
-    execucaoId,
-    fluxoId,
-    noId: no.id,
-    tipo: "fluxo_transferido_atendimento",
-    metadata: {
-      tipo_encerramento: "transferencia_atendimento",
-      setor_id: setorDestino,
-      responsavel_id: atribuicao.responsavelId,
-      estrategia_solicitada: atribuicao.estrategiaSolicitada,
-      estrategia_aplicada: atribuicao.estrategiaAplicada,
-      fallback_motivo: atribuicao.fallbackMotivo,
-      conversa_protocolo_id: protocoloAtivo.id,
-    },
-  });
-
-  return;
-}
 
   await registrarLog({
     empresaId,
