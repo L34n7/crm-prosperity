@@ -196,6 +196,47 @@ export async function reconciliarEstadoAssinaturaProsperityPay(
   };
 }
 
+export async function cancelarAssinaturaProsperityPay(empresaId: string) {
+  const { data: mirror, error } = await supabase
+    .from("prosperity_pay_assinaturas")
+    .select("external_subscription_id,status")
+    .eq("empresa_id", empresaId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!mirror?.external_subscription_id) {
+    return { cancelada: false, ignorada: true, motivo: "sem_assinatura_prosperity_pay" };
+  }
+
+  const result = await signedPost<{
+    ok: boolean;
+    changed: boolean;
+    subscription: { id: string; status: string; cancelled_at: string | null };
+  }>("/api/integrations/subscriptions/cancel", {
+    subscriptionId: mirror.external_subscription_id,
+  });
+
+  const agora = new Date().toISOString();
+  const { error: updateError } = await supabase
+    .from("prosperity_pay_assinaturas")
+    .update({
+      status: result.subscription.status,
+      next_due_at: null,
+      pending_change: null,
+      pending_payment: null,
+      synced_at: agora,
+      updated_at: agora,
+    })
+    .eq("empresa_id", empresaId);
+  if (updateError) throw updateError;
+
+  return {
+    cancelada: result.subscription.status === "cancelled",
+    ignorada: false,
+    alterada: result.changed,
+    subscriptionId: result.subscription.id,
+  };
+}
+
 export async function atualizarEmailClienteAssinaturaProsperityPay(params: {
   subscriptionId: string;
   customerEmail: string;
