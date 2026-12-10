@@ -53,7 +53,10 @@ export default function PerguntaOpcoesConfig({
             </label>
 
             <label className={styles.botaoRespostaCampo}>
-              <span className={styles.botaoRespostaLabel}>Texto do botão</span>
+              <span className={styles.botaoRespostaLabelLinha}>
+                <span>Texto do botão</span>
+                <span className={styles.botaoRespostaCounter}>{opcao.titulo.length}/30</span>
+              </span>
               <input
                 className={styles.input}
                 value={opcao.titulo}
@@ -61,7 +64,6 @@ export default function PerguntaOpcoesConfig({
                 placeholder="Comercial"
                 maxLength={30}
               />
-              <span className={styles.botaoRespostaCounter}>{opcao.titulo.length}/30</span>
             </label>
 
             <button
