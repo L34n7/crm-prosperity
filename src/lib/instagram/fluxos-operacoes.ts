@@ -6,6 +6,10 @@ import { validarCaptura } from "@/lib/automacoes/captura-normalizacao";
 import { interpretarArquivoComIA } from "@/lib/ia/interpretar-arquivo";
 import { consultarEstoqueProduto } from "@/lib/estoque/consultar-estoque-produto";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
+import {
+  consultarClienteIntegracaoAgente,
+  solicitarCobrancaVencidaMaisAntigaAgente,
+} from "@/lib/agentes-ia/ferramentas-negocio";
 
 export type ContextoOperacoesInstagram = {
   integracaoId: string;
@@ -209,4 +213,71 @@ export async function consultarEstoqueInstagram(
     await salvarVariavelInstagram(ctx, "estoque_quantidade_disponivel", String(resultado.quantidade_disponivel));
   }
   return resultado;
+}
+
+
+export async function executarClienteIntegracaoInstagram(
+  ctx: ContextoOperacoesInstagram,
+  tipo: "consultar_cliente"|"solicitar_cobranca",
+  config: Record<string,unknown>,
+  documento: string,
+) {
+  const integracaoId=String(config.integracao_id||"").trim();
+  const doc=documento.replace(/\D/g,"");
+  if(!doc)return {resultado:"falha" as const,error:"CPF/CNPJ não informado."};
+  if(tipo==="consultar_cliente"){
+    const retorno:any=await consultarClienteIntegracaoAgente(
+      EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId,doc,
+    );
+    if(!retorno?.ok||!retorno.cliente){
+      await salvarVariavelInstagram(ctx,"cliente_consulta_resultado","falha");
+      await salvarVariavelInstagram(ctx,"cliente_consulta_erro",String(retorno?.error||"Cliente não encontrado."));
+      return {resultado:"falha" as const,error:retorno?.error||"Cliente não encontrado."};
+    }
+    const cliente=retorno.cliente;
+    const titulos=Array.isArray(cliente.titulos)?cliente.titulos:[];
+    const hoje=new Date().toISOString().slice(0,10);
+    const vencidos=titulos.filter((t:any)=>{
+      const status=String(t?.status||"").toLowerCase();
+      const vencimento=String(t?.vencimento||"").slice(0,10);
+      return vencimento&&vencimento<hoje&&!t?.pagamento&&!t?.cancelamento&&
+        !/pago|quitad|cancelad|liquidad|baixad/.test(status);
+    }).sort((a:any,b:any)=>String(a.vencimento||"").localeCompare(String(b.vencimento||"")));
+    const titulo=vencidos[0]||null;
+    const valores:Record<string,string>={
+      cliente_encontrado:"true",cliente_nome:String(cliente.nome||""),
+      cliente_documento:String(cliente.documento||doc),cliente_status:String(cliente.status||""),
+      cliente_plano:String(cliente.plano||""),cliente_contrato:String(cliente.contrato||""),
+      cliente_titulo_id:String(titulo?.id||""),
+      cliente_titulo_valor:String(titulo?.valor_corrigido||titulo?.valor||""),
+      cliente_titulo_vencimento:String(titulo?.vencimento||""),
+      cliente_titulos_json:JSON.stringify(titulos),cliente_consulta_resultado:"sucesso",
+      cliente_consulta_erro:"",
+    };
+    for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
+    return {resultado:"sucesso" as const,cliente};
+  }
+  const retorno:any=await solicitarCobrancaVencidaMaisAntigaAgente(
+    EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId,doc,
+  );
+  if(!retorno?.ok||!retorno.cobranca){
+    await salvarVariavelInstagram(ctx,"cobranca_resultado","falha");
+    await salvarVariavelInstagram(ctx,"cobranca_erro",String(retorno?.error||"Não foi possível gerar a cobrança."));
+    return {resultado:"falha" as const,error:retorno?.error||"Não foi possível gerar a cobrança."};
+  }
+  const cobranca=retorno.cobranca,titulo=retorno.titulo_selecionado||{};
+  const valores:Record<string,string>={
+    cobranca_pix:String(cobranca.pix_copia_cola||""),
+    cobranca_boleto:String(cobranca.link||""),
+    cobranca_linha_digitavel:String(cobranca.linha_digitavel||""),
+    cobranca_codigo_barras:String(cobranca.codigo_barras||""),
+    cobranca_valor:String(titulo.valor_corrigido||cobranca.valor||titulo.valor||""),
+    cobranca_vencimento:String(titulo.vencimento||cobranca.vencimento||""),
+    cobranca_protocolo:String(cobranca.protocolo||""),
+    cobranca_titulo_id:String(titulo.id||cobranca.titulo_externo_id||""),
+    cobranca_quantidade_vencidas:String(retorno.quantidade_vencidas||1),
+    cobranca_resultado:"sucesso",cobranca_erro:"",
+  };
+  for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
+  return {resultado:"sucesso" as const,cobranca,titulo};
 }

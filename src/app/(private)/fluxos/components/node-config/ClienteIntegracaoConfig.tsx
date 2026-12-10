@@ -15,7 +15,7 @@ const VARIAVEIS_CLIENTE:VariavelAjuda[]=[
   {chave:"cliente_status",descricao:"Situação atual do cliente na integração."},
   {chave:"cliente_plano",descricao:"Plano principal do cliente."},
   {chave:"cliente_contrato",descricao:"Contrato principal retornado pela integração."},
-  {chave:"cliente_titulo_id",descricao:"ID da primeira fatura em aberto. Use esta variável no nó Solicitar cobrança."},
+  {chave:"cliente_titulo_id",descricao:"ID da cobrança em aberto mais antiga encontrada na consulta."},
   {chave:"cliente_titulo_valor",descricao:"Valor da primeira fatura em aberto."},
   {chave:"cliente_titulo_vencimento",descricao:"Vencimento da primeira fatura em aberto."},
   {chave:"cliente_titulos_json",descricao:"Lista técnica completa dos títulos em JSON para usos avançados."},
@@ -31,7 +31,8 @@ const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
   {chave:"cobranca_valor",descricao:"Valor atualizado da cobrança."},
   {chave:"cobranca_vencimento",descricao:"Vencimento retornado para a cobrança."},
   {chave:"cobranca_protocolo",descricao:"Protocolo da solicitação, quando retornado."},
-  {chave:"cobranca_titulo_id",descricao:"ID do título usado na cobrança."},
+  {chave:"cobranca_titulo_id",descricao:"ID da cobrança vencida mais antiga selecionada automaticamente."},
+  {chave:"cobranca_quantidade_vencidas",descricao:"Quantidade de cobranças vencidas encontradas."},
   {chave:"cobranca_resultado",descricao:"Resultado da operação: sucesso ou falha."},
   {chave:"cobranca_erro",descricao:"Mensagem de erro quando a cobrança falhar."},
 ];
@@ -50,7 +51,7 @@ function VariaveisDisponiveis({cobranca}:{cobranca:boolean}){
           ?"Sua cobrança de {{cobranca_valor}} foi gerada. PIX: {{cobranca_pix}}\nBoleto: {{cobranca_boleto}}"
           :"Olá {{cliente_nome}}. Seu plano é {{cliente_plano}} e seu contrato é {{cliente_contrato}}."}</code>
       </div>
-      {!cobranca&&<div className={helpStyles.variableNotice}>Para solicitar uma segunda via, conecte a saída <strong>Sucesso</strong> ao nó Solicitar cobrança e use <strong>{"{{cliente_titulo_id}}"}</strong> no campo ID do título.</div>}
+      {!cobranca&&<div className={helpStyles.variableNotice}>Para solicitar uma segunda via, conecte a saída <strong>Sucesso</strong> ao nó Solicitar cobrança. O sistema seleciona automaticamente a cobrança vencida mais antiga.</div>}
       {cobranca&&<div className={helpStyles.variableNotice}>Na saída <strong>Falha</strong>, os dados da cobrança podem ficar vazios. Use <strong>{"{{cobranca_erro}}"}</strong> para tratamento ou encaminhamento.</div>}
       <div className={helpStyles.variableGroups}>
         <section className={helpStyles.variableGroup}>
@@ -96,11 +97,7 @@ export default function ClienteIntegracaoConfig({
         <input className={styles.input} value={documento} onChange={e=>onDocumentoChange(e.target.value)} placeholder="{{cpf_cnpj}}" />
         <span className={styles.help}>Aceita valor fixo ou variável do fluxo, como {"{{cpf_cnpj}}"}.</span>
       </label>
-      {cobranca&&<label className={styles.field}>
-        <span className={styles.label}>ID do título</span>
-        <input className={styles.input} value={tituloExternoId} onChange={e=>onTituloExternoIdChange(e.target.value)} placeholder="{{cliente_titulo_id}}" />
-        <span className={styles.help}>Use o ID retornado por Consultar cliente. Padrão recomendado: {"{{cliente_titulo_id}}"}.</span>
-      </label>}
+      {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga é selecionada automaticamente. PIX, boleto, linha digitável/código de barras e link/PDF ficam disponíveis juntos nas variáveis abaixo.</div>}
       <div className={estoqueStyles.outputs}>
         <strong>Conexões necessárias</strong>
         <small>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente pela própria saída e não precisa ser digitado.</small>

@@ -18,6 +18,7 @@ import {
 import {
   capturarRespostaInstagram, salvarVariavelInstagram, transferirConversaInstagram,
   registrarAvaliacaoInstagram, analisarArquivoInstagram, consultarEstoqueInstagram,
+  executarClienteIntegracaoInstagram,
   type ContextoOperacoesInstagram,
 } from "@/lib/instagram/fluxos-operacoes";
 import {
@@ -334,6 +335,13 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           : "Não encontrei o produto solicitado.");
         enviadas++;
         proxima=arestaResultado(edges,r);
+      } else if(no.tipo_no==="consultar_cliente"||no.tipo_no==="solicitar_cobranca") {
+        const documento=variaveisTexto(texto(config.documento)||"{{cpf_cnpj}}",vars,ctx.nomeContato);
+        const operacao=await executarClienteIntegracaoInstagram(
+          operador,no.tipo_no,config,documento,
+        );
+        Object.assign(vars,await carregarVars(ctx));
+        proxima=arestaResultado(edges,operacao.resultado);
       } else if(no.tipo_no==="agenda_buscar_agendamento") {
         const agendamentos=await listarAgendamentosContatoInstagram(operador);
         if(!agendamentos.length) {

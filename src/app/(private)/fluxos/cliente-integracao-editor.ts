@@ -22,7 +22,6 @@ export function validarNosClienteIntegracaoAntesDeAtivar(nodes:Node[],edges:Edge
     const config=(node.data?.configuracao_json||{}) as Record<string,unknown>;
     if(!String(config.documento||"").trim())return `O bloco "${titulo}" precisa informar o CPF/CNPJ ou uma variável.`;
     if(tipo===TIPO_NO_SOLICITAR_COBRANCA&&!String(config.integracao_id||"").trim())return `O bloco "${titulo}" precisa ter uma integração externa selecionada.`;
-    if(tipo===TIPO_NO_SOLICITAR_COBRANCA&&!String(config.titulo_externo_id||"").trim())return `O bloco "${titulo}" precisa informar o ID do título.`;
     const saidas=edges.filter(e=>e.source===node.id);
     if(saidas.length!==2)return `O bloco "${titulo}" precisa ter exatamente 2 conexões de saída: Sucesso e Falha.`;
     for(const saida of SAIDAS_CLIENTE_INTEGRACAO){

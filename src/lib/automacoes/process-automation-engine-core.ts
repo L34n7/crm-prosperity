@@ -67,7 +67,7 @@ import {
   resolverRespostaInterativa,
 } from "./resposta-conexao-policy";
 import { validarCaptura } from "./captura-normalizacao";
-import { consultarClienteIntegracaoAgente, solicitarCobrancaIntegracaoAgente } from "@/lib/agentes-ia/ferramentas-negocio";
+import { consultarClienteIntegracaoAgente, solicitarCobrancaVencidaMaisAntigaAgente } from "@/lib/agentes-ia/ferramentas-negocio";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -3560,9 +3560,8 @@ export async function executarNo(params: {
           await salvarVariaveisAutomacao({empresaId,execucao,valores:{cliente_encontrado:"true",cliente_nome:String(cliente.nome||""),cliente_documento:String(cliente.documento||documento),cliente_status:String(cliente.status||""),cliente_plano:String(cliente.plano||""),cliente_contrato:String(cliente.contrato||""),cliente_titulo_id:String(titulo?.id||""),cliente_titulo_valor:String(titulo?.valor_corrigido||titulo?.valor||""),cliente_titulo_vencimento:String(titulo?.vencimento||""),cliente_titulos_json:JSON.stringify(titulos)},origem:"consultar_cliente",metadata:{integracao_id:resultado.integracao_id||null,origem:resultado.origem}});
         } else await salvarVariaveisAutomacao({empresaId,execucao,valores:{cliente_encontrado:"false"},origem:"consultar_cliente"});
       } else {
-        const tituloExternoId=await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.titulo_externo_id||"{{cliente_titulo_id}}")});
-        resultado=await solicitarCobrancaIntegracaoAgente(empresaId,integracaoId,documento,tituloExternoId.trim());
-        if(resultado?.ok&&resultado.cobranca){const cobranca=resultado.cobranca;await salvarVariaveisAutomacao({empresaId,execucao,valores:{cobranca_pix:String(cobranca.pix_copia_cola||""),cobranca_boleto:String(cobranca.link||""),cobranca_linha_digitavel:String(cobranca.linha_digitavel||""),cobranca_codigo_barras:String(cobranca.codigo_barras||""),cobranca_valor:String(cobranca.valor||""),cobranca_vencimento:String(cobranca.vencimento||""),cobranca_protocolo:String(cobranca.protocolo||""),cobranca_titulo_id:String(cobranca.titulo_externo_id||tituloExternoId)},origem:"solicitar_cobranca",metadata:{integracao_id:resultado.integracao_id||null}});}
+        resultado=await solicitarCobrancaVencidaMaisAntigaAgente(empresaId,integracaoId,documento);
+        if(resultado?.ok&&resultado.cobranca){const cobranca=resultado.cobranca;const titulo=resultado.titulo_selecionado||{};await salvarVariaveisAutomacao({empresaId,execucao,valores:{cobranca_pix:String(cobranca.pix_copia_cola||""),cobranca_boleto:String(cobranca.link||""),cobranca_linha_digitavel:String(cobranca.linha_digitavel||""),cobranca_codigo_barras:String(cobranca.codigo_barras||""),cobranca_valor:String(titulo.valor_corrigido||cobranca.valor||titulo.valor||""),cobranca_vencimento:String(titulo.vencimento||cobranca.vencimento||""),cobranca_protocolo:String(cobranca.protocolo||""),cobranca_titulo_id:String(titulo.id||cobranca.titulo_externo_id||""),cobranca_quantidade_vencidas:String(resultado.quantidade_vencidas||1)},origem:"solicitar_cobranca",metadata:{integracao_id:resultado.integracao_id||null,selecao:"vencida_mais_antiga"}});}
       }
     } catch(error:any){resultado={ok:false,error:error?.message||"Falha ao executar operação externa."};}
     const saida=resultado?.ok===true?"sucesso":"falha";

@@ -5,6 +5,7 @@ export const TIPOS_NO_INSTAGRAM_SUPORTADOS = new Set([
   "enviar_arquivo", "encerrar", "pergunta_opcoes", "enviar_botoes",
   "pergunta_livre_ia", "capturar_resposta", "avaliacao", "transferir_setor",
   "botao_redirect", "interpretar_arquivo_ia", "consultar_estoque",
+  "consultar_cliente", "solicitar_cobranca",
   "agenda_buscar_agendamento", "agenda_escolher_horario",
   "agenda_criar_agendamento", "agenda_remarcar_agendamento",
   "agenda_cancelar_agendamento",
