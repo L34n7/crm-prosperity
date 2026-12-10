@@ -531,7 +531,10 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
     const raw = status.rawStatus as unknown as Record<string, unknown>;
     const callback = String(raw.biz_opaque_callback_data || "");
     const log = contextoStatus?.logs.get(status.mensagemExternaId);
-    if (!callback.startsWith("prosperity-disparo:") &&
+    const itemIdCallback = callback.startsWith("prosperity-disparo:")
+      ? callback.slice("prosperity-disparo:".length).trim() || null
+      : null;
+    if (!itemIdCallback &&
         log?.metadata_json?.materializacao_protocolo_pendente !== true) return [];
     const normalizado = String(status.status).toLowerCase();
     const tipo = ["read", "lida"].includes(normalizado) ? "lida"
@@ -543,7 +546,7 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
       empresa_id: log?.empresa_id ?? null,
       integracao_whatsapp_id: log?.integracao_whatsapp_id ?? null,
       campanha_id: log?.campanha_disparo_id ?? null,
-      item_id: log?.item_disparo_id ?? null,
+      item_id: log?.item_disparo_id ?? itemIdCallback,
       log_id: log?.id ?? null,
       contato_id: log?.contato_id ?? contextoStatus?.itens.get(status.mensagemExternaId)?.contato_id ?? null,
     }] : [];
@@ -551,17 +554,6 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
   if (confirmacoes.length) {
     await registrarConfirmacoesProtocolosDisparo(confirmacoes);
   }
-  // The durable webhook queue retries rather than acknowledging an early
-  // callback whose item has not yet received the Meta message identifier.
-  for (const status of incomingStatuses) {
-    const raw = status.rawStatus as unknown as Record<string, unknown>;
-    if (String(raw.biz_opaque_callback_data || "").startsWith("prosperity-disparo:") &&
-        (!contextoStatus?.logs.has(status.mensagemExternaId) ||
-         !contextoStatus?.itens.has(status.mensagemExternaId))) {
-      throw new Error("Resultado do disparo ainda não persistido; repetir webhook.");
-    }
-  }
-
   const integracoesStatus = new Map<string, Awaited<ReturnType<typeof findWhatsAppIntegrationByPhoneNumberId>>>();
   const campanhasParaReconciliar = new Set<string>();
   let optOutCriticalError: OptOutCriticalError | null = null;
