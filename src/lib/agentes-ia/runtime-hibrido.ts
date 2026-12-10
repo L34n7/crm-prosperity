@@ -24,7 +24,7 @@ type AgenteRoteamento = {
   empresa_id: string;
   nome: string;
   status: string;
-  modo_atendimento?: "economico" | "geral" | string | null;
+  modo_atendimento?: "economico" | "geral" | "por_fluxo" | string | null;
   fluxos_ids?: string[] | null;
   fallback_exclusivo?: boolean | null;
   integracoes_whatsapp_ids?: string[] | null;

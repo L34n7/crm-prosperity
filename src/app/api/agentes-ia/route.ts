@@ -63,7 +63,7 @@ const ESTRATEGIAS_TRANSFERENCIA = new Set([
   "menos_conversas",
 ]);
 
-type ModoAtendimento = "economico" | "geral";
+type ModoAtendimento = "economico" | "geral" | "por_fluxo";
 type FallbackTipo = "fluxo" | "transferir_humano" | "nenhum";
 
 type FerramentaBody = {
@@ -107,7 +107,9 @@ function booleano(valor: unknown) {
 }
 
 function normalizarModo(valor: unknown): ModoAtendimento {
-  return String(valor || "").trim() === "geral" ? "geral" : "economico";
+  const modo = String(valor || "").trim();
+  if (modo === "geral" || modo === "por_fluxo") return modo;
+  return "economico";
 }
 
 function normalizarFallbackTipo(valor: unknown): FallbackTipo {

@@ -57,7 +57,7 @@ import {
 } from "@/lib/agentes-ia/modo-agendamento";
 import styles from "./page.module.css";
 
-type ModoAtendimento = "economico" | "geral";
+type ModoAtendimento = "economico" | "geral" | "por_fluxo";
 type FallbackTipo = "fluxo" | "transferir_humano" | "nenhum";
 type CondicaoGatilho = "exata" | "inicia_com" | "contem" | "regex";
 type EstrategiaTransferencia =
@@ -419,7 +419,12 @@ function normalizarAgente(
   nicho?: ContextoNichoFerramenta | null
 ) {
   const clone = cloneAgente(agente);
-  clone.modo_atendimento = clone.modo_atendimento === "geral" ? "geral" : "economico";
+  clone.modo_atendimento =
+    clone.modo_atendimento === "geral"
+      ? "geral"
+      : clone.modo_atendimento === "por_fluxo"
+        ? "por_fluxo"
+        : "economico";
   clone.integracoes_instagram_ids = Array.isArray(clone.integracoes_instagram_ids) ? clone.integracoes_instagram_ids : [];
   clone.atende_whatsapp = clone.atende_whatsapp !== false;
   clone.fluxos_ids = Array.isArray(clone.fluxos_ids) ? clone.fluxos_ids : [];
@@ -1314,7 +1319,11 @@ export default function AgentesIaPage() {
                     <span className={styles.agentCardText}>
                       <strong>{agente.nome}</strong>
                       <small>
-                        {agente.modo_atendimento === "economico" ? "Econômico" : "Geral"} · {ativo ? "Ativo" : rascunho ? "Rascunho" : "Pausado"}
+                        {agente.modo_atendimento === "economico"
+                          ? "Econômico"
+                          : agente.modo_atendimento === "por_fluxo"
+                            ? "Por fluxo"
+                            : "Geral"} · {ativo ? "Ativo" : rascunho ? "Rascunho" : "Pausado"}
                       </small>
                     </span>
                     <span
@@ -1481,6 +1490,29 @@ export default function AgentesIaPage() {
                       </p>
                       <p>
                         <b>Consumo:</b> tende a gastar mais tokens no total porque participa de mais atendimentos.
+                      </p>
+                    </label>
+
+                    <label
+                      className={`${styles.toolCard} ${
+                        editor.modo_atendimento === "por_fluxo" ? styles.toolCardActive : ""
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="modo_agente"
+                        checked={editor.modo_atendimento === "por_fluxo"}
+                        onChange={() => alterarModo("por_fluxo")}
+                      />
+                      <strong>Por fluxo</strong>
+                      <p>
+                        Este agente não atende novas conversas e não funciona como fallback. Ele só assume quando um bloco Transferir do Fluxo o seleciona explicitamente.
+                      </p>
+                      <p>
+                        <b>Exemplo:</b> a opção “Quero contratar” transfere a conversa para o agente Comercial, que passa a ser o responsável até encerrar ou transferir o atendimento.
+                      </p>
+                      <p>
+                        <b>Vantagem:</b> permite vários agentes especializados no mesmo número sem conflito com o agente Econômico.
                       </p>
                     </label>
                   </div>
@@ -1954,7 +1986,10 @@ export default function AgentesIaPage() {
                             </button>
                           )}
                         </>
-                      ) : (
+                      ) : editor.modo_atendimento === "por_fluxo" ? (
+                        <div className={styles.scopeHint}>
+                          <strong>Acionamento pelo Fluxo:</strong> este agente só assume quando for selecionado explicitamente em um bloco Transferir → Agente de IA. Não participa do fallback e não precisa selecionar “Todos os fluxos”.
+                        </div>
                         <>
                           <label className={styles.checkRow}>
                             <input
