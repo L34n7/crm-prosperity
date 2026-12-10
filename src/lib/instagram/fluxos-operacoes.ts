@@ -266,13 +266,19 @@ export async function executarClienteIntegracaoInstagram(
     return {resultado:"falha" as const,error:retorno?.error||"Não foi possível gerar a cobrança."};
   }
   const cobranca=retorno.cobranca,titulo=retorno.titulo_selecionado||{};
+  const valorNumero=Number(titulo.valor_corrigido||cobranca.valor||titulo.valor||0);
+  const valorComercial=Number.isFinite(valorNumero)&&valorNumero>0
+    ?valorNumero.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"";
+  const vencimento=String(titulo.vencimento||cobranca.vencimento||"");
+  const [ano,mes,dia]=vencimento.split("-");
+  const vencimentoComercial=ano&&mes&&dia?`${dia}/${mes}/${ano}`:vencimento;
   const valores:Record<string,string>={
     cobranca_pix:String(cobranca.pix_copia_cola||""),
     cobranca_boleto:String(cobranca.link||""),
     cobranca_linha_digitavel:String(cobranca.linha_digitavel||""),
     cobranca_codigo_barras:String(cobranca.codigo_barras||""),
-    cobranca_valor:String(titulo.valor_corrigido||cobranca.valor||titulo.valor||""),
-    cobranca_vencimento:String(titulo.vencimento||cobranca.vencimento||""),
+    cobranca_valor:valorComercial,
+    cobranca_vencimento:vencimentoComercial,
     cobranca_protocolo:String(cobranca.protocolo||""),
     cobranca_titulo_id:String(titulo.id||cobranca.titulo_externo_id||""),
     cobranca_quantidade_vencidas:String(retorno.quantidade_vencidas||1),
