@@ -1,6 +1,5 @@
 import "server-only";
 import { variaveisHorarioInstagram } from "@/lib/instagram/agenda-texto";
-import { formatarMensagemCobrancaCompleta } from "@/lib/agentes-ia/ferramentas-negocio";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
@@ -342,10 +341,6 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           operador,no.tipo_no,config,documento,
         );
         Object.assign(vars,await carregarVars(ctx));
-        if(no.tipo_no==="solicitar_cobranca"&&operacao.resultado==="sucesso"){
-          const mensagemCobranca=formatarMensagemCobrancaCompleta(operacao);
-          if(mensagemCobranca){await enviarTextoFluxoInstagram(enviador,mensagemCobranca);enviadas++}
-        }
         proxima=arestaResultado(edges,operacao.resultado);
       } else if(no.tipo_no==="agenda_buscar_agendamento") {
         const agendamentos=await listarAgendamentosContatoInstagram(operador);

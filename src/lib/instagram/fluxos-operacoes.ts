@@ -279,5 +279,5 @@ export async function executarClienteIntegracaoInstagram(
     cobranca_resultado:"sucesso",cobranca_erro:"",
   };
   for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
-  return {resultado:"sucesso" as const,ok:true,cobranca,titulo_selecionado:titulo,quantidade_vencidas:retorno.quantidade_vencidas||1};
+  return {resultado:"sucesso" as const,cobranca,titulo};
 }

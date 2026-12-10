@@ -945,28 +945,3 @@ export function contextoPreconsultadoNegocio(preconsulta: PreconsultaNegocio) {
     "Use apenas estes dados ou execute uma ferramenta habilitada para refinar a consulta. Não invente preço, saldo, serviço, imóvel ou disponibilidade.",
   ].join("\n\n");
 }
-
-
-export function formatarMensagemCobrancaCompleta(resultado:any){
-  if(!resultado?.ok||!resultado?.cobranca)return "";
-  const cobranca=resultado.cobranca;
-  const titulo=resultado.titulo_selecionado||{};
-  const vencimento=String(titulo.vencimento||cobranca.vencimento||"");
-  const [ano,mes,dia]=vencimento.split("-");
-  const vencimentoBr=ano&&mes&&dia?`${dia}/${mes}/${ano}`:vencimento;
-  const valorNumero=Number(titulo.valor_corrigido||cobranca.valor||titulo.valor||0);
-  const valor=Number.isFinite(valorNumero)&&valorNumero>0
-    ?valorNumero.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})
-    :"";
-  const partes=[
-    `A segunda via foi gerada.${vencimentoBr?` Vencimento original: ${vencimentoBr}.`:""}${valor?` Valor atualizado: ${valor}.`:""}`,
-  ];
-  if(Number(resultado.quantidade_vencidas||0)>1){
-    partes.push("Existem outras cobranças vencidas. Esta é a mais antiga e deve ser quitada primeiro.");
-  }
-  if(cobranca.pix_copia_cola)partes.push(`PIX Copia e Cola:\n${cobranca.pix_copia_cola}`);
-  if(cobranca.linha_digitavel)partes.push(`Linha digitável:\n${cobranca.linha_digitavel}`);
-  else if(cobranca.codigo_barras)partes.push(`Código de barras:\n${cobranca.codigo_barras}`);
-  if(cobranca.link)partes.push(`Boleto/PDF: ${cobranca.link}`);
-  return partes.join("\n\n");
-}
