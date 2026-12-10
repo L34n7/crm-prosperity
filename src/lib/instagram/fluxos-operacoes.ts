@@ -53,9 +53,14 @@ export async function salvarVariavelInstagram(
 export async function capturarRespostaInstagram(
   ctx: ContextoOperacoesInstagram, configuracao: Record<string, unknown>, resposta: string,
 ) {
-  const tipo = String(configuracao.tipo_captura || "texto");
-  const result = validarCaptura(tipo, resposta);
+  const tipoConfigurado = String(configuracao.tipo_captura || "texto");
+  const result = validarCaptura(tipoConfigurado, resposta);
   if (!result.valido) return { valido: false, valor: "", chave: "" };
+  // O editor usa "cpf_cnpj" como captura híbrida, mas a persistência
+  // compartilhada do CRM armazena CPF e CNPJ como tipos distintos.
+  const tipo = tipoConfigurado === "cpf_cnpj"
+    ? (String(result.valorNormalizado || result.valorLimpo).replace(/\D/g, "").length <= 11 ? "cpf" : "cnpj")
+    : tipoConfigurado;
   const valor = result.valorFormatado || result.valorLimpo;
   const variavel = String(configuracao.variavel || "").trim()
     .replace(/^\{\{\s*/, "").replace(/\s*\}\}$/, "").replace(/^variaveis\./i, "").toLowerCase();
