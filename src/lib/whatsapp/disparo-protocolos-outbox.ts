@@ -5,6 +5,12 @@ type Confirmacao = {
   phone_number_id: string;
   message_id: string;
   status_meta: string;
+  empresa_id?: string | null;
+  integracao_whatsapp_id?: string | null;
+  campanha_id?: string | null;
+  item_id?: string | null;
+  log_id?: string | null;
+  contato_id?: string | null;
 };
 
 export async function registrarConfirmacoesProtocolosDisparo(eventos: Confirmacao[]) {
@@ -24,7 +30,7 @@ export async function agendarProtocolosDisparo(continuacao = false) {
       retries: 5,
       timeout: 60,
       deduplicationId: continuacao ? undefined : `disparo-protocolos-${Math.floor(Date.now()/5000)}`,
-      flowControl: { key: "disparo-protocolos", parallelism: 1, rate: 1, period: 1 },
+      flowControl: { key: "disparo-protocolos", parallelism: 2, rate: 2, period: 1 },
     });
   } catch (error) {
     // The durable outbox remains pending; cron will retry.
@@ -35,12 +41,12 @@ export async function agendarProtocolosDisparo(continuacao = false) {
 export async function processarProtocolosDisparo() {
   const inicio = Date.now();
   let processados = 0;
-  while (processados < 20 && Date.now() - inicio < 40_000) {
+  while (processados < 10 && Date.now() - inicio < 20_000) {
     const { data, error } = await getSupabaseAdmin().rpc("materializar_proximo_protocolo_disparo");
     if (error) throw new Error(error.message);
     if (!data) break;
     processados++;
   }
-  if (processados >= 20 || Date.now() - inicio >= 40_000) await agendarProtocolosDisparo(true);
+  if (processados >= 10 || Date.now() - inicio >= 20_000) await agendarProtocolosDisparo(true);
   return processados;
 }

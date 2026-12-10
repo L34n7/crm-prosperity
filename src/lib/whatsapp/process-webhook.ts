@@ -536,7 +536,17 @@ export async function processWhatsAppWebhookBody(body: WhatsAppWebhookBody) {
     const normalizado = String(status.status).toLowerCase();
     const tipo = ["read", "lida"].includes(normalizado) ? "lida"
       : ["delivered", "entregue"].includes(normalizado) ? "entregue" : null;
-    return tipo ? [{ phone_number_id: status.phoneNumberId, message_id: status.mensagemExternaId, status_meta: tipo }] : [];
+    return tipo ? [{
+      phone_number_id: status.phoneNumberId,
+      message_id: status.mensagemExternaId,
+      status_meta: tipo,
+      empresa_id: log?.empresa_id ?? null,
+      integracao_whatsapp_id: log?.integracao_whatsapp_id ?? null,
+      campanha_id: log?.campanha_disparo_id ?? null,
+      item_id: log?.item_disparo_id ?? null,
+      log_id: log?.id ?? null,
+      contato_id: log?.contato_id ?? contextoStatus?.itens.get(status.mensagemExternaId)?.contato_id ?? null,
+    }] : [];
   });
   if (confirmacoes.length) {
     await registrarConfirmacoesProtocolosDisparo(confirmacoes);

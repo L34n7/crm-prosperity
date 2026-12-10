@@ -1987,10 +1987,10 @@ export default function AgentesIaPage() {
                           )}
                         </>
                       ) : editor.modo_atendimento === "por_fluxo" ? (
-                        <div className={styles.scopeHint}>
-                          <strong>Acionamento pelo Fluxo:</strong> este agente só assume quando for selecionado explicitamente em um bloco Transferir → Agente de IA. Não participa do fallback e não precisa selecionar “Todos os fluxos”.
-                        </div>
                         <>
+                          <div className={styles.scopeHint}>
+                            <strong>Acionamento pelo Fluxo:</strong> este agente só assume quando for selecionado explicitamente em um bloco Transferir → Agente de IA. Não participa do fallback e não precisa selecionar “Todos os fluxos”.
+                          </div>
                           <label className={styles.checkRow}>
                             <input
                               type="checkbox"
