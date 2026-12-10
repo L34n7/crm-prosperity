@@ -1,7 +1,8 @@
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { enviarAvisoCancelamentoPendente } from "@/lib/empresas/aviso-cancelamento";
 import { sincronizarCobrancaWhiteLabel } from "@/lib/white-label/billing";
-import { invalidarCacheIntegracaoWhatsapp } from "@/lib/whatsapp/find-integration";\nimport { cancelarAssinaturaProsperityPay } from "@/lib/prosperity-pay/subscriptions";
+import { invalidarCacheIntegracaoWhatsapp } from "@/lib/whatsapp/find-integration";
+import { cancelarAssinaturaProsperityPay } from "@/lib/prosperity-pay/subscriptions";
 
 const supabase = getSupabaseAdmin();
 
