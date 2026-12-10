@@ -2068,7 +2068,7 @@ export default function AgentesIaPage() {
                             <Plus size={16} /> Adicionar palavra-chave
                           </button>
                         </>
-                      )}
+                      ) : null}
                     </section>
                   </div>
                 </div>
