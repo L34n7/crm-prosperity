@@ -1,7 +1,7 @@
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { enviarAvisoCancelamentoPendente } from "@/lib/empresas/aviso-cancelamento";
 import { sincronizarCobrancaWhiteLabel } from "@/lib/white-label/billing";
-import { invalidarCacheIntegracaoWhatsapp } from "@/lib/whatsapp/find-integration";
+import { invalidarCacheIntegracaoWhatsapp } from "@/lib/whatsapp/find-integration";\nimport { cancelarAssinaturaProsperityPay } from "@/lib/prosperity-pay/subscriptions";
 
 const supabase = getSupabaseAdmin();
 
@@ -165,9 +165,24 @@ export async function encerrarEmpresaAdministrativamente(empresaId: string, usua
     console.error("[ENCERRAMENTO] E-mail será retentado pelo cron:",empresaId,detalhe);
     aviso={enviado:false,ignorado:false,erro:detalhe};
   }
-  const warning = empresa.white_label_tipo === "cliente"
-    ? await sincronizarCobrancaSeWhiteLabel(empresa)
-    : "Confira o encerramento da cobrança recorrente no gateway (Prosperity Pay/Mercado Pago). O bloqueio operacional não cancela sozinho uma assinatura externa.";
+  let warning: string | null = null;
+  if (empresa.white_label_tipo === "cliente") {
+    warning = await sincronizarCobrancaSeWhiteLabel(empresa);
+  } else {
+    try {
+      const cancelamentoPay = await cancelarAssinaturaProsperityPay(empresaId);
+      if (!cancelamentoPay.ignorada && !cancelamentoPay.cancelada) {
+        warning = "A empresa foi encerrada, mas a assinatura da Prosperity Pay não confirmou o cancelamento.";
+      }
+    } catch (payError) {
+      const detalhe = payError instanceof Error ? payError.message : String(payError);
+      console.error("[ENCERRAMENTO] Falha ao cancelar assinatura Prosperity Pay:", empresaId, detalhe);
+      throw new Error(
+        "A empresa já foi encerrada no CRM, mas a assinatura da Prosperity Pay ainda precisa ser cancelada. " +
+        "Repita o encerramento para reconciliar a cobrança: " + detalhe
+      );
+    }
+  }
   const avisoWarning=aviso.erro
     ? "O e-mail de cancelamento ainda não foi enviado. O sistema tentará novamente: "+aviso.erro
     : null;
