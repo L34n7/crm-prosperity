@@ -369,7 +369,8 @@ export async function solicitarCobrancaVencidaMaisAntigaAgente(
   if(!integracaoId)return {ok:false,code:"INTEGRACAO_OBRIGATORIA",error:"Selecione uma integração externa na configuração da ferramenta Solicitar cobrança."};
   const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
   if(!consulta.ok||!("cliente" in consulta))return consulta;
-  const titulos=Array.isArray(consulta.cliente?.titulos)?consulta.cliente.titulos:[];
+  const clienteConsulta = consulta.cliente as { titulos?: any[] };
+  const titulos=Array.isArray(clienteConsulta.titulos)?clienteConsulta.titulos:[];
   const hoje=new Date().toISOString().slice(0,10);
   const vencidos=titulos
     .filter((titulo:any)=>{
