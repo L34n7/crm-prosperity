@@ -3145,11 +3145,11 @@ function aplicarEdicaoNo() {
 async function aplicarEdicaoNoInterno() {
   if (!editandoNodeId) return;
 
-  if (tipoNodeEdicao === "solicitar_cobranca" && !clienteIntegracaoIdNode) {
+  if ((tipoNodeEdicao === "solicitar_cobranca" || tipoNodeEdicao === "desbloqueio_confianca") && !clienteIntegracaoIdNode) {
     setErro("Selecione uma integração externa para solicitar a cobrança.");
     return;
   }
-  if ((tipoNodeEdicao === "consultar_cliente" || tipoNodeEdicao === "solicitar_cobranca") && !clienteDocumentoNode.trim()) {
+  if ((tipoNodeEdicao === "consultar_cliente" || tipoNodeEdicao === "solicitar_cobranca" || tipoNodeEdicao === "desbloqueio_confianca") && !clienteDocumentoNode.trim()) {
     setErro("Informe o CPF/CNPJ ou uma variável que contenha o documento.");
     return;
   }
@@ -3511,7 +3511,7 @@ async function aplicarEdicaoNoInterno() {
       const tipoFinal = tipoAtual === "inicio" ? "inicio" : tipoNodeEdicao;
 
       const configuracao_json: Record<string, any> =
-        (tipoFinal === "consultar_cliente" || tipoFinal === "solicitar_cobranca")
+        (tipoFinal === "consultar_cliente" || tipoFinal === "solicitar_cobranca" || tipoFinal === "desbloqueio_confianca")
           ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
           : tipoFinal === TIPO_NO_CONSULTAR_ESTOQUE
           ? {
@@ -5371,7 +5371,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
                             />
                   )}
 
-                    {(tipoNodeEdicao==="consultar_cliente"||tipoNodeEdicao==="solicitar_cobranca")&&(
+                    {(tipoNodeEdicao==="consultar_cliente"||tipoNodeEdicao==="solicitar_cobranca"||tipoNodeEdicao==="desbloqueio_confianca")&&(
                       <ClienteIntegracaoConfig tipo={tipoNodeEdicao} integracaoId={clienteIntegracaoIdNode} documento={clienteDocumentoNode} tituloExternoId={clienteTituloExternoIdNode} onIntegracaoChange={setClienteIntegracaoIdNode} onDocumentoChange={setClienteDocumentoNode} onTituloExternoIdChange={setClienteTituloExternoIdNode}/>
                     )}
                     {tipoNodeEdicao === TIPO_NO_CONSULTAR_ESTOQUE && (

@@ -23,6 +23,9 @@ const VARIAVEIS_CLIENTE:VariavelAjuda[]=[
   {chave:"cliente_consulta_erro",descricao:"Mensagem de erro quando a consulta falhar."},
 ];
 
+const VARIAVEIS_DESBLOQUEIO:VariavelAjuda[]=[
+  {chave:"desbloqueio_liberado",descricao:"true quando o SGP autorizou a liberação."},{chave:"desbloqueio_cliente",descricao:"Nome do cliente localizado no SGP."},{chave:"desbloqueio_contrato",descricao:"Contrato que recebeu a promessa de pagamento."},{chave:"desbloqueio_protocolo",descricao:"Protocolo retornado pelo SGP."},{chave:"desbloqueio_dias",descricao:"Quantidade de dias de liberação definida pelo SGP."},{chave:"desbloqueio_mensagem",descricao:"Mensagem operacional retornada pelo SGP."},{chave:"desbloqueio_resultado",descricao:"Resultado: sucesso ou falha."},{chave:"desbloqueio_erro",descricao:"Motivo da recusa ou erro técnico."},
+];
 const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
   {chave:"cobranca_pix",descricao:"Código PIX copia e cola retornado pela integração."},
   {chave:"cobranca_boleto",descricao:"Link do boleto ou da fatura."},
@@ -39,24 +42,23 @@ const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
 
 function token(chave:string){return `{{${chave}}}`;}
 
-function VariaveisDisponiveis({cobranca}:{cobranca:boolean}){
-  const variaveis=cobranca?VARIAVEIS_COBRANCA:VARIAVEIS_CLIENTE;
+function VariaveisDisponiveis({tipo}:{tipo:"consultar_cliente"|"solicitar_cobranca"|"desbloqueio_confianca"}){
+  const cobranca=tipo==="solicitar_cobranca",desbloqueio=tipo==="desbloqueio_confianca";
+  const variaveis=desbloqueio?VARIAVEIS_DESBLOQUEIO:cobranca?VARIAVEIS_COBRANCA:VARIAVEIS_CLIENTE;
   return <details className={helpStyles.variablesHelp}>
     <summary>Variáveis disponíveis para os próximos blocos</summary>
     <div className={helpStyles.variablesHelpBody}>
       <p>Depois que este bloco terminar, estas variáveis ficam disponíveis nos próximos blocos do fluxo. Você pode selecioná-las no campo de variáveis ou digitar o token diretamente no texto.</p>
       <div className={helpStyles.variableExample}>
         <strong>{cobranca?"Exemplo de mensagem após a saída Sucesso":"Exemplo de mensagem após a saída Sucesso"}</strong>
-        <code>{cobranca
-          ?"Sua cobrança de {{cobranca_valor}} foi gerada. PIX: {{cobranca_pix}}\nBoleto: {{cobranca_boleto}}"
-          :"Olá {{cliente_nome}}. Seu plano é {{cliente_plano}} e seu contrato é {{cliente_contrato}}."}</code>
+        <code>{desbloqueio?"Desbloqueio realizado. Protocolo: {{desbloqueio_protocolo}}.":cobranca?"Sua cobrança de {{cobranca_valor}} foi gerada. PIX: {{cobranca_pix}}\nBoleto: {{cobranca_boleto}}":"Olá {{cliente_nome}}. Seu plano é {{cliente_plano}} e seu contrato é {{cliente_contrato}}."}</code>
       </div>
-      {!cobranca&&<div className={helpStyles.variableNotice}>Para solicitar uma segunda via, conecte a saída <strong>Sucesso</strong> ao nó Solicitar cobrança. O sistema seleciona automaticamente a cobrança vencida mais antiga.</div>}
+      {!cobranca&&!desbloqueio&&<div className={helpStyles.variableNotice}>Para solicitar uma segunda via, conecte a saída <strong>Sucesso</strong> ao nó Solicitar cobrança. O sistema seleciona automaticamente a cobrança vencida mais antiga.</div>}
       {cobranca&&<div className={helpStyles.variableNotice}>Na saída <strong>Falha</strong>, os dados da cobrança podem ficar vazios. Use <strong>{"{{cobranca_erro}}"}</strong> para tratamento ou encaminhamento.</div>}
       <div className={helpStyles.variableGroups}>
         <section className={helpStyles.variableGroup}>
           <div className={helpStyles.variableGroupHeader}>
-            <strong>{cobranca?"Dados da cobrança":"Dados do cliente"}</strong>
+            <strong>{desbloqueio?"Dados do desbloqueio":cobranca?"Dados da cobrança":"Dados do cliente"}</strong>
             <span>{cobranca?"Use somente os meios de pagamento realmente preenchidos pela integração.":"Dados retornados pela consulta e disponíveis durante o restante da execução."}</span>
           </div>
           <div className={helpStyles.variableList}>
@@ -71,7 +73,7 @@ function VariaveisDisponiveis({cobranca}:{cobranca:boolean}){
 export default function ClienteIntegracaoConfig({
   tipo,integracaoId,documento,tituloExternoId,onIntegracaoChange,onDocumentoChange,onTituloExternoIdChange,
 }:{
-  tipo:"consultar_cliente"|"solicitar_cobranca";
+  tipo:"consultar_cliente"|"solicitar_cobranca"|"desbloqueio_confianca";
   integracaoId:string;documento:string;tituloExternoId:string;
   onIntegracaoChange:(v:string)=>void;onDocumentoChange:(v:string)=>void;onTituloExternoIdChange:(v:string)=>void;
 }){
@@ -82,22 +84,23 @@ export default function ClienteIntegracaoConfig({
     if(ativo&&res.ok&&json.ok)setConexoes((Array.isArray(json.conexoes)?json.conexoes:[]).filter((x:ConexaoClienteOpcao)=>x.status==="ativa"));
   }finally{if(ativo)setCarregando(false)}})();return()=>{ativo=false}},[]);
 
-  const cobranca=tipo==="solicitar_cobranca";
+  const cobranca=tipo==="solicitar_cobranca",desbloqueio=tipo==="desbloqueio_confianca";
   return <div className={helpStyles.wrapper}>
     <div className={styles.field}>
-      <span className={styles.label}>{cobranca?"Integração externa":"Fonte da consulta"}</span>
+      <span className={styles.label}>{cobranca||desbloqueio?"Integração externa":"Fonte da consulta"}</span>
       <select className={styles.input} value={integracaoId} onChange={e=>onIntegracaoChange(e.target.value)} disabled={carregando}>
-        {!cobranca&&<option value="">Somente CRM</option>}
-        {cobranca&&<option value="">Selecione uma integração</option>}
+        {!cobranca&&!desbloqueio&&<option value="">Somente CRM</option>}
+        {(cobranca||desbloqueio)&&<option value="">Selecione uma integração</option>}
         {conexoes.map(c=><option key={c.id} value={c.id}>{c.nome}{c.padrao?" · Padrão":""}</option>)}
       </select>
-      <span className={styles.help}>{cobranca?"Este bloco funciona somente com uma conexão externa.":"Sem integração selecionada, a consulta usa somente os cadastros do CRM."}</span>
+      <span className={styles.help}>{cobranca||desbloqueio?"Este bloco funciona somente com uma conexão externa SGP.":"Sem integração selecionada, a consulta usa somente os cadastros do CRM."}</span>
       <label className={styles.field}>
         <span className={styles.label}>CPF/CNPJ do cliente</span>
         <input className={styles.input} value={documento} onChange={e=>onDocumentoChange(e.target.value)} placeholder="{{cpf_cnpj}}" />
         <span className={styles.help}>Aceita valor fixo ou variável do fluxo, como {"{{cpf_cnpj}}"}.</span>
       </label>
       {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga é selecionada automaticamente. PIX, boleto, linha digitável/código de barras e link/PDF ficam disponíveis juntos nas variáveis abaixo.</div>}
+      {desbloqueio&&<div className={helpStyles.variableNotice}>Consulta o cliente e solicita a Promessa de Pagamento oficial do SGP. Um único contrato suspenso é priorizado; múltiplos contratos suspensos seguem pela saída Falha.</div>}
       <div className={estoqueStyles.outputs}>
         <strong>Conexões necessárias</strong>
         <small>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente pela própria saída e não precisa ser digitado.</small>
@@ -110,6 +113,6 @@ export default function ClienteIntegracaoConfig({
           :"Recomendação: Sucesso → continuar usando os dados do cliente; Falha → solicitar ou corrigir o CPF/CNPJ, fazer nova tentativa ou encaminhar para atendimento."}</small>
       </div>
     </div>
-    <VariaveisDisponiveis cobranca={cobranca}/>
+    <VariaveisDisponiveis tipo={tipo}/>
   </div>;
 }

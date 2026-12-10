@@ -10,6 +10,7 @@ import {
   consultarClienteIntegracaoAgente,
   solicitarCobrancaVencidaMaisAntigaAgente,
 } from "@/lib/agentes-ia/ferramentas-negocio";
+import { resolverConexaoClientes, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
 
 export type ContextoOperacoesInstagram = {
   integracaoId: string;
@@ -223,7 +224,7 @@ export async function consultarEstoqueInstagram(
 
 export async function executarClienteIntegracaoInstagram(
   ctx: ContextoOperacoesInstagram,
-  tipo: "consultar_cliente"|"solicitar_cobranca",
+  tipo: "consultar_cliente"|"solicitar_cobranca"|"desbloqueio_confianca",
   config: Record<string,unknown>,
   documento: string,
 ) {
@@ -262,6 +263,7 @@ export async function executarClienteIntegracaoInstagram(
     for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
     return {resultado:"sucesso" as const,cliente};
   }
+  if(tipo==="desbloqueio_confianca"){try{const conexao=await resolverConexaoClientes(EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId);const l=await solicitarLiberacaoConfiancaSgp(conexao,doc);const valores={desbloqueio_liberado:l.liberado?"true":"false",desbloqueio_cliente:l.cliente_nome,desbloqueio_contrato:l.contrato,desbloqueio_protocolo:l.protocolo,desbloqueio_dias:l.liberado_dias===null?"":String(l.liberado_dias),desbloqueio_mensagem:l.mensagem,desbloqueio_resultado:l.liberado?"sucesso":"falha",desbloqueio_erro:l.liberado?"":l.mensagem};for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);return l.liberado?{resultado:"sucesso" as const,liberacao:l}:{resultado:"falha" as const,error:l.mensagem,liberacao:l};}catch(error){const m=error instanceof Error?error.message:"Falha ao solicitar desbloqueio.";await salvarVariavelInstagram(ctx,"desbloqueio_resultado","falha");await salvarVariavelInstagram(ctx,"desbloqueio_erro",m);return {resultado:"falha" as const,error:m};}}
   const retorno:any=await solicitarCobrancaVencidaMaisAntigaAgente(
     EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId,doc,
   );

@@ -621,6 +621,18 @@ export async function importarClientes(
 }
 
 
+export type LiberacaoConfiancaSgp = { integracao_id:string; cliente_id:string; cliente_nome:string; documento:string; contrato:string; protocolo:string; liberado:boolean; liberado_dias:number|null; mensagem:string };
+export async function solicitarLiberacaoConfiancaSgp(conexao:ConexaoClientes,documento:string):Promise<LiberacaoConfiancaSgp>{
+  if(conexao.tipo!=="sgp")throw new Error("A conexão selecionada não suporta desbloqueio de confiança.");
+  const doc=apenasDigitos(documento);if(![11,14].includes(doc.length))throw new Error("Informe um CPF ou CNPJ válido para solicitar o desbloqueio.");
+  const clientes=await buscarClientesIntegracao(conexao,doc);if(!clientes.length)throw new Error("Cliente não encontrado no SGP.");if(clientes.length>1)throw new Error("O SGP retornou mais de um cliente para este documento.");
+  const cliente=clientes[0],contratos=cliente.contratosDetalhes.filter(c=>c.id),suspensos=contratos.filter(c=>/suspens|bloquead|reduzid/i.test(c.status||""));
+  if(suspensos.length>1)throw new Error("O cliente possui mais de um contrato suspenso. Encaminhe para atendimento humano para escolher o contrato.");
+  const contrato=suspensos[0]||(contratos.length===1?contratos[0]:null);if(!contrato)throw new Error("Não foi possível determinar com segurança qual contrato deve receber o desbloqueio.");
+  const destino=destinoOperacaoSgp(conexao,"liberacaopromessa");await validarDestino(destino);const token=descriptografarToken(conexao.token_criptografado||""),app=String(conexao.codigo_empresa||"").trim();if(!app||!token)throw new Error("Token ou App não configurado na integração SGP.");
+  const body=new FormData();body.set("token",token);body.set("app",app);body.set("contrato",contrato.id);const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20_000);
+  try{const resposta=await fetch(destino,{method:"POST",headers:{Accept:"application/json"},body,redirect:"manual",cache:"no-store",signal:controller.signal});if(resposta.status===401||resposta.status===403)throw new Error("O SGP recusou Token + App para o desbloqueio de confiança.");if(!resposta.ok)throw new Error("O desbloqueio de confiança SGP retornou HTTP "+resposta.status+".");const dados:unknown=await resposta.json().catch(()=>null),root=objeto(dados);const status=texto(root.status),liberado=root.liberado===true||texto(root.liberado)==="true"||status==="1";const dias=Number(root.liberado_dias??root.liberadoDias??root.dias),mensagem=primeiro(root,["msg","mensagem","message"]);return {integracao_id:conexao.id,cliente_id:cliente.id,cliente_nome:cliente.nome,documento:cliente.documento||doc,contrato:primeiro(root,["contratoId","contrato"])||contrato.id,protocolo:primeiro(root,["protocolo"]),liberado,liberado_dias:Number.isFinite(dias)&&dias>=0?dias:null,mensagem:mensagem||(liberado?"Desbloqueio de confiança realizado pelo SGP.":"O SGP não autorizou o desbloqueio de confiança.")};}catch(error){if(error instanceof Error&&error.name==="AbortError")throw new Error("O SGP não respondeu ao desbloqueio de confiança em 20 segundos.");throw error}finally{clearTimeout(timeout)}
+}
 export type SegundaViaCobranca = {
   integracao_id: string;
   contrato: string;
@@ -636,7 +648,7 @@ export type SegundaViaCobranca = {
   link: string;
 };
 
-function destinoOperacaoSgp(conexao: ConexaoClientes, operacao: "fatura2via" | `pagamento/pix/${string}`): URL {
+function destinoOperacaoSgp(conexao: ConexaoClientes, operacao: "fatura2via" | "liberacaopromessa" | `pagamento/pix/${string}`): URL {
   const base = new URL(conexao.base_url);
   if (base.protocol !== "https:" || !base.hostname.includes(".") || base.username || base.password ||
       base.search || base.hash || (base.port && base.port !== "443")) {

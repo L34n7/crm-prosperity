@@ -43,6 +43,7 @@ function corTipoNo(tipo: string) {
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return styles.nodeEstoque;
   if (tipo === "consultar_cliente") return integrationNodeStyles.nodeConsultarCliente;
   if (tipo === "solicitar_cobranca") return integrationNodeStyles.nodeSolicitarCobranca;
+  if (tipo === "desbloqueio_confianca") return integrationNodeStyles.nodeSolicitarCobranca;
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return styles.nodeCheckout;
   if (tipo === "agenda_buscar_agendamento") return styles.nodeAgendaBuscar;
   if (tipo === "agenda_escolher_horario") return styles.nodeAgendaEscolher;

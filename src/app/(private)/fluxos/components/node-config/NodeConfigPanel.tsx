@@ -142,6 +142,7 @@ export default function NodeConfigPanel({
             <option value={TIPO_NO_CONSULTAR_ESTOQUE}>Consultar estoque</option>
             <option value="consultar_cliente">Consultar cliente</option>
             <option value="solicitar_cobranca">Solicitar cobrança</option>
+            <option value="desbloqueio_confianca">Desbloqueio de confiança</option>
             <option value={TIPO_NO_CHECKOUT_PAGAMENTO}>Checkout / pagamento</option>
             <option value="agendar_disparo">Agendar disparo</option>
             <option value="agenda_buscar_agendamento">

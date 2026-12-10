@@ -335,7 +335,7 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           : "Não encontrei o produto solicitado.");
         enviadas++;
         proxima=arestaResultado(edges,r);
-      } else if(no.tipo_no==="consultar_cliente"||no.tipo_no==="solicitar_cobranca") {
+      } else if(no.tipo_no==="consultar_cliente"||no.tipo_no==="solicitar_cobranca"||no.tipo_no==="desbloqueio_confianca") {
         const documento=variaveisTexto(texto(config.documento)||"{{cpf_cnpj}}",vars,ctx.nomeContato);
         const operacao=await executarClienteIntegracaoInstagram(
           operador,no.tipo_no,config,documento,

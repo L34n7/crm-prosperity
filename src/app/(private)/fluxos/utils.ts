@@ -37,6 +37,7 @@ export function labelTipoNo(tipo: string) {
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return "Consultar estoque";
   if (tipo === "consultar_cliente") return "Consultar cliente";
   if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
+  if (tipo === "desbloqueio_confianca") return "Desbloqueio confiança";
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return "Checkout / pagamento";
   if (tipo === "agenda_buscar_agendamento") return "Buscar agenda";
   if (tipo === "agenda_escolher_horario") return "Escolher horário";
@@ -66,6 +67,7 @@ export function tituloPadraoTipoNo(tipo: string) {
   if (tipo === TIPO_NO_CONSULTAR_ESTOQUE) return "Consultar estoque";
   if (tipo === "consultar_cliente") return "Consultar cliente";
   if (tipo === "solicitar_cobranca") return "Solicitar cobrança";
+  if (tipo === "desbloqueio_confianca") return "Desbloqueio de confiança";
   if (tipo === TIPO_NO_CHECKOUT_PAGAMENTO) return "Checkout / pagamento";
   if (tipo === "agenda_buscar_agendamento") return "Buscar agendamento";
   if (tipo === "agenda_escolher_horario") return "Escolher horário";
