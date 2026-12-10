@@ -2781,7 +2781,7 @@ export async function processarPendenciaNegocio(
         });
         const transferenciaOk =
           transferencia?.ok === true &&
-          (transferencia?.executado !== false);
+          ((transferencia as { executado?: boolean } | null)?.executado !== false);
         if (transferenciaOk) {
           ctx.acaoCriticaExecutada = true;
         } else {
