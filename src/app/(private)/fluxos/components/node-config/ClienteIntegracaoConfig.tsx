@@ -73,11 +73,11 @@ function VariaveisDisponiveis({tipo}:{tipo:"consultar_cliente"|"solicitar_cobran
 }
 
 export default function ClienteIntegracaoConfig({
-  tipo,integracaoId,documento,contrato,tituloExternoId,onIntegracaoChange,onDocumentoChange,onContratoChange,onTituloExternoIdChange,
+  tipo,integracaoId,documento,contrato,mensagemSemResultado,tituloExternoId,onIntegracaoChange,onDocumentoChange,onContratoChange,onMensagemSemResultadoChange,onTituloExternoIdChange,
 }:{
   tipo:"consultar_cliente"|"solicitar_cobranca"|"desbloqueio_confianca";
-  integracaoId:string;documento:string;contrato:string;tituloExternoId:string;
-  onIntegracaoChange:(v:string)=>void;onDocumentoChange:(v:string)=>void;onContratoChange:(v:string)=>void;onTituloExternoIdChange:(v:string)=>void;
+  integracaoId:string;documento:string;contrato:string;mensagemSemResultado:string;tituloExternoId:string;
+  onIntegracaoChange:(v:string)=>void;onDocumentoChange:(v:string)=>void;onContratoChange:(v:string)=>void;onMensagemSemResultadoChange:(v:string)=>void;onTituloExternoIdChange:(v:string)=>void;
 }){
   const [conexoes,setConexoes]=useState<ConexaoClienteOpcao[]>([]);
   const [carregando,setCarregando]=useState(true);
@@ -101,6 +101,11 @@ export default function ClienteIntegracaoConfig({
         <input className={styles.input} value={documento} onChange={e=>onDocumentoChange(e.target.value)} placeholder="{{cpf_cnpj}}" />
         <span className={styles.help}>Aceita valor fixo ou variável do fluxo, como {"{{cpf_cnpj}}"}.</span>
       </label>
+      {(cobranca||desbloqueio)&&<label className={styles.field}>
+        <span className={styles.label}>{desbloqueio?"Mensagem quando não houver bloqueio ativo":"Mensagem quando não houver conta vencida"}</span>
+        <textarea className={styles.input} value={mensagemSemResultado} onChange={e=>onMensagemSemResultadoChange(e.target.value)} rows={3} />
+        <span className={styles.help}>Neste resultado esperado, o próprio bloco envia esta mensagem e encerra o fluxo sem seguir pela saída Falha.</span>
+      </label>}
       {(cobranca||desbloqueio)&&<label className={styles.field}>
         <span className={styles.label}>Contrato (opcional)</span>
         <input className={styles.input} value={contrato} onChange={e=>onContratoChange(e.target.value)} placeholder="{{contrato}}" />
