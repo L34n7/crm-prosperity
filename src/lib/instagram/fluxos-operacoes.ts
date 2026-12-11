@@ -110,7 +110,7 @@ export async function transferirConversaInstagram(
   });
   const db = getSupabaseAdmin();
   const status = atribuicao.responsavelId ? "em_atendimento" : "fila";
-  const { error } = await db.from("conversas").update({
+  const { data: conversaAtualizada, error } = await db.from("conversas").update({
     status,
     responsavel_id: atribuicao.responsavelId,
     setor_id: atribuicao.setorId,
@@ -118,11 +118,16 @@ export async function transferirConversaInstagram(
     aguardando_atendente: !atribuicao.responsavelId,
     bot_ativo: false,
     agente_ia_id: null,
+    agente_ia_protocolo_id: null,
+    agente_ia_fallback_ativo: false,
     updated_at: new Date().toISOString(),
   }).eq("id", ctx.conversaId).eq("empresa_id", EMPRESA_PILOTO_INSTAGRAM_ID)
     .eq("integracao_instagram_id", ctx.integracaoId)
-    .in("status",["fila","em_atendimento"]);
+    .in("status",["bot","fila","em_atendimento"])
+    .select("id")
+    .maybeSingle();
   if (error) throw new Error("Não foi possível transferir o atendimento do Instagram.");
+  if (!conversaAtualizada) throw new Error("A conversa do Instagram não estava disponível para transferência.");
   return atribuicao;
 }
 
