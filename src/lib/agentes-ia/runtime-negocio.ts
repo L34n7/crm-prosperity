@@ -1530,13 +1530,41 @@ export async function processarPendenciaNegocio(
     };
 
     const textoAtual=String(pendencia.conteudo_agregado||"").trim();
-    const pedidoCobrancaAtual=/\b(segunda via|2.? via|boleto|pix|fatura|cobranca|pagamento)\b/i.test(textoAtual);
-    const pedidoDesbloqueioAtual=/\b(desbloqueio|desbloquear|liberacao de confianca|liberar confianca|promessa de pagamento)\b/i.test(textoAtual);
-    if(pedidoCobrancaAtual){estado.operacao_sgp_tipo="cobranca";estado.operacao_sgp_documento=null;estado.operacao_sgp_contratos=[];}
-    if(pedidoDesbloqueioAtual){estado.operacao_sgp_tipo="desbloqueio";estado.operacao_sgp_documento=null;estado.operacao_sgp_contratos=[];}
+    const podeOperarCobranca=ferramentas.has("consultar_cliente_integracao")&&
+      ferramentas.has("solicitar_cobranca_integracao");
+    const podeOperarDesbloqueio=ferramentas.has("consultar_cliente_integracao")&&
+      ferramentas.has("desbloqueio_confianca_integracao");
+
+    // Estado operacional só existe quando o agente possui a capacidade completa.
+    // Se a configuração mudar durante uma conversa, invalida a operação antiga.
+    if((estado.operacao_sgp_tipo==="cobranca"&&!podeOperarCobranca)||
+       (estado.operacao_sgp_tipo==="desbloqueio"&&!podeOperarDesbloqueio)){
+      estado.operacao_sgp_tipo=null;
+      estado.operacao_sgp_documento=null;
+      estado.operacao_sgp_contratos=[];
+    }
+
+    const pedidoCobrancaAtual=podeOperarCobranca&&
+      /\b(segunda via|2.? via|boleto|pix|fatura|cobranca|pagamento)\b/i.test(textoAtual);
+    const pedidoDesbloqueioAtual=podeOperarDesbloqueio&&
+      /\b(desbloqueio|desbloquear|liberacao de confianca|liberar confianca|promessa de pagamento)\b/i.test(textoAtual);
+
+    // Cobrança e desbloqueio são operações independentes. Iniciar qualquer uma
+    // descarta documento e contrato da anterior; nunca há reaproveitamento.
+    if(pedidoCobrancaAtual){
+      estado.operacao_sgp_tipo="cobranca";
+      estado.operacao_sgp_documento=null;
+      estado.operacao_sgp_contratos=[];
+    }else if(pedidoDesbloqueioAtual){
+      estado.operacao_sgp_tipo="desbloqueio";
+      estado.operacao_sgp_documento=null;
+      estado.operacao_sgp_contratos=[];
+    }
 
     const documentoOperacao=textoAtual.match(/(?:\d[.\s-]?){10,13}\d/)?.[0]||"";
-    if(estado.operacao_sgp_tipo&&documentoOperacao&&ferramentas.has("consultar_cliente_integracao")){
+    if(estado.operacao_sgp_tipo&&documentoOperacao&&
+       ((estado.operacao_sgp_tipo==="cobranca"&&podeOperarCobranca)||
+        (estado.operacao_sgp_tipo==="desbloqueio"&&podeOperarDesbloqueio))){
       const configConsulta=ferramentas.get("consultar_cliente_integracao")||{};
       const consulta:any=await consultarClienteIntegracaoAgente(pendencia.empresa_id,String(configConsulta.integracao_id||""),documentoOperacao);
       ctx.ferramentasExecutadas.push({nome:"consultar_cliente_integracao",argumentos:{documento:documentoOperacao},resultado:consulta});
@@ -1574,11 +1602,11 @@ export async function processarPendenciaNegocio(
     if(estado.operacao_sgp_tipo&&estado.operacao_sgp_documento&&contratoEscolhido&&
        estado.operacao_sgp_contratos.includes(contratoEscolhido)){
       let resultado:any;
-      if(estado.operacao_sgp_tipo==="cobranca"&&ferramentas.has("solicitar_cobranca_integracao")){
+      if(estado.operacao_sgp_tipo==="cobranca"&&podeOperarCobranca){
         const config=ferramentas.get("solicitar_cobranca_integracao")||{};
         resultado=await solicitarCobrancaVencidaMaisAntigaAgente(pendencia.empresa_id,String(config.integracao_id||""),estado.operacao_sgp_documento,contratoEscolhido);
         ctx.ferramentasExecutadas.push({nome:"solicitar_cobranca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},resultado});
-      }else if(estado.operacao_sgp_tipo==="desbloqueio"&&ferramentas.has("desbloqueio_confianca_integracao")){
+      }else if(estado.operacao_sgp_tipo==="desbloqueio"&&podeOperarDesbloqueio){
         resultado=await executarFerramentaNegocio({empresaId:pendencia.empresa_id,agenteId:agente.id,tipo:"desbloqueio_confianca_integracao",conversaId:pendencia.conversa_id,argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},produtosAutorizados:ctx.produtosAutorizados,confirmacaoVenda:ctx.confirmacaoVenda,mensagemIds:pendencia.mensagem_ids});
         ctx.ferramentasExecutadas.push({nome:"desbloqueio_confianca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},resultado});
       }
