@@ -120,6 +120,9 @@ type EstadoConversa = {
   cotacao_sugestao_versao: string | null;
   cotacao_ignorar_historico: boolean;
   cotacao_verificacao_humana: boolean;
+  operacao_sgp_tipo: "cobranca" | "desbloqueio" | null;
+  operacao_sgp_documento: string | null;
+  operacao_sgp_contratos: string[];
 };
 
 type SaidaAgente = {
@@ -169,6 +172,9 @@ const ESTADO_VAZIO: EstadoConversa = {
   cotacao_sugestao_versao:null,
   cotacao_ignorar_historico:false,
   cotacao_verificacao_humana:false,
+  operacao_sgp_tipo:null,
+  operacao_sgp_documento:null,
+  operacao_sgp_contratos:[],
 };
 
 function textoCurto(valor: unknown, limite: number) {
@@ -216,6 +222,9 @@ function normalizarEstado(valor: unknown): EstadoConversa {
     cotacao_sugestao_versao:textoCurto(obj.cotacao_sugestao_versao,160)||null,
     cotacao_ignorar_historico:obj.cotacao_ignorar_historico===true,
     cotacao_verificacao_humana:obj.cotacao_verificacao_humana===true,
+    operacao_sgp_tipo:obj.operacao_sgp_tipo==="cobranca"||obj.operacao_sgp_tipo==="desbloqueio"?obj.operacao_sgp_tipo:null,
+    operacao_sgp_documento:textoCurto(obj.operacao_sgp_documento,32)||null,
+    operacao_sgp_contratos:listaCurta(obj.operacao_sgp_contratos,20,40),
   };
 }
 
@@ -252,6 +261,9 @@ function aplicarDelta(estado: EstadoConversa, delta: unknown): EstadoConversa {
     cotacao_sugestao_versao:estado.cotacao_sugestao_versao,
     cotacao_ignorar_historico:estado.cotacao_ignorar_historico,
     cotacao_verificacao_humana:estado.cotacao_verificacao_humana,
+    operacao_sgp_tipo:estado.operacao_sgp_tipo,
+    operacao_sgp_documento:estado.operacao_sgp_documento,
+    operacao_sgp_contratos:estado.operacao_sgp_contratos,
   };
 }
 
@@ -1514,6 +1526,95 @@ export async function processarPendenciaNegocio(
       posCotacaoMidiaId: null,
       continuidadeCotacao: null,
     };
+
+    const textoAtual=String(pendencia.conteudo_agregado||"").trim();
+    const pedidoCobrancaAtual=/\b(segunda via|2.? via|boleto|pix|fatura|cobranca|pagamento)\b/i.test(textoAtual);
+    const pedidoDesbloqueioAtual=/\b(desbloqueio|desbloquear|liberacao de confianca|liberar confianca|promessa de pagamento)\b/i.test(textoAtual);
+    if(pedidoCobrancaAtual){estado.operacao_sgp_tipo="cobranca";estado.operacao_sgp_documento=null;estado.operacao_sgp_contratos=[];}
+    if(pedidoDesbloqueioAtual){estado.operacao_sgp_tipo="desbloqueio";estado.operacao_sgp_documento=null;estado.operacao_sgp_contratos=[];}
+
+    const documentoOperacao=textoAtual.match(/(?:\d[.\s-]?){10,13}\d/)?.[0]||"";
+    if(estado.operacao_sgp_tipo&&documentoOperacao&&ferramentas.has("consultar_cliente_integracao")){
+      const configConsulta=ferramentas.get("consultar_cliente_integracao")||{};
+      const consulta:any=await consultarClienteIntegracaoAgente(pendencia.empresa_id,String(configConsulta.integracao_id||""),documentoOperacao);
+      ctx.ferramentasExecutadas.push({nome:"consultar_cliente_integracao",argumentos:{documento:documentoOperacao},resultado:consulta});
+      if(consulta?.ok&&consulta?.cliente){
+        const contratos=(Array.isArray(consulta.cliente.contratos)?consulta.cliente.contratos:[])
+          .map((item:any)=>String(item?.id||"").trim()).filter(Boolean);
+        estado.operacao_sgp_documento=documentoOperacao;
+        estado.operacao_sgp_contratos=contratos;
+        if(contratos.length===1){
+          textoAtual.concat("");
+        }else if(contratos.length>1){
+          const opcoes=String(consulta.cliente.contratos_opcoes||"")||
+            (Array.isArray(consulta.cliente.contratos)?consulta.cliente.contratos.map((item:any)=>"*Contrato "+String(item.id)+"*"+(item.plano?"\nPlano: "+item.plano:"")+(item.endereco?" · Endereço: "+item.endereco:"")).join("\n\n"):"");
+          const acao=estado.operacao_sgp_tipo==="cobranca"?"gerar a segunda via":"realizar o desbloqueio";
+          const mensagem="Encontrei mais de um contrato ativo. Informe o número do contrato para "+acao+"."+ (opcoes?"\n\n"+opcoes:"");
+          await enviarMensagens(ctx,[mensagem]);
+          const agora=new Date().toISOString();
+          await supabaseAdmin.from("agente_ia_conversa_estados").upsert({
+            empresa_id:pendencia.empresa_id,agente_id:agente.id,conversa_id:pendencia.conversa_id,
+            resumo:memoriaCompacta(estado).slice(0,1800),estado_json:estado,
+            ultima_mensagem_id:pendencia.mensagem_ids.at(-1)||null,ultima_interacao_at:agora,updated_at:agora,
+          },{onConflict:"agente_id,conversa_id"});
+          await supabaseAdmin.from("agente_ia_execucoes").update({
+            status:"concluido",resposta:mensagem,ferramentas_json:ctx.ferramentasExecutadas,
+            latencia_ms:Date.now()-inicio,finished_at:agora,updated_at:agora,
+            metadata_json:{runtime:"negocio",operacao_sgp:estado.operacao_sgp_tipo,aguardando_contrato:true},
+          }).eq("id",execucaoId);
+          await finalizarPendencia({pendencia,lockToken,status:"processado"});
+          return {tratado:true,resultado:{ok:true,processado:true,runtime:"negocio"}};
+        }
+      }
+    }
+
+    const contratoEscolhido=/^\s*\d{1,20}\s*$/.test(textoAtual)?textoAtual.trim():"";
+    if(estado.operacao_sgp_tipo&&estado.operacao_sgp_documento&&contratoEscolhido&&
+       estado.operacao_sgp_contratos.includes(contratoEscolhido)){
+      let resultado:any;
+      if(estado.operacao_sgp_tipo==="cobranca"&&ferramentas.has("solicitar_cobranca_integracao")){
+        const config=ferramentas.get("solicitar_cobranca_integracao")||{};
+        resultado=await solicitarCobrancaVencidaMaisAntigaAgente(pendencia.empresa_id,String(config.integracao_id||""),estado.operacao_sgp_documento,contratoEscolhido);
+        ctx.ferramentasExecutadas.push({nome:"solicitar_cobranca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},resultado});
+      }else if(estado.operacao_sgp_tipo==="desbloqueio"&&ferramentas.has("desbloqueio_confianca_integracao")){
+        resultado=await executarFerramentaNegocio({empresaId:pendencia.empresa_id,agenteId:agente.id,tipo:"desbloqueio_confianca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},contexto:{conversaId:pendencia.conversa_id,contatoId:pendencia.contato_id||null,numeroDestino:pendencia.numero_destino||null}});
+        ctx.ferramentasExecutadas.push({nome:"desbloqueio_confianca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},resultado});
+      }
+      if(resultado){
+        let mensagem="";
+        if(estado.operacao_sgp_tipo==="cobranca"&&resultado?.ok&&resultado?.cobranca){
+          const cb=resultado.cobranca,t=resultado.titulo_selecionado||{};
+          const valor=Number(t.valor_corrigido||cb.valor||t.valor||0);
+          mensagem=[resultado.tipo_selecao==="futura_mais_proxima"?"Encontrei a próxima cobrança em aberto.":"Encontrei a cobrança vencida mais antiga.",
+            valor>0?"*Valor:* "+valor.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",
+            cb.pix_copia_cola?"*PIX Copia e Cola:*\n"+cb.pix_copia_cola:"",
+            cb.linha_digitavel?"*Linha digitável:*\n"+cb.linha_digitavel:"",
+            cb.link?"*Boleto / PDF:*\n"+cb.link:""].filter(Boolean).join("\n\n");
+        }else if(estado.operacao_sgp_tipo==="desbloqueio"&&resultado?.ok){
+          mensagem=String(resultado?.liberacao?.mensagem||"Desbloqueio de confiança realizado com sucesso.");
+        }else{
+          mensagem=estado.operacao_sgp_tipo==="cobranca"
+            ?"Não consegui gerar a segunda via automaticamente neste momento. Vou encaminhar para nossa equipe verificar."
+            :"Não foi possível realizar o desbloqueio automaticamente. Vou encaminhar para nossa equipe verificar.";
+        }
+        const tipoConcluido=estado.operacao_sgp_tipo;
+        estado.operacao_sgp_tipo=null;estado.operacao_sgp_documento=null;estado.operacao_sgp_contratos=[];
+        await enviarMensagens(ctx,[mensagem]);
+        const agora=new Date().toISOString();
+        await supabaseAdmin.from("agente_ia_conversa_estados").upsert({
+          empresa_id:pendencia.empresa_id,agente_id:agente.id,conversa_id:pendencia.conversa_id,
+          resumo:memoriaCompacta(estado).slice(0,1800),estado_json:estado,
+          ultima_mensagem_id:pendencia.mensagem_ids.at(-1)||null,ultima_interacao_at:agora,updated_at:agora,
+        },{onConflict:"agente_id,conversa_id"});
+        await supabaseAdmin.from("agente_ia_execucoes").update({
+          status:"concluido",resposta:mensagem,ferramentas_json:ctx.ferramentasExecutadas,
+          latencia_ms:Date.now()-inicio,finished_at:agora,updated_at:agora,
+          metadata_json:{runtime:"negocio",operacao_sgp:tipoConcluido,acao_critica_executada:resultado?.ok===true},
+        }).eq("id",execucaoId);
+        await finalizarPendencia({pendencia,lockToken,status:"processado"});
+        return {tratado:true,resultado:{ok:resultado?.ok===true,processado:true,runtime:"negocio"}};
+      }
+    }
 
     // Segunda via financeira é determinística: após o CPF/CNPJ, o backend
     // seleciona a cobrança vencida mais antiga e devolve todas as formas de
