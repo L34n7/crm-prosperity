@@ -49,6 +49,7 @@ import {conversaPossuiCotacaoVeicular,planosDaUltimaCotacaoVeicular,transferirCo
 import {ajusteCotacaoNoPedidoAtual, recuperarOpcoesFipe, type AjusteCotacao} from "./ajustes-cotacao";
 import {normalizarReferenciasFipe,referenciaDaVersaoFipe,versaoConfirmadaNestePedido,type ReferenciaVersaoFipe} from "./referencias-fipe";
 import {regrasGeraisBackend,regrasPorFerramentaNegocio} from "./prompts-backend";
+import {formatarContratosOpcoes} from "@/lib/integracoes/clientes-externos";
 import {sugestaoUnicaTracaoFipe} from "./sugestao-versao-fipe";
 import {
   normalizarPropostaCotacao,propostaEmitidaCotacao,
@@ -60,6 +61,7 @@ import {
   contextoPreconsultadoNegocio,
   definicoesFerramentasNegocio,
   executarFerramentaNegocio,
+  consultarClienteIntegracaoAgente,
   solicitarCobrancaVencidaMaisAntigaAgente,
   preconsultarNegocio,
   type HistoricoNegocio,
@@ -1546,8 +1548,8 @@ export async function processarPendenciaNegocio(
         if(contratos.length===1){
           textoAtual.concat("");
         }else if(contratos.length>1){
-          const opcoes=String(consulta.cliente.contratos_opcoes||"")||
-            (Array.isArray(consulta.cliente.contratos)?consulta.cliente.contratos.map((item:any)=>"*Contrato "+String(item.id)+"*"+(item.plano?"\nPlano: "+item.plano:"")+(item.endereco?" · Endereço: "+item.endereco:"")).join("\n\n"):"");
+          const contratosDetalhes=Array.isArray(consulta.cliente.contratos)?consulta.cliente.contratos:[];
+          const opcoes=formatarContratosOpcoes(contratosDetalhes);
           const acao=estado.operacao_sgp_tipo==="cobranca"?"gerar a segunda via":"realizar o desbloqueio";
           const mensagem="Encontrei mais de um contrato ativo. Informe o número do contrato para "+acao+"."+ (opcoes?"\n\n"+opcoes:"");
           await enviarMensagens(ctx,[mensagem]);
@@ -1577,7 +1579,7 @@ export async function processarPendenciaNegocio(
         resultado=await solicitarCobrancaVencidaMaisAntigaAgente(pendencia.empresa_id,String(config.integracao_id||""),estado.operacao_sgp_documento,contratoEscolhido);
         ctx.ferramentasExecutadas.push({nome:"solicitar_cobranca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},resultado});
       }else if(estado.operacao_sgp_tipo==="desbloqueio"&&ferramentas.has("desbloqueio_confianca_integracao")){
-        resultado=await executarFerramentaNegocio({empresaId:pendencia.empresa_id,agenteId:agente.id,tipo:"desbloqueio_confianca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},contexto:{conversaId:pendencia.conversa_id,contatoId:pendencia.contato_id||null,numeroDestino:pendencia.numero_destino||null}});
+        resultado=await executarFerramentaNegocio({empresaId:pendencia.empresa_id,agenteId:agente.id,tipo:"desbloqueio_confianca_integracao",conversaId:pendencia.conversa_id,argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},produtosAutorizados:ctx.produtosAutorizados,confirmacaoVenda:ctx.confirmacaoVenda,mensagemIds:pendencia.mensagem_ids});
         ctx.ferramentasExecutadas.push({nome:"desbloqueio_confianca_integracao",argumentos:{documento:estado.operacao_sgp_documento,contrato:contratoEscolhido},resultado});
       }
       if(resultado){
