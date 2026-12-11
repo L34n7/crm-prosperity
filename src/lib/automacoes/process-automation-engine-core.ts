@@ -68,7 +68,7 @@ import {
 } from "./resposta-conexao-policy";
 import { validarCaptura } from "./captura-normalizacao";
 import { consultarClienteIntegracaoAgente, solicitarCobrancaVencidaMaisAntigaAgente } from "@/lib/agentes-ia/ferramentas-negocio";
-import { resolverConexaoClientes, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
+import { resolverConexaoClientes, prepararSelecaoContratoSgp, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -3548,6 +3548,7 @@ export async function executarNo(params: {
     const config=no.configuracao_json||{};
     const documento=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.documento||"{{cpf_cnpj}}")})).replace(/\D/g,"");
     const integracaoId=String(config.integracao_id||"").trim();
+    const contrato=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.contrato||"")})).trim();
     const {data:execucao}=await supabaseAdmin.from("automacao_execucoes").select("*").eq("id",execucaoId).eq("empresa_id",empresaId).maybeSingle();
     if(!execucao)return;
     let resultado:any={ok:false,error:"Não foi possível executar a operação."};
@@ -3561,7 +3562,8 @@ export async function executarNo(params: {
           await salvarVariaveisAutomacao({empresaId,execucao,valores:{cliente_encontrado:"true",cliente_nome:String(cliente.nome||""),cliente_documento:String(cliente.documento||documento),cliente_status:String(cliente.status||""),cliente_plano:String(cliente.plano||""),cliente_contrato:String(cliente.contrato||""),cliente_titulo_id:String(titulo?.id||""),cliente_titulo_valor:String(titulo?.valor_corrigido||titulo?.valor||""),cliente_titulo_vencimento:String(titulo?.vencimento||""),cliente_titulos_json:JSON.stringify(titulos)},origem:"consultar_cliente",metadata:{integracao_id:resultado.integracao_id||null,origem:resultado.origem}});
         } else await salvarVariaveisAutomacao({empresaId,execucao,valores:{cliente_encontrado:"false"},origem:"consultar_cliente"});
       } else if(no.tipo_no==="solicitar_cobranca") {
-        resultado=await solicitarCobrancaVencidaMaisAntigaAgente(empresaId,integracaoId,documento);
+        resultado=await solicitarCobrancaVencidaMaisAntigaAgente(empresaId,integracaoId,documento,contrato);
+        if(resultado?.code==="SELECIONAR_CONTRATO")await salvarVariaveisAutomacao({empresaId,execucao,valores:{contratos_opcoes:String(resultado.contratos_opcoes||""),contrato_selecionado:""},origem:"solicitar_cobranca"});
         if(resultado?.ok&&resultado.cobranca){const cobranca=resultado.cobranca;const titulo=resultado.titulo_selecionado||{};const valorCobrancaNumero=Number(titulo.valor_corrigido||cobranca.valor||titulo.valor||0);
         const valorCobrancaComercial=Number.isFinite(valorCobrancaNumero)&&valorCobrancaNumero>0
           ?valorCobrancaNumero.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})
@@ -3570,11 +3572,11 @@ export async function executarNo(params: {
         const [anoVencimento,mesVencimento,diaVencimento]=vencimentoCobranca.split("-");
         const vencimentoCobrancaComercial=anoVencimento&&mesVencimento&&diaVencimento
           ?`${diaVencimento}/${mesVencimento}/${anoVencimento}`:vencimentoCobranca;await salvarVariaveisAutomacao({empresaId,execucao,valores:{cobranca_pix:String(cobranca.pix_copia_cola||""),cobranca_boleto:String(cobranca.link||""),cobranca_linha_digitavel:String(cobranca.linha_digitavel||""),cobranca_codigo_barras:String(cobranca.codigo_barras||""),cobranca_valor:valorCobrancaComercial,cobranca_vencimento:vencimentoCobrancaComercial,cobranca_protocolo:String(cobranca.protocolo||""),cobranca_titulo_id:String(titulo.id||cobranca.titulo_externo_id||""),cobranca_quantidade_vencidas:String(resultado.quantidade_vencidas||1)},origem:"solicitar_cobranca",metadata:{integracao_id:resultado.integracao_id||null,selecao:"vencida_mais_antiga"}});}
-      } else { const conexao=await resolverConexaoClientes(empresaId,integracaoId); const liberacao=await solicitarLiberacaoConfiancaSgp(conexao,documento); resultado=liberacao.liberado?{ok:true,liberacao}:{ok:false,code:"LIBERACAO_RECUSADA",error:liberacao.mensagem,liberacao}; await salvarVariaveisAutomacao({empresaId,execucao,valores:{desbloqueio_liberado:liberacao.liberado?"true":"false",desbloqueio_cliente:liberacao.cliente_nome,desbloqueio_contrato:liberacao.contrato,desbloqueio_protocolo:liberacao.protocolo,desbloqueio_dias:liberacao.liberado_dias===null?"":String(liberacao.liberado_dias),desbloqueio_mensagem:liberacao.mensagem},origem:"desbloqueio_confianca",metadata:{integracao_id:liberacao.integracao_id}}); }
+      } else { const conexao=await resolverConexaoClientes(empresaId,integracaoId); const selecao=await prepararSelecaoContratoSgp(conexao,documento,contrato); if(selecao.requerSelecao){resultado={ok:false,code:"SELECIONAR_CONTRATO",error:"Selecione um contrato para continuar.",contratos_opcoes:selecao.contratosOpcoes}; await salvarVariaveisAutomacao({empresaId,execucao,valores:{contratos_opcoes:selecao.contratosOpcoes,contrato_selecionado:""},origem:"desbloqueio_confianca"});} else { const liberacao=await solicitarLiberacaoConfiancaSgp(conexao,documento,selecao.contrato?.id||contrato); resultado=liberacao.liberado?{ok:true,liberacao}:{ok:false,code:"LIBERACAO_RECUSADA",error:liberacao.mensagem,liberacao}; await salvarVariaveisAutomacao({empresaId,execucao,valores:{desbloqueio_liberado:liberacao.liberado?"true":"false",desbloqueio_cliente:liberacao.cliente_nome,desbloqueio_contrato:liberacao.contrato,desbloqueio_protocolo:liberacao.protocolo,desbloqueio_dias:liberacao.liberado_dias===null?"":String(liberacao.liberado_dias),desbloqueio_mensagem:liberacao.mensagem},origem:"desbloqueio_confianca",metadata:{integracao_id:liberacao.integracao_id}}); } }
     } catch(error:any){resultado={ok:false,error:error?.message||"Falha ao executar operação externa."};}
-    const saida=resultado?.ok===true?"sucesso":"falha";
+    const saida=resultado?.code==="SELECIONAR_CONTRATO"?"selecionar_contrato":resultado?.ok===true?"sucesso":"falha";
     const chaveResultado=no.tipo_no==="consultar_cliente"?"cliente_consulta_resultado":no.tipo_no==="solicitar_cobranca"?"cobranca_resultado":"desbloqueio_resultado"; const chaveErro=no.tipo_no==="consultar_cliente"?"cliente_consulta_erro":no.tipo_no==="solicitar_cobranca"?"cobranca_erro":"desbloqueio_erro"; await salvarVariaveisAutomacao({empresaId,execucao,valores:{[chaveResultado]:saida,[chaveErro]:resultado?.ok?"":String(resultado?.error||resultado?.message||"Falha na operação.")},origem:no.tipo_no});
-    await registrarLog({empresaId,execucaoId,fluxoId,noId:no.id,tipoEvento:no.tipo_no+"_executado",descricao:no.tipo_no==="consultar_cliente"?"Consulta de cliente executada.":no.tipo_no==="solicitar_cobranca"?"Solicitação de cobrança executada.":"Desbloqueio de confiança executado.",entrada:{integracao_id:integracaoId||null,documento},saida:{resultado:saida,code:resultado?.code||null,error:resultado?.error||null}});
+    await registrarLog({empresaId,execucaoId,fluxoId,noId:no.id,tipoEvento:no.tipo_no+"_executado",descricao:no.tipo_no==="consultar_cliente"?"Consulta de cliente executada.":no.tipo_no==="solicitar_cobranca"?"Solicitação de cobrança executada.":"Desbloqueio de confiança executado.",entrada:{integracao_id:integracaoId||null,documento,contrato:contrato||null},saida:{resultado:saida,code:resultado?.code||null,error:resultado?.error||null}});
     await seguirParaProximoNo({empresaId,conversaId,execucaoId,fluxoId,noAtualId:no.id,mensagemTexto:saida,numeroDestino,runtimeCache});
     return;
   }
