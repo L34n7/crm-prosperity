@@ -415,27 +415,28 @@ export async function interceptarMensagemAgenteIa(input: AutomationEngineInput) 
 
   const ativos = (agentes || []) as AgenteRoteamento[];
 
-  // Comando opcional para devolver uma conversa sob responsabilidade da IA ao
-  // fluxo padrão. Só existe para agentes que ativarem metadata.comando_menu.
-  if (conversa.agente_ia_id && /^#menu$/i.test(texto)) {
-    const {data: agenteMenu}=await supabaseAdmin
-      .from("agentes_ia")
-      .select("metadata_json")
-      .eq("id",conversa.agente_ia_id)
+  // Palavras comando são ferramentas configuráveis do agente. Quando há
+  // correspondência exata, a IA deixa de ser responsável e o fluxo escolhido
+  // recebe a própria mensagem como gatilho, antes de qualquer resposta do modelo.
+  if (conversa.agente_ia_id) {
+    const {data: palavrasComando}=await supabaseAdmin
+      .from("agente_ia_ferramentas")
+      .select("config_json")
       .eq("empresa_id",input.empresaId)
-      .maybeSingle();
-    const comandoMenu=(agenteMenu?.metadata_json as any)?.comando_menu;
-    if(comandoMenu?.ativo===true){
+      .eq("agente_id",conversa.agente_ia_id)
+      .eq("tipo","palavra_comando")
+      .eq("ativo",true);
+    const normalizarComando=(valor:string)=>valor.trim().toLocaleLowerCase("pt-BR");
+    const comando=(palavrasComando||[]).find((item:any)=>
+      normalizarComando(String(item?.config_json?.palavra_chave||""))===normalizarComando(texto)
+      && Boolean(item?.config_json?.fluxo_id)
+    ) as any;
+    if(comando){
       await supabaseAdmin.from("conversas").update({
-        agente_ia_id:null,
-        agente_ia_protocolo_id:null,
-        agente_ia_fallback_ativo:false,
-        bot_ativo:true,
-        status:"bot",
-        aguardando_atendente:false,
-        responsavel_id:null,
+        agente_ia_id:null, agente_ia_protocolo_id:null, agente_ia_fallback_ativo:false,
+        bot_ativo:true,status:"bot",aguardando_atendente:false,responsavel_id:null,
       }).eq("empresa_id",input.empresaId).eq("id",input.conversaId);
-      return null;
+      return processAutomationEngine(input,{fluxoForcadoId:String(comando.config_json.fluxo_id)});
     }
   }
 

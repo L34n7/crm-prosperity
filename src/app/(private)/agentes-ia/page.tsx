@@ -230,6 +230,11 @@ const FERRAMENTAS_AGENDA = new Set<string>([
 
 const FERRAMENTAS = [
   {
+    tipo: "palavra_comando",
+    titulo: "Palavra comando",
+    descricao: "Encerra a responsabilidade do agente e inicia um Fluxo quando o cliente envia exatamente a palavra-chave configurada.",
+  },
+  {
     tipo: "consultar_conhecimento",
     titulo: "Consultar conhecimento",
     descricao: "Busca trechos relevantes da base aprovada do agente.",
@@ -2580,6 +2585,20 @@ export default function AgentesIaPage() {
                             </select>
                           </label>
                         )}
+                        {ferramenta.tipo === "palavra_comando" &&
+                          ferramentaAtiva(ferramenta.tipo) && (
+                            <div style={{marginTop:10,display:"grid",gap:8}}>
+                              <label style={{display:"grid",gap:5}}><small>Palavra-chave</small>
+                                <input value={String(configFerramenta("palavra_comando").palavra_chave||"")} placeholder="#menu" onChange={(event)=>atualizarConfigFerramenta("palavra_comando","palavra_chave",event.target.value)} />
+                              </label>
+                              <label style={{display:"grid",gap:5}}><small>Fluxo que será iniciado</small>
+                                <select value={String(configFerramenta("palavra_comando").fluxo_id||"")} onChange={(event)=>atualizarConfigFerramenta("palavra_comando","fluxo_id",event.target.value)}>
+                                  <option value="">Selecione um fluxo</option>
+                                  {fluxos.map((fluxo)=><option key={fluxo.id} value={fluxo.id}>{fluxo.nome}</option>)}
+                                </select>
+                              </label>
+                            </div>
+                          )}
                         {ferramenta.tipo === "interpretar_arquivo" &&
                           ferramentaAtiva(ferramenta.tipo) && (
                             <button type="button" className={styles.secondaryButton}
