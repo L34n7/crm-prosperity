@@ -314,14 +314,33 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           if(agenteError)throw agenteError;
           if(!agente)throw new Error("O agente de IA selecionado no fluxo não está ativo.");
           await finalizar(ctx,exec,estado,enviadas);
-          const mensagemId="fluxo-instagram:"+exec.id+":"+no.id+":"+Date.now();
+          const db=getSupabaseAdmin();
+          const agora=new Date().toISOString();
+          const {error:conversaUpdateError}=await db.from("conversas").update({
+            setor_id:null,escopo_fila:"geral",status:"bot",responsavel_id:null,
+            bot_ativo:true,aguardando_atendente:false,origem_atendimento:"bot",
+            agente_ia_id:agente.id,agente_ia_fallback_ativo:false,closed_at:null,updated_at:agora,
+          }).eq("id",ctx.conversaId).eq("empresa_id",EMPRESA);
+          if(conversaUpdateError)throw conversaUpdateError;
+
+          const {data:mensagemEntrada,error:mensagemEntradaError}=await db.from("mensagens")
+            .select("id,conteudo,tipo_mensagem").eq("empresa_id",EMPRESA)
+            .eq("conversa_id",ctx.conversaId).eq("remetente_tipo","contato")
+            .order("created_at",{ascending:false}).limit(1).maybeSingle();
+          if(mensagemEntradaError)throw mensagemEntradaError;
+          if(!mensagemEntrada?.id||!texto(mensagemEntrada.conteudo))
+            throw new Error("A mensagem que originou a transferência para o Agente de IA não foi encontrada.");
+
+          const tipoMensagem=["texto","imagem","documento","audio","video"].includes(texto(mensagemEntrada.tipo_mensagem))
+            ? texto(mensagemEntrada.tipo_mensagem) as "texto"|"imagem"|"documento"|"audio"|"video"
+            : "texto";
           const resultado=await despacharMensagemParaAgente({
             agente:{id:agente.id,debounce_ms:agente.debounce_ms},
             contatoId:ctx.contatoId,
             ignorarHorario:true,
             input:{empresaId:EMPRESA,conversaId:ctx.conversaId,contatoId:ctx.contatoId,
-              numeroDestino:ctx.senderId,mensagemTexto:"Atendimento transferido pelo fluxo do Instagram.",
-              mensagemId,mensagemTipo:"texto"},
+              numeroDestino:ctx.senderId,mensagemTexto:texto(mensagemEntrada.conteudo),
+              mensagemId:texto(mensagemEntrada.id),mensagemTipo:tipoMensagem},
           });
           if(!resultado?.ok)throw new Error("Não foi possível transferir o atendimento para o agente de IA.");
           return;
