@@ -82,7 +82,6 @@ import {
   saidaAgendaEscolherHorarioPorValor,
 } from "./agenda-escolher-horario-editor";
 import {
-  SAIDAS_CLIENTE_INTEGRACAO,
   ehNoClienteIntegracao,
   saidaClienteIntegracaoPorValor,
   validarNosClienteIntegracaoAntesDeAtivar,
@@ -933,6 +932,7 @@ function FluxosPageContent() {
 
   const [clienteIntegracaoIdNode,setClienteIntegracaoIdNode]=useState("");
   const [clienteDocumentoNode,setClienteDocumentoNode]=useState("{{cpf}}");
+  const [clienteContratoNode,setClienteContratoNode]=useState("");
   const [clienteTituloExternoIdNode,setClienteTituloExternoIdNode]=useState("{{cliente_titulo_id}}");
 
   const [configEstoqueNode, setConfigEstoqueNode] =
@@ -2011,7 +2011,7 @@ function FluxosPageContent() {
       target: conexao.no_destino_id,
       sourceHandle:
         ehNoClienteIntegracao(tipoNoOrigem)
-          ? saidaClienteIntegracaoPorValor(conexao.condicao_json?.valor)?.valor
+          ? saidaClienteIntegracaoPorValor(conexao.condicao_json?.valor,tipoNoOrigem)?.valor
           : tipoNoOrigem === TIPO_NO_CONSULTAR_ESTOQUE
           ? saidaConsultaEstoquePorValor(conexao.condicao_json?.valor)?.valor
           : tipoNoOrigem === TIPO_NO_AGENDA_ESCOLHER_HORARIO
@@ -2150,7 +2150,7 @@ const onConnect = useCallback(
       tipoOrigem === TIPO_NO_AGENDA_ESCOLHER_HORARIO;
 
     const saidaClienteIntegracao = origemClienteIntegracao
-      ? SAIDAS_CLIENTE_INTEGRACAO.find((saida)=>saida.valor===String(connection.sourceHandle||""))||null
+      ? saidaClienteIntegracaoPorValor(connection.sourceHandle,tipoOrigem)
       : null;
     const saidaEstoque = origemConsultaEstoque
       ? SAIDAS_CONSULTA_ESTOQUE.find(
@@ -2172,7 +2172,7 @@ const onConnect = useCallback(
     ) {
       setErro(
         origemClienteIntegracao
-          ? "Escolha uma das saídas Sucesso ou Falha."
+          ? "Escolha uma das saídas disponíveis do bloco de integração."
           : origemConsultaEstoque
             ? "Escolha uma das saídas do bloco Consultar estoque."
             : "Escolha uma das saídas do bloco Escolher horário."
@@ -2686,6 +2686,7 @@ function offsetLabelConexao(edgeId: string) {
     );
     setClienteIntegracaoIdNode(String(configuracaoJson?.integracao_id||""));
     setClienteDocumentoNode(String(configuracaoJson?.documento||"{{cpf}}"));
+    setClienteContratoNode(String(configuracaoJson?.contrato||""));
     setClienteTituloExternoIdNode(String(configuracaoJson?.titulo_externo_id||"{{cliente_titulo_id}}"));
     marcarNodeSelecionado(node.id);
     editarNode(node.id);
@@ -3512,7 +3513,7 @@ async function aplicarEdicaoNoInterno() {
 
       const configuracao_json: Record<string, any> =
         (tipoFinal === "consultar_cliente" || tipoFinal === "solicitar_cobranca" || tipoFinal === "desbloqueio_confianca")
-          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
+          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...((tipoFinal==="solicitar_cobranca"||tipoFinal==="desbloqueio_confianca")?{contrato:clienteContratoNode.trim()}:{}), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
           : tipoFinal === TIPO_NO_CONSULTAR_ESTOQUE
           ? {
               ...configEstoqueNode,
@@ -5372,7 +5373,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
                   )}
 
                     {(tipoNodeEdicao==="consultar_cliente"||tipoNodeEdicao==="solicitar_cobranca"||tipoNodeEdicao==="desbloqueio_confianca")&&(
-                      <ClienteIntegracaoConfig tipo={tipoNodeEdicao} integracaoId={clienteIntegracaoIdNode} documento={clienteDocumentoNode} tituloExternoId={clienteTituloExternoIdNode} onIntegracaoChange={setClienteIntegracaoIdNode} onDocumentoChange={setClienteDocumentoNode} onTituloExternoIdChange={setClienteTituloExternoIdNode}/>
+                      <ClienteIntegracaoConfig tipo={tipoNodeEdicao} integracaoId={clienteIntegracaoIdNode} documento={clienteDocumentoNode} contrato={clienteContratoNode} tituloExternoId={clienteTituloExternoIdNode} onIntegracaoChange={setClienteIntegracaoIdNode} onDocumentoChange={setClienteDocumentoNode} onContratoChange={setClienteContratoNode} onTituloExternoIdChange={setClienteTituloExternoIdNode}/>
                     )}
                     {tipoNodeEdicao === TIPO_NO_CONSULTAR_ESTOQUE && (
                       <ConsultarEstoqueConfig

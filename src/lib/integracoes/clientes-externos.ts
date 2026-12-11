@@ -23,6 +23,8 @@ export type ContratoExterno = {
   id: string;
   plano: string;
   status: string;
+  endereco: string;
+  valor: number | null;
 };
 type TituloExterno = {
   id:string; contrato:string; documento:string; status:string;
@@ -230,11 +232,23 @@ function titulosCliente(row:Json,id:string):TituloExterno[]|undefined {
 function detalhesContratos(row: Json): ContratoExterno[] {
   const itens = listaObjetos(row.contratos);
   if (!itens.length && (row.contratoId || row.contrato_id)) itens.push(row);
-  return itens.map((contrato) => ({
-    id: primeiro(contrato, ["contratoId", "contrato_id", "id", "numero", "codigo"]),
-    plano: planoContrato(contrato),
-    status: statusContrato(contrato),
-  })).filter((x) => x.id);
+  return itens.map((contrato) => {
+    const endereco=objeto(contrato.endereco || contrato.endereco_instalacao || contrato.enderecoInstalacao);
+    const partes=[
+      primeiro(endereco,["logradouro","endereco","rua"])||primeiro(contrato,["logradouro","endereco_logradouro"]),
+      primeiro(endereco,["numero"])||primeiro(contrato,["numero","endereco_numero"]),
+      primeiro(endereco,["bairro"])||primeiro(contrato,["bairro","endereco_bairro"]),
+      primeiro(endereco,["cidade"])||primeiro(contrato,["cidade","endereco_cidade"]),
+    ].filter(Boolean);
+    const valorBruto=contrato.valor ?? contrato.mensalidade ?? contrato.valorMensalidade ?? contrato.valor_plano ?? objeto(contrato.servico).valor;
+    return {
+      id: primeiro(contrato, ["contratoId", "contrato_id", "id", "numero", "codigo"]),
+      plano: planoContrato(contrato),
+      status: statusContrato(contrato),
+      endereco: partes.join(", "),
+      valor: dinheiro(valorBruto),
+    };
+  }).filter((x) => x.id);
 }
 function statusPrincipal(contratos: ContratoExterno[], row: Json): string {
   if (!contratos.length) {
@@ -621,14 +635,50 @@ export async function importarClientes(
 }
 
 
+export type SelecaoContratoSgp = {
+  cliente: ClienteExterno;
+  contrato: ContratoExterno | null;
+  requerSelecao: boolean;
+  contratosOpcoes: string;
+};
+export function formatarContratosOpcoes(contratos:ContratoExterno[]):string {
+  return contratos.map((contrato)=>{
+    const detalhes=[
+      contrato.plano ? "Plano: "+contrato.plano : "",
+      contrato.endereco ? "Endereço: "+contrato.endereco : "",
+      contrato.valor!==null ? "Valor: "+contrato.valor.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}) : "",
+      contrato.status ? "Status: "+contrato.status : "",
+    ].filter(Boolean);
+    return "Contrato "+contrato.id+(detalhes.length?"\n"+detalhes.join(" · "):"");
+  }).join("\n\n");
+}
+export async function prepararSelecaoContratoSgp(
+  conexao:ConexaoClientes,documento:string,contratoInformado:string="",
+):Promise<SelecaoContratoSgp>{
+  const doc=apenasDigitos(documento);
+  if(![11,14].includes(doc.length))throw new Error("Informe um CPF ou CNPJ válido.");
+  const clientes=await buscarClientesIntegracao(conexao,doc);
+  if(!clientes.length)throw new Error("Cliente não encontrado no SGP.");
+  if(clientes.length>1)throw new Error("O SGP retornou mais de um cliente para este documento.");
+  const cliente=clientes[0],contratos=cliente.contratosDetalhes.filter(c=>c.id);
+  if(!contratos.length)throw new Error("Nenhum contrato foi encontrado para este cliente.");
+  const informado=String(contratoInformado||"").trim();
+  if(informado){
+    const contrato=contratos.find(c=>c.id===informado);
+    if(!contrato)throw new Error("O contrato informado não pertence ao CPF/CNPJ consultado.");
+    return {cliente,contrato,requerSelecao:false,contratosOpcoes:formatarContratosOpcoes(contratos)};
+  }
+  if(contratos.length===1)return {cliente,contrato:contratos[0],requerSelecao:false,contratosOpcoes:formatarContratosOpcoes(contratos)};
+  return {cliente,contrato:null,requerSelecao:true,contratosOpcoes:formatarContratosOpcoes(contratos)};
+}
+
 export type LiberacaoConfiancaSgp = { integracao_id:string; cliente_id:string; cliente_nome:string; documento:string; contrato:string; protocolo:string; liberado:boolean; liberado_dias:number|null; mensagem:string };
-export async function solicitarLiberacaoConfiancaSgp(conexao:ConexaoClientes,documento:string):Promise<LiberacaoConfiancaSgp>{
+export async function solicitarLiberacaoConfiancaSgp(conexao:ConexaoClientes,documento:string,contratoInformado:string=""):Promise<LiberacaoConfiancaSgp>{
   if(conexao.tipo!=="sgp")throw new Error("A conexão selecionada não suporta desbloqueio de confiança.");
   const doc=apenasDigitos(documento);if(![11,14].includes(doc.length))throw new Error("Informe um CPF ou CNPJ válido para solicitar o desbloqueio.");
-  const clientes=await buscarClientesIntegracao(conexao,doc);if(!clientes.length)throw new Error("Cliente não encontrado no SGP.");if(clientes.length>1)throw new Error("O SGP retornou mais de um cliente para este documento.");
-  const cliente=clientes[0],contratos=cliente.contratosDetalhes.filter(c=>c.id),suspensos=contratos.filter(c=>/suspens|bloquead|reduzid/i.test(c.status||""));
-  if(suspensos.length>1)throw new Error("O cliente possui mais de um contrato suspenso. Encaminhe para atendimento humano para escolher o contrato.");
-  const contrato=suspensos[0]||(contratos.length===1?contratos[0]:null);if(!contrato)throw new Error("Não foi possível determinar com segurança qual contrato deve receber o desbloqueio.");
+  const selecao=await prepararSelecaoContratoSgp(conexao,doc,contratoInformado);
+  if(selecao.requerSelecao||!selecao.contrato)throw new Error("Selecione o contrato antes de solicitar o desbloqueio de confiança.");
+  const cliente=selecao.cliente,contrato=selecao.contrato;
   const destino=destinoOperacaoSgp(conexao,"liberacaopromessa");await validarDestino(destino);const token=descriptografarToken(conexao.token_criptografado||""),app=String(conexao.codigo_empresa||"").trim();if(!app||!token)throw new Error("Token ou App não configurado na integração SGP.");
   const body=new FormData();body.set("token",token);body.set("app",app);body.set("contrato",contrato.id);const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20_000);
   try{const resposta=await fetch(destino,{method:"POST",headers:{Accept:"application/json"},body,redirect:"manual",cache:"no-store",signal:controller.signal});if(resposta.status===401||resposta.status===403)throw new Error("O SGP recusou Token + App para o desbloqueio de confiança.");if(!resposta.ok)throw new Error("O desbloqueio de confiança SGP retornou HTTP "+resposta.status+".");const dados:unknown=await resposta.json().catch(()=>null),root=objeto(dados);const status=texto(root.status),liberado=root.liberado===true||texto(root.liberado)==="true"||status==="1";const dias=Number(root.liberado_dias??root.liberadoDias??root.dias),mensagem=primeiro(root,["msg","mensagem","message"]);return {integracao_id:conexao.id,cliente_id:cliente.id,cliente_nome:cliente.nome,documento:cliente.documento||doc,contrato:primeiro(root,["contratoId","contrato"])||contrato.id,protocolo:primeiro(root,["protocolo"]),liberado,liberado_dias:Number.isFinite(dias)&&dias>=0?dias:null,mensagem:mensagem||(liberado?"Desbloqueio de confiança realizado pelo SGP.":"O SGP não autorizou o desbloqueio de confiança.")};}catch(error){if(error instanceof Error&&error.name==="AbortError")throw new Error("O SGP não respondeu ao desbloqueio de confiança em 20 segundos.");throw error}finally{clearTimeout(timeout)}

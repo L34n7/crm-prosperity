@@ -10,7 +10,7 @@ import {
   consultarClienteIntegracaoAgente,
   solicitarCobrancaVencidaMaisAntigaAgente,
 } from "@/lib/agentes-ia/ferramentas-negocio";
-import { resolverConexaoClientes, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
+import { resolverConexaoClientes, prepararSelecaoContratoSgp, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
 
 export type ContextoOperacoesInstagram = {
   integracaoId: string;
@@ -230,6 +230,7 @@ export async function executarClienteIntegracaoInstagram(
 ) {
   const integracaoId=String(config.integracao_id||"").trim();
   const doc=documento.replace(/\D/g,"");
+  const contrato=String(config.contrato||"").trim();
   if(!doc)return {resultado:"falha" as const,error:"CPF/CNPJ não informado."};
   if(tipo==="consultar_cliente"){
     const retorno:any=await consultarClienteIntegracaoAgente(
@@ -263,10 +264,16 @@ export async function executarClienteIntegracaoInstagram(
     for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
     return {resultado:"sucesso" as const,cliente};
   }
-  if(tipo==="desbloqueio_confianca"){try{const conexao=await resolverConexaoClientes(EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId);const l=await solicitarLiberacaoConfiancaSgp(conexao,doc);const valores={desbloqueio_liberado:l.liberado?"true":"false",desbloqueio_cliente:l.cliente_nome,desbloqueio_contrato:l.contrato,desbloqueio_protocolo:l.protocolo,desbloqueio_dias:l.liberado_dias===null?"":String(l.liberado_dias),desbloqueio_mensagem:l.mensagem,desbloqueio_resultado:l.liberado?"sucesso":"falha",desbloqueio_erro:l.liberado?"":l.mensagem};for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);return l.liberado?{resultado:"sucesso" as const,liberacao:l}:{resultado:"falha" as const,error:l.mensagem,liberacao:l};}catch(error){const m=error instanceof Error?error.message:"Falha ao solicitar desbloqueio.";await salvarVariavelInstagram(ctx,"desbloqueio_resultado","falha");await salvarVariavelInstagram(ctx,"desbloqueio_erro",m);return {resultado:"falha" as const,error:m};}}
+  if(tipo==="desbloqueio_confianca"){try{const conexao=await resolverConexaoClientes(EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId);const selecao=await prepararSelecaoContratoSgp(conexao,doc,contrato);if(selecao.requerSelecao){await salvarVariavelInstagram(ctx,"contratos_opcoes",selecao.contratosOpcoes);await salvarVariavelInstagram(ctx,"contrato_selecionado","");return {resultado:"selecionar_contrato" as const,error:"Selecione um contrato para continuar."};}const l=await solicitarLiberacaoConfiancaSgp(conexao,doc,selecao.contrato?.id||contrato);const valores={desbloqueio_liberado:l.liberado?"true":"false",desbloqueio_cliente:l.cliente_nome,desbloqueio_contrato:l.contrato,desbloqueio_protocolo:l.protocolo,desbloqueio_dias:l.liberado_dias===null?"":String(l.liberado_dias),desbloqueio_mensagem:l.mensagem,desbloqueio_resultado:l.liberado?"sucesso":"falha",desbloqueio_erro:l.liberado?"":l.mensagem};for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);return l.liberado?{resultado:"sucesso" as const,liberacao:l}:{resultado:"falha" as const,error:l.mensagem,liberacao:l};}catch(error){const m=error instanceof Error?error.message:"Falha ao solicitar desbloqueio.";await salvarVariavelInstagram(ctx,"desbloqueio_resultado","falha");await salvarVariavelInstagram(ctx,"desbloqueio_erro",m);return {resultado:"falha" as const,error:m};}}
   const retorno:any=await solicitarCobrancaVencidaMaisAntigaAgente(
-    EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId,doc,
+    EMPRESA_PILOTO_INSTAGRAM_ID,integracaoId,doc,contrato,
   );
+  if(retorno?.code==="SELECIONAR_CONTRATO"){
+    await salvarVariavelInstagram(ctx,"contratos_opcoes",String(retorno.contratos_opcoes||""));
+    await salvarVariavelInstagram(ctx,"contrato_selecionado","");
+    await salvarVariavelInstagram(ctx,"cobranca_resultado","selecionar_contrato");
+    return {resultado:"selecionar_contrato" as const,error:"Selecione um contrato para continuar."};
+  }
   if(!retorno?.ok||!retorno.cobranca){
     await salvarVariavelInstagram(ctx,"cobranca_resultado","falha");
     await salvarVariavelInstagram(ctx,"cobranca_erro",String(retorno?.error||"Não foi possível gerar a cobrança."));
@@ -289,6 +296,7 @@ export async function executarClienteIntegracaoInstagram(
     cobranca_protocolo:String(cobranca.protocolo||""),
     cobranca_titulo_id:String(titulo.id||cobranca.titulo_externo_id||""),
     cobranca_quantidade_vencidas:String(retorno.quantidade_vencidas||1),
+    contrato_selecionado:String(retorno.contrato_selecionado||cobranca.contrato||contrato||""),
     cobranca_resultado:"sucesso",cobranca_erro:"",
   };
   for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
