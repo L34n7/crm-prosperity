@@ -933,6 +933,7 @@ function FluxosPageContent() {
   const [clienteIntegracaoIdNode,setClienteIntegracaoIdNode]=useState("");
   const [clienteDocumentoNode,setClienteDocumentoNode]=useState("{{cpf}}");
   const [clienteContratoNode,setClienteContratoNode]=useState("");
+  const [clienteMensagemSemResultadoNode,setClienteMensagemSemResultadoNode]=useState("");
   const [clienteTituloExternoIdNode,setClienteTituloExternoIdNode]=useState("{{cliente_titulo_id}}");
 
   const [configEstoqueNode, setConfigEstoqueNode] =
@@ -2687,6 +2688,10 @@ function offsetLabelConexao(edgeId: string) {
     setClienteIntegracaoIdNode(String(configuracaoJson?.integracao_id||""));
     setClienteDocumentoNode(String(configuracaoJson?.documento||"{{cpf}}"));
     setClienteContratoNode(String(configuracaoJson?.contrato||""));
+    setClienteMensagemSemResultadoNode(String(configuracaoJson?.mensagem_sem_resultado||(
+      tipo==="desbloqueio_confianca"?"Não foi possível realizar o desbloqueio, pois o contrato não possui nenhum bloqueio ativo.":
+      tipo==="solicitar_cobranca"?"Não foi possível gerar a 2° via pois não tem contas vencidas":""
+    )));
     setClienteTituloExternoIdNode(String(configuracaoJson?.titulo_externo_id||"{{cliente_titulo_id}}"));
     marcarNodeSelecionado(node.id);
     editarNode(node.id);
@@ -3513,7 +3518,7 @@ async function aplicarEdicaoNoInterno() {
 
       const configuracao_json: Record<string, any> =
         (tipoFinal === "consultar_cliente" || tipoFinal === "solicitar_cobranca" || tipoFinal === "desbloqueio_confianca")
-          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...((tipoFinal==="solicitar_cobranca"||tipoFinal==="desbloqueio_confianca")?{contrato:clienteContratoNode.trim()}:{}), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
+          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...((tipoFinal==="solicitar_cobranca"||tipoFinal==="desbloqueio_confianca")?{contrato:clienteContratoNode.trim(),mensagem_sem_resultado:clienteMensagemSemResultadoNode.trim()}:{}), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
           : tipoFinal === TIPO_NO_CONSULTAR_ESTOQUE
           ? {
               ...configEstoqueNode,
@@ -5373,7 +5378,7 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
                   )}
 
                     {(tipoNodeEdicao==="consultar_cliente"||tipoNodeEdicao==="solicitar_cobranca"||tipoNodeEdicao==="desbloqueio_confianca")&&(
-                      <ClienteIntegracaoConfig tipo={tipoNodeEdicao} integracaoId={clienteIntegracaoIdNode} documento={clienteDocumentoNode} contrato={clienteContratoNode} tituloExternoId={clienteTituloExternoIdNode} onIntegracaoChange={setClienteIntegracaoIdNode} onDocumentoChange={setClienteDocumentoNode} onContratoChange={setClienteContratoNode} onTituloExternoIdChange={setClienteTituloExternoIdNode}/>
+                      <ClienteIntegracaoConfig tipo={tipoNodeEdicao} integracaoId={clienteIntegracaoIdNode} documento={clienteDocumentoNode} contrato={clienteContratoNode} mensagemSemResultado={clienteMensagemSemResultadoNode} tituloExternoId={clienteTituloExternoIdNode} onIntegracaoChange={setClienteIntegracaoIdNode} onDocumentoChange={setClienteDocumentoNode} onContratoChange={setClienteContratoNode} onMensagemSemResultadoChange={setClienteMensagemSemResultadoNode} onTituloExternoIdChange={setClienteTituloExternoIdNode}/>
                     )}
                     {tipoNodeEdicao === TIPO_NO_CONSULTAR_ESTOQUE && (
                       <ConsultarEstoqueConfig
