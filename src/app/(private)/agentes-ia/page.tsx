@@ -2482,10 +2482,6 @@ export default function AgentesIaPage() {
                               </small>
                             </label>
                           </div>
-                        </>
-                      )}
-                    </>
-                  )}
                   <div className={styles.toolsGrid}>
                     {ferramentasDisponiveis.map((ferramenta) => (
                       <div
