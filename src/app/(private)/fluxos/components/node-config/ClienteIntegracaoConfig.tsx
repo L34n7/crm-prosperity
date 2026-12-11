@@ -101,24 +101,20 @@ export default function ClienteIntegracaoConfig({
         <input className={styles.input} value={documento} onChange={e=>onDocumentoChange(e.target.value)} placeholder="{{cpf_cnpj}}" />
         <span className={styles.help}>Aceita valor fixo ou variável do fluxo, como {"{{cpf_cnpj}}"}.</span>
       </label>
-      {(cobranca||desbloqueio)&&<label className={styles.field}>
-        <span className={styles.label}>{desbloqueio?"Mensagem quando não houver bloqueio ativo":"Mensagem quando não houver conta vencida"}</span>
-        <textarea className={styles.input} value={mensagemSemResultado} onChange={e=>onMensagemSemResultadoChange(e.target.value)} rows={3} />
-        <span className={styles.help}>Neste resultado esperado, o próprio bloco envia esta mensagem e encerra o fluxo sem seguir pela saída Falha.</span>
-      </label>}
+      {desbloqueio&&<label className={styles.field}><span className={styles.label}>Mensagem quando o SGP recusar o desbloqueio</span><textarea className={styles.input} value={mensagemSemResultado} onChange={e=>onMensagemSemResultadoChange(e.target.value)} rows={3} /><span className={styles.help}>Mensagem enviada quando a Promessa de Pagamento não for autorizada.</span></label>}
       {(cobranca||desbloqueio)&&<label className={styles.field}>
         <span className={styles.label}>Contrato (opcional)</span>
         <input className={styles.input} value={contrato} onChange={e=>onContratoChange(e.target.value)} placeholder="{{contrato}}" />
         <span className={styles.help}>Deixe vazio quando houver apenas um contrato. Se houver vários, use a saída Selecionar contrato, capture o número informado pelo cliente e retorne a este bloco com a variável.</span>
       </label>}
-      {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga do contrato informado é usada automaticamente. Em clientes com vários contratos, faça a seleção previamente no bloco Consultar cliente.</div>}
+      {cobranca&&<div className={helpStyles.variableNotice}>Prioriza a cobrança vencida mais antiga. Se não houver vencida, gera a próxima cobrança futura em aberto. Em vários contratos, use a saída Selecionar contrato.</div>}
       {desbloqueio&&<div className={helpStyles.variableNotice}>Solicita a Promessa de Pagamento oficial do SGP para o contrato informado. Em clientes com vários contratos, faça a seleção previamente no bloco Consultar cliente.</div>}
       <div className={estoqueStyles.outputs}>
         <strong>Conexões necessárias</strong>
         <small>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente pela própria saída e não precisa ser digitado.</small>
         <div className={estoqueStyles.outputGrid}>
           <span><strong>Sucesso</strong><br/><code>sucesso</code></span>
-          {!cobranca&&!desbloqueio&&<span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>}
+          <span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>
           <span><strong>Falha</strong><br/><code>falha</code></span>
         </div>
         <small>{cobranca
