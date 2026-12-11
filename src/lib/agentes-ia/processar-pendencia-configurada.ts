@@ -93,6 +93,54 @@ export async function processarPendenciaAgenteIa(
     }
   }
 
+  // Última barreira da Palavra comando: mesmo que uma mensagem já tenha sido
+  // enfileirada por qualquer canal, ela nunca deve chegar ao modelo.
+  if(pendencia?.agente_id && pendencia?.empresa_id && pendencia?.conversa_id){
+    const texto=String(pendencia.conteudo_agregado||"").trim();
+    const {data:comandos}=await supabaseAdmin.from("agente_ia_ferramentas")
+      .select("config_json").eq("empresa_id",pendencia.empresa_id)
+      .eq("agente_id",pendencia.agente_id).eq("tipo","palavra_comando").eq("ativo",true);
+    const normalizar=(v:unknown)=>String(v||"").trim().toLocaleLowerCase("pt-BR");
+    const comando=(comandos||[]).find((item:any)=>
+      normalizar(item?.config_json?.palavra_chave)===normalizar(texto) &&
+      Boolean(item?.config_json?.fluxo_id)
+    ) as any;
+    if(comando){
+      await supabaseAdmin.from("agente_ia_pendencias").update({
+        status:"cancelado",erro:"palavra_comando",lock_token:null,locked_at:null,
+        updated_at:new Date().toISOString(),
+      }).eq("id",pendenciaId).in("status",["pendente","processando"]);
+      await supabaseAdmin.from("conversas").update({
+        agente_ia_id:null,agente_ia_protocolo_id:null,agente_ia_fallback_ativo:false,
+        bot_ativo:true,status:"bot",aguardando_atendente:false,responsavel_id:null,
+      }).eq("empresa_id",pendencia.empresa_id).eq("id",pendencia.conversa_id);
+      if(conversaAtual?.canal==="instagram"){
+        const {data:msg}=await supabaseAdmin.from("mensagens")
+          .select("mensagem_externa_id").eq("empresa_id",pendencia.empresa_id)
+          .eq("conversa_id",pendencia.conversa_id).in("id",pendencia.mensagem_ids||[])
+          .order("created_at",{ascending:false}).limit(1).maybeSingle();
+        const {data:conv}=await supabaseAdmin.from("conversas")
+          .select("integracao_instagram_id").eq("id",pendencia.conversa_id).maybeSingle();
+        if(msg?.mensagem_externa_id&&conv?.integracao_instagram_id){
+          const {executarFluxoPorIdInstagram}=await import("@/lib/instagram/fluxos-multicanal");
+          await executarFluxoPorIdInstagram({
+            integracaoId:String(conv.integracao_instagram_id),senderId:String(pendencia.numero_destino||""),
+            mid:String(msg.mensagem_externa_id),mensagem:texto,tipoMensagem:"texto",
+          },String(comando.config_json.fluxo_id));
+        }
+      }else{
+        const {processAutomationEngine}=await import("@/lib/automacoes/process-automation-engine-agenda");
+        await processAutomationEngine({
+          empresaId:pendencia.empresa_id,conversaId:pendencia.conversa_id,
+          contatoId:pendencia.contato_id||null,mensagemTexto:texto,
+          mensagemId:String((pendencia.mensagem_ids||[]).at(-1)||""),
+          numeroDestino:String(pendencia.numero_destino||""),
+        },{fluxoForcadoId:String(comando.config_json.fluxo_id)});
+      }
+      return {ok:true,processado:true,runtime:"palavra_comando"};
+    }
+  }
+
   // Pedidos explícitos de humano têm prioridade sobre as respostas e demais políticas da IA.
   const transferencia = await processarPedidoHumanoPrioritario(pendenciaId, pendencia, options);
   if (transferencia.tratado) return transferencia.resultado;
