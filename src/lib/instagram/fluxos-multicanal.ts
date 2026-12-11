@@ -343,15 +343,10 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           operador,no.tipo_no,configOperacao,documento,
         );
         Object.assign(vars,await carregarVars(ctx));
-        if(operacao.resultado==="sem_resultado"){
-          const mensagemPadrao=no.tipo_no==="desbloqueio_confianca"
-            ?"Não foi possível realizar o desbloqueio, pois o contrato não possui nenhum bloqueio ativo."
-            :"Não foi possível gerar a 2° via pois não tem contas vencidas";
+        if(operacao.resultado==="sem_resultado"&&no.tipo_no==="desbloqueio_confianca"){
+          const mensagemPadrao="Não foi possível realizar o desbloqueio, pois o SGP não autorizou a Promessa de Pagamento.";
           const mensagemTerminal=variaveisTexto(texto(config.mensagem_sem_resultado)||mensagemPadrao,vars,ctx.nomeContato);
-          await enviarTextoFluxoInstagram(enviador,mensagemTerminal);
-          enviadas++;
-          await finalizar(ctx,exec,estado,enviadas);
-          return;
+          await enviarTextoFluxoInstagram(enviador,mensagemTerminal);enviadas++;await finalizar(ctx,exec,estado,enviadas);return;
         }
         proxima=arestaResultado(edges,operacao.resultado);
       } else if(no.tipo_no==="agenda_buscar_agendamento") {
@@ -738,6 +733,8 @@ export async function executarFluxoCompartilhadoInstagram(
       .in("status",["aguardando","executando"]);
     if(erroInterrupcao)throw erroInterrupcao;
   }
+  await db.from("conversas").update({status:"bot",bot_ativo:true,aguardando_atendente:false,origem_atendimento:"bot",responsavel_id:null,closed_at:null,updated_at:new Date().toISOString()}).eq("id",ctx.conversaId).eq("empresa_id",EMPRESA);
+  await db.from("conversas").update({status:"bot",bot_ativo:true,aguardando_atendente:false,origem_atendimento:"bot",responsavel_id:null,closed_at:null,updated_at:new Date().toISOString()}).eq("id",ctx.conversaId).eq("empresa_id",EMPRESA);
   const {data:registro,error:claimError}=await db.from("instagram_fluxo_execucoes")
     .insert({
       empresa_id:EMPRESA,integracao_instagram_id:evento.integracaoId,
