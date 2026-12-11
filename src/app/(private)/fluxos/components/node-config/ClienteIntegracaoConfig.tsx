@@ -24,6 +24,8 @@ const VARIAVEIS_CLIENTE:VariavelAjuda[]=[
 ];
 
 const VARIAVEIS_DESBLOQUEIO:VariavelAjuda[]=[
+  {chave:"contratos_opcoes",descricao:"Lista formatada dos contratos quando é necessário o cliente escolher."},
+  {chave:"contrato_selecionado",descricao:"Contrato usado na operação, quando definido."},
   {chave:"desbloqueio_liberado",descricao:"true quando o SGP autorizou a liberação."},{chave:"desbloqueio_cliente",descricao:"Nome do cliente localizado no SGP."},{chave:"desbloqueio_contrato",descricao:"Contrato que recebeu a promessa de pagamento."},{chave:"desbloqueio_protocolo",descricao:"Protocolo retornado pelo SGP."},{chave:"desbloqueio_dias",descricao:"Quantidade de dias de liberação definida pelo SGP."},{chave:"desbloqueio_mensagem",descricao:"Mensagem operacional retornada pelo SGP."},{chave:"desbloqueio_resultado",descricao:"Resultado: sucesso ou falha."},{chave:"desbloqueio_erro",descricao:"Motivo da recusa ou erro técnico."},
 ];
 const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
@@ -38,6 +40,8 @@ const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
   {chave:"cobranca_quantidade_vencidas",descricao:"Quantidade de cobranças vencidas encontradas."},
   {chave:"cobranca_resultado",descricao:"Resultado da operação: sucesso ou falha."},
   {chave:"cobranca_erro",descricao:"Mensagem de erro quando a cobrança falhar."},
+  {chave:"contratos_opcoes",descricao:"Lista formatada dos contratos quando é necessário o cliente escolher."},
+  {chave:"contrato_selecionado",descricao:"Contrato usado na operação, quando definido."},
 ];
 
 function token(chave:string){return `{{${chave}}}`;}
@@ -71,11 +75,11 @@ function VariaveisDisponiveis({tipo}:{tipo:"consultar_cliente"|"solicitar_cobran
 }
 
 export default function ClienteIntegracaoConfig({
-  tipo,integracaoId,documento,tituloExternoId,onIntegracaoChange,onDocumentoChange,onTituloExternoIdChange,
+  tipo,integracaoId,documento,contrato,tituloExternoId,onIntegracaoChange,onDocumentoChange,onContratoChange,onTituloExternoIdChange,
 }:{
   tipo:"consultar_cliente"|"solicitar_cobranca"|"desbloqueio_confianca";
-  integracaoId:string;documento:string;tituloExternoId:string;
-  onIntegracaoChange:(v:string)=>void;onDocumentoChange:(v:string)=>void;onTituloExternoIdChange:(v:string)=>void;
+  integracaoId:string;documento:string;contrato:string;tituloExternoId:string;
+  onIntegracaoChange:(v:string)=>void;onDocumentoChange:(v:string)=>void;onContratoChange:(v:string)=>void;onTituloExternoIdChange:(v:string)=>void;
 }){
   const [conexoes,setConexoes]=useState<ConexaoClienteOpcao[]>([]);
   const [carregando,setCarregando]=useState(true);
@@ -99,13 +103,19 @@ export default function ClienteIntegracaoConfig({
         <input className={styles.input} value={documento} onChange={e=>onDocumentoChange(e.target.value)} placeholder="{{cpf_cnpj}}" />
         <span className={styles.help}>Aceita valor fixo ou variável do fluxo, como {"{{cpf_cnpj}}"}.</span>
       </label>
-      {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga é selecionada automaticamente. PIX, boleto, linha digitável/código de barras e link/PDF ficam disponíveis juntos nas variáveis abaixo.</div>}
-      {desbloqueio&&<div className={helpStyles.variableNotice}>Consulta o cliente e solicita a Promessa de Pagamento oficial do SGP. Um único contrato suspenso é priorizado; múltiplos contratos suspensos seguem pela saída Falha.</div>}
+      {(cobranca||desbloqueio)&&<label className={styles.field}>
+        <span className={styles.label}>Contrato (opcional)</span>
+        <input className={styles.input} value={contrato} onChange={e=>onContratoChange(e.target.value)} placeholder="{{contrato}}" />
+        <span className={styles.help}>Deixe vazio quando houver apenas um contrato. Se houver vários, use a saída Selecionar contrato, capture o número informado pelo cliente e retorne a este bloco com a variável.</span>
+      </label>}
+      {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga do contrato selecionado é usada automaticamente. Se houver vários contratos e o campo Contrato estiver vazio, o bloco segue pela saída Selecionar contrato e preenche {"{{contratos_opcoes}}"}.</div>}
+      {desbloqueio&&<div className={helpStyles.variableNotice}>Solicita a Promessa de Pagamento oficial do SGP para o contrato selecionado. Se houver vários contratos e o campo Contrato estiver vazio, o bloco segue pela saída Selecionar contrato e preenche {"{{contratos_opcoes}}"}.</div>}
       <div className={estoqueStyles.outputs}>
         <strong>Conexões necessárias</strong>
         <small>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente pela própria saída e não precisa ser digitado.</small>
         <div className={estoqueStyles.outputGrid}>
           <span><strong>Sucesso</strong><br/><code>sucesso</code></span>
+          {(cobranca||desbloqueio)&&<span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>}
           <span><strong>Falha</strong><br/><code>falha</code></span>
         </div>
         <small>{cobranca
