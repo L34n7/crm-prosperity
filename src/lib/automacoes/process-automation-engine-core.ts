@@ -3585,7 +3585,7 @@ export async function executarNo(params: {
       } else { const conexao=await resolverConexaoClientes(empresaId,integracaoId); const selecao=await prepararSelecaoContratoSgp(conexao,documento,contrato); if(selecao.requerSelecao){resultado={ok:false,code:"CONTRATO_OBRIGATORIO",error:"O cliente possui mais de um contrato. Consulte o cliente e selecione o contrato antes do desbloqueio."};} else { const liberacao=await solicitarLiberacaoConfiancaSgp(conexao,documento,selecao.contrato?.id||contrato); resultado=liberacao.liberado?{ok:true,liberacao}:{ok:false,code:"LIBERACAO_RECUSADA",error:liberacao.mensagem,liberacao}; await salvarVariaveisAutomacao({empresaId,execucao,valores:{desbloqueio_liberado:liberacao.liberado?"true":"false",desbloqueio_cliente:liberacao.cliente_nome,desbloqueio_contrato:liberacao.contrato,desbloqueio_protocolo:liberacao.protocolo,desbloqueio_dias:liberacao.liberado_dias===null?"":String(liberacao.liberado_dias),desbloqueio_mensagem:liberacao.mensagem},origem:"desbloqueio_confianca",metadata:{integracao_id:liberacao.integracao_id}}); } }
     } catch(error:any){resultado={ok:false,error:error?.message||"Falha ao executar operação externa."};}
     const semResultadoEsperado =
-      (no.tipo_no==="solicitar_cobranca" && resultado?.code==="SEM_TITULO_VENCIDO") ||
+      (no.tipo_no==="solicitar_cobranca" && resultado?.code==="SEM_COBRANCA_VENCIDA") ||
       (no.tipo_no==="desbloqueio_confianca" && resultado?.code==="LIBERACAO_RECUSADA");
     if(semResultadoEsperado){
       const mensagemPadrao=no.tipo_no==="desbloqueio_confianca"
