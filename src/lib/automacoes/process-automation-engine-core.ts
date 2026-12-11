@@ -2355,7 +2355,7 @@ async function agendarEncerramentoInatividadeFluxoSeAtivo(params: {
 }
 
 
-export async function processAutomationEngine(input: AutomationEngineInput) {
+export async function processAutomationEngine(input: AutomationEngineInput, options: { fluxoForcadoId?: string | null } = {}) {
   const { empresaId, conversaId, contatoId, mensagemTexto, numeroDestino } = input;
 
   logOperacional("[AUTOMATION_ENGINE] Iniciando motor", {
@@ -3086,15 +3086,20 @@ export async function processAutomationEngine(input: AutomationEngineInput) {
     return { ok: false, error: "Erro ao buscar gatilhos." };
   }
 
-  const gatilhoEncontrado = (gatilhos || []).find((gatilho: AutomacaoGatilho) =>
+  const fluxoForcadoId = String(options.fluxoForcadoId || "").trim();
+  const gatilhoEncontrado = fluxoForcadoId ? null : (gatilhos || []).find((gatilho: AutomacaoGatilho) =>
     gatilhoCombinaComMensagem(gatilho, mensagemTexto)
   );
 
-  let fluxoIdParaExecutar = "";
+  let fluxoIdParaExecutar = fluxoForcadoId;
   let gatilhoIdParaMetadata: string | null = null;
-  let tipoInicioExecucao: "gatilho" | "fluxo_padrao" = "gatilho";
+  let tipoInicioExecucao: "gatilho" | "fluxo_padrao" | "palavra_comando" = fluxoForcadoId ? "palavra_comando" : "gatilho";
 
-  if (gatilhoEncontrado) {
+  if (fluxoForcadoId) {
+    if (!fluxoIdsAtivos.includes(fluxoForcadoId)) {
+      return { ok: true, status: "fluxo_palavra_comando_indisponivel" };
+    }
+  } else if (gatilhoEncontrado) {
     fluxoIdParaExecutar = gatilhoEncontrado.fluxo_id;
     gatilhoIdParaMetadata = gatilhoEncontrado.id;
   } else {

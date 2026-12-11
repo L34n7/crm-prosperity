@@ -436,13 +436,7 @@ export async function interceptarMensagemAgenteIa(input: AutomationEngineInput) 
         agente_ia_id:null, agente_ia_protocolo_id:null, agente_ia_fallback_ativo:false,
         bot_ativo:true,status:"bot",aguardando_atendente:false,responsavel_id:null,
       }).eq("empresa_id",input.empresaId).eq("id",input.conversaId);
-      // A ferramenta cria um gatilho técnico temporário na própria mensagem:
-      // o motor padrão continua responsável por validar canal, integração,
-      // concorrência e iniciar o fluxo configurado.
-      return processAutomationEngine({
-        ...input,
-        mensagemTexto: String(comando.config_json.palavra_chave || texto),
-      });
+      return processAutomationEngine(input,{fluxoForcadoId:String(comando.config_json.fluxo_id)});
     }
   }
 

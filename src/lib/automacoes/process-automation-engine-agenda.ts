@@ -799,12 +799,12 @@ async function tentarInterpretarRespostaHorario(input: AutomationEngineInput) {
   return null;
 }
 
-export async function processAutomationEngine(input: AutomationEngineInput) {
+export async function processAutomationEngine(input: AutomationEngineInput, options: { fluxoForcadoId?: string | null } = {}) {
   const resultadoHorario = await tentarInterpretarRespostaHorario(input);
 
   if (resultadoHorario) {
     return resultadoHorario;
   }
 
-  return processAutomationEngineCore(input);
+  return processAutomationEngineCore(input, options);
 }

@@ -678,7 +678,7 @@ async function processarDepoisDasRotinas(
 
 export async function processAutomationEngine(
   input: AutomationEngineInput,
-  options: { ignorarValidacaoTemporal?: boolean } = {}
+  options: { ignorarValidacaoTemporal?: boolean; fluxoForcadoId?: string | null } = {}
 ) {
   if (await envioAutomaticoEstaBloqueado({ empresaId: input.empresaId, conversaId: input.conversaId })) {
     return { ok: true, status: MOTIVO_ENVIO_AUTOMATICO_BLOQUEADO_130403 };
