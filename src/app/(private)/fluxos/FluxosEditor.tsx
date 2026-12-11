@@ -4827,6 +4827,7 @@ const nodesParaPreviaWhatsapp = useMemo(() => {
   mensagemNode,
   delayNode,
   opcoesNode,
+  rodapePerguntaNode,
   botoesNode,
   redirectBotaoTextoNode,
   redirectUrlNode,
