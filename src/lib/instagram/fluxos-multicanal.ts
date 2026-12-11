@@ -309,7 +309,19 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
         await finalizar(ctx,exec,estado,enviadas);return;
       } else if(no.tipo_no==="encerrar") {
         if(textoNo){await enviarTextoFluxoInstagram(enviador,textoNo);enviadas++}
-        await finalizar(ctx,exec,estado,enviadas);return;
+        await finalizar(ctx,exec,estado,enviadas);
+        const encerradoEm=new Date().toISOString();
+        const db=getSupabaseAdmin();
+        const {error:conversaError}=await db.from("conversas").update({
+          status:"encerrado_aut",bot_ativo:false,aguardando_atendente:false,
+          closed_at:encerradoEm,updated_at:encerradoEm,
+        }).eq("id",ctx.conversaId).eq("empresa_id",EMPRESA).eq("status","bot");
+        if(conversaError)throw conversaError;
+        const {error:protocoloError}=await db.from("conversa_protocolos").update({
+          ativo:false,closed_at:encerradoEm,updated_at:encerradoEm,
+        }).eq("empresa_id",EMPRESA).eq("conversa_id",ctx.conversaId).eq("ativo",true);
+        if(protocoloError)throw protocoloError;
+        return;
       } else if(no.tipo_no==="consultar_estoque") {
         const termo=texto(vars.estoque_termo||vars[String(config.variavel_produto||"")]||"");
         if(!termo&&!texto(config.produto_id)){
