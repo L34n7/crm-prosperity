@@ -262,7 +262,11 @@ export async function enviarPerguntaFluxoInstagram(
   ctx: ContextoEnvioInstagram, pergunta: string, opcoes: OpcaoInstagram[], rodape = "",
 ) {
   validarInterativoInstagram(pergunta, opcoes, 13, 1000, 30);
-  const quickRepliesNativos = opcoes.every((opcao) => opcao.titulo.trim().length <= 20);
+  // A API do Instagram só permite texto acima dos quick replies. Quando há
+  // rodapé, usamos a representação textual para garantir a ordem visual:
+  // pergunta -> opções -> rodapé -> instrução.
+  const quickRepliesNativos = !rodape.trim() &&
+    opcoes.every((opcao) => opcao.titulo.trim().length <= 20);
   if (!quickRepliesNativos) {
     return enviarTextoFluxoInstagram(ctx, pergunta, opcoes, rodape);
   }
