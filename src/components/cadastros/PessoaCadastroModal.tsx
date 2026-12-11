@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Pencil, UserRound, Wallet, X } from "lucide-react";
+import { KeyRound, Pencil, UserRound, Wallet, X } from "lucide-react";
 import PessoaFinanceiroTab from "./PessoaFinanceiroTab";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
 
@@ -242,6 +242,10 @@ export default function PessoaCadastroModal({
   const [erro, setErro] = useState("");
   const [abaAtiva, setAbaAtiva] = useState<"cadastro" | "financeiro">("cadastro");
   const [modoEdicao, setModoEdicao] = useState(false);
+  const [desbloqueando,setDesbloqueando]=useState(false);
+  const [contratosDesbloqueio,setContratosDesbloqueio]=useState<Array<{id:string;plano:string;endereco:string}>>([]);
+  const [contratoDesbloqueio,setContratoDesbloqueio]=useState("");
+  const [feedbackDesbloqueio,setFeedbackDesbloqueio]=useState("");
   const editandoId = pessoa?.id ?? null;
   const camposDinamicos = useMemo(
     () => [...camposPadrao, ...camposPersonalizados],
@@ -254,6 +258,9 @@ export default function PessoaCadastroModal({
     setAbaAtiva("cadastro");
     setModoEdicao(!pessoa);
     setErro("");
+    setContratosDesbloqueio([]);
+    setContratoDesbloqueio("");
+    setFeedbackDesbloqueio("");
   }, [aberto, contatoInicial, pessoa]);
 
   useEffect(() => {
@@ -392,6 +399,30 @@ export default function PessoaCadastroModal({
     } finally {
       setSalvando(false);
     }
+  }
+
+  async function desbloquearConfianca() {
+    if(!pessoa?.id||desbloqueando)return;
+    const vinculo=pessoa.integracao_clientes_vinculos?.[0];
+    if(!vinculo){setFeedbackDesbloqueio("Este cadastro não possui vínculo com uma integração.");return;}
+    setDesbloqueando(true);setFeedbackDesbloqueio("");
+    try{
+      const response=await fetch(`/api/pessoas/${pessoa.id}/desbloqueio-confianca`,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({integracao_id:vinculo.integracao_id,contrato:contratoDesbloqueio}),
+      });
+      const data=await response.json();
+      if(!response.ok||!data?.ok)throw new Error(data?.error||"Não foi possível realizar o desbloqueio.");
+      if(data.requer_selecao){
+        setContratosDesbloqueio(Array.isArray(data.contratos)?data.contratos:[]);
+        setFeedbackDesbloqueio("Selecione o contrato que deseja desbloquear.");
+        return;
+      }
+      setContratosDesbloqueio([]);
+      setContratoDesbloqueio("");
+      setFeedbackDesbloqueio(data.liberacao?.mensagem||"Solicitação processada pelo ERP.");
+    }catch(error){setFeedbackDesbloqueio(error instanceof Error?error.message:"Não foi possível realizar o desbloqueio.");}
+    finally{setDesbloqueando(false);}
   }
 
   function cancelarEdicao() {
@@ -580,6 +611,28 @@ export default function PessoaCadastroModal({
                 ))}
               </div>
             </>
+          ) : null}
+          {pessoa?.integracao_clientes_vinculos?.length && form.cpf_cnpj.trim() ? (
+            <div className={styles.erpActionCard}>
+              <div>
+                <strong>Desbloqueio de confiança</strong>
+                <small>Solicita a liberação diretamente no ERP para o contrato ativo do cliente.</small>
+              </div>
+              {contratosDesbloqueio.length ? (
+                <select value={contratoDesbloqueio} onChange={(event)=>setContratoDesbloqueio(event.target.value)}>
+                  <option value="">Selecione o contrato</option>
+                  {contratosDesbloqueio.map((contrato)=><option key={contrato.id} value={contrato.id}>
+                    {contrato.id}{contrato.plano?" · "+contrato.plano:""}
+                  </option>)}
+                </select>
+              ) : null}
+              <button type="button" className={styles.secondaryButton}
+                disabled={desbloqueando||Boolean(contratosDesbloqueio.length&&!contratoDesbloqueio)}
+                onClick={()=>void desbloquearConfianca()}>
+                <KeyRound size={16}/>{desbloqueando?" Processando...":" Desbloquear confiança"}
+              </button>
+              {feedbackDesbloqueio?<small>{feedbackDesbloqueio}</small>:null}
+            </div>
           ) : null}
           <div className={styles.sectionTitle}><h3>Endereço</h3></div>
           <div className={styles.formGrid}>
