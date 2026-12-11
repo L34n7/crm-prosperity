@@ -2386,7 +2386,7 @@ export default function AgentesIaPage() {
                           ferramentaAtiva(ferramenta.tipo) && (
                             <div className={styles.toolConfigStack}>
                               <label className={styles.toolConfigField}><small>Palavra-chave</small>
-                                <input className={styles.inlineInput} value={String(configFerramenta("palavra_comando").palavra_chave||"")} placeholder="#menu" onChange={(event)=>atualizarConfigFerramenta("palavra_comando","palavra_chave",event.target.value)} />
+                                <input className={styles.commandInput} value={String(configFerramenta("palavra_comando").palavra_chave||"")} placeholder="#menu" onChange={(event)=>atualizarConfigFerramenta("palavra_comando","palavra_chave",event.target.value)} />
                               </label>
                               <label className={styles.toolConfigField}><small>Fluxo que será iniciado</small>
                                 <select className={styles.inlineSelect} value={String(configFerramenta("palavra_comando").fluxo_id||"")} onChange={(event)=>atualizarConfigFerramenta("palavra_comando","fluxo_id",event.target.value)}>
@@ -2417,7 +2417,7 @@ export default function AgentesIaPage() {
                               <TipoAgendamentoFerramentaSelect value={String(configFerramenta(ferramenta.tipo).tipo_id || "")}
                                 onChange={(tipoId)=>atualizarConfigFerramenta(ferramenta.tipo,"tipo_id",tipoId)} />
                               <button type="button" className={styles.secondaryButton} onClick={()=>setModalEstiloAgendamentoAberto(true)}><CalendarClock size={16} /> Estilo de agendamento</button>
-                              <small className={styles.toolConfigSummary}>{modoExecucaoAgendamento==="apos_confirmacao"?"Agendar após confirmação":modoExecucaoAgendamento==="manual"?"Agendamento manual":"Agendar imediatamente"}</small>
+                              <div className={styles.scheduleSummary}><span>Estilo atual</span><strong>{modoExecucaoAgendamento==="apos_confirmacao"?"Agendar após confirmação":modoExecucaoAgendamento==="manual"?"Agendamento manual":"Agendar imediatamente"}</strong></div>
                             </div>
                           )}
                         {ferramenta.tipo === "enviar_material" &&
@@ -2645,13 +2645,14 @@ export default function AgentesIaPage() {
 
       {modalEstiloAgendamentoAberto && editor && (
         <div className={styles.modalOverlay} role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setModalEstiloAgendamentoAberto(false);}}>
-          <div className={styles.mensagensModal} role="dialog" aria-modal="true" aria-labelledby="schedule-style-title">
-            <div className={styles.mensagensModalHeader}><div><h2 id="schedule-style-title">Estilo de agendamento</h2><p>Defina como o agente conclui um novo agendamento.</p></div>
+          <div className={styles.scheduleModal} role="dialog" aria-modal="true" aria-labelledby="schedule-style-title">
+            <div className={styles.scheduleModalHeader}><div className={styles.scheduleModalTitle}><span className={styles.scheduleModalIcon}><CalendarClock size={20} /></span><div><h2 id="schedule-style-title">Estilo de agendamento</h2><p>Defina como o agente conclui um novo agendamento.</p></div></div>
               <button type="button" className={styles.secondaryButton} aria-label="Fechar" onClick={()=>setModalEstiloAgendamentoAberto(false)}><X size={18}/></button></div>
-            <div className={styles.mensagensModalBody}>
-              <div className={styles.toolsGrid}>
+            <div className={styles.scheduleModalBody}>
+              <p className={styles.scheduleModalHint}>Escolha o comportamento operacional do agente para novos agendamentos. Esta regra tem prioridade sobre orientações gerais do prompt.</p>
+              <div className={styles.scheduleModeGrid}>
                 {([{valor:"imediato",titulo:"Agendar imediatamente",descricao:"Cria o agendamento assim que o cliente escolher dia e horário."},{valor:"apos_confirmacao",titulo:"Agendar após confirmação",descricao:"Confirma os dados antes de criar o agendamento."},{valor:"manual",titulo:"Agendamento manual",descricao:"Coleta os dados e transfere para atendimento humano."}] as Array<{valor:ModoExecucaoAgendamento;titulo:string;descricao:string}>).map(opcao=>
-                  <label key={opcao.valor} className={`${styles.toolCard} ${modoExecucaoAgendamento===opcao.valor?styles.toolCardActive:""}`}>
+                  <label key={opcao.valor} className={`${styles.scheduleModeCard} ${modoExecucaoAgendamento===opcao.valor?styles.scheduleModeCardActive:""}`}>
                     <input type="radio" name="modo_execucao_agendamento_modal" checked={modoExecucaoAgendamento===opcao.valor} onChange={()=>atualizarConfigFerramenta("criar_agendamento","modo_execucao",opcao.valor)}/>
                     <div><strong>{opcao.titulo}</strong><p>{opcao.descricao}</p></div>
                   </label>)}
@@ -2661,7 +2662,7 @@ export default function AgentesIaPage() {
               <div className={styles.formGrid}><label className={styles.field}><span>Assunto padrão · opcional</span><input value={String(configCriarAgendamento.assunto_padrao||"")} onChange={e=>atualizarConfigFerramenta("criar_agendamento","assunto_padrao",e.target.value)} /></label>
                 <label className={styles.field}><span>Responsável da agenda · opcional</span><select value={String(configCriarAgendamento.responsavel_id||"")} onChange={e=>atualizarConfigFerramenta("criar_agendamento","responsavel_id",e.target.value||null)}><option value="">Sem responsável</option>{atendentes.map(a=><option key={a.id} value={a.id}>{a.nome||a.email||"Usuário"}</option>)}</select></label></div>
             </div>
-            <div className={styles.mensagensModalActions}><button type="button" className={styles.secondaryButton} onClick={()=>setModalEstiloAgendamentoAberto(false)}>Concluir edição</button></div>
+            <div className={styles.scheduleModalActions}><span>Após configurar, clique em <strong>Salvar alterações</strong> no agente.</span><button type="button" className={styles.primaryButton} onClick={()=>setModalEstiloAgendamentoAberto(false)}><CheckCircle2 size={16} /> Aplicar configurações</button></div>
           </div>
         </div>
       )}
