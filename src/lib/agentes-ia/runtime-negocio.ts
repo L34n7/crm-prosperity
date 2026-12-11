@@ -2962,6 +2962,11 @@ export async function processarPendenciaNegocio(
         resumo: memoriaCompacta(saidaFinal.estado).slice(0, 1800),
         estado_json: {
           ...saidaFinal.estado,
+          // Estado de operações SGP é propriedade do backend. O modelo não
+          // pode apagar CPF/contratos pendentes enquanto aguarda a escolha.
+          operacao_sgp_tipo: estado.operacao_sgp_tipo,
+          operacao_sgp_documento: estado.operacao_sgp_documento,
+          operacao_sgp_contratos: estado.operacao_sgp_contratos,
           ultima_acao_critica: ctx.acaoCriticaExecutada,
           runtime_ultima_interacao: "negocio",
           pedido_venda_id: ctx.vendaResultado?.documento_id || null,
