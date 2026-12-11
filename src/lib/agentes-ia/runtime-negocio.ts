@@ -1606,7 +1606,16 @@ export async function processarPendenciaNegocio(
       }
     }
 
-    const contratoEscolhido=/^\s*\d{1,20}\s*$/.test(textoAtual)?textoAtual.trim():"";
+    // Aceita linguagem natural na seleção, mas somente quando houver UMA
+    // correspondência inequívoca entre os contratos que acabaram de ser
+    // consultados. Ex.: "132", "contrato 132", "contrato nº 132".
+    const numerosInformados=Array.from(textoAtual.matchAll(/\d{1,20}/g))
+      .map((item)=>item[0]);
+    const contratosMencionados=estado.operacao_sgp_contratos.filter((contrato)=>
+      numerosInformados.includes(contrato)
+    );
+    const contratoEscolhido=contratosMencionados.length===1
+      ?contratosMencionados[0]:"";
     if(estado.operacao_sgp_tipo&&estado.operacao_sgp_documento&&contratoEscolhido&&
        estado.operacao_sgp_contratos.includes(contratoEscolhido)){
       let resultado:any;
@@ -1657,6 +1666,29 @@ export async function processarPendenciaNegocio(
         await finalizarPendencia({pendencia,lockToken,status:"processado"});
         return {tratado:true,resultado:{ok:resultado?.ok===true,processado:true,runtime:"negocio"}};
       }
+    }
+
+    // Se existe operação SGP aguardando contrato e a mensagem não identificou
+    // exatamente um dos contratos válidos, não deixe o modelo improvisar uma
+    // cobrança/desbloqueio a partir da memória. Peça novamente a seleção.
+    if(estado.operacao_sgp_tipo&&estado.operacao_sgp_documento&&
+       estado.operacao_sgp_contratos.length>1&&!contratoEscolhido){
+      const acao=estado.operacao_sgp_tipo==="cobranca"?"gerar a segunda via":"realizar o desbloqueio";
+      const mensagem="Não consegui identificar qual contrato você escolheu. Informe o número de um dos contratos listados para "+acao+".";
+      await enviarMensagens(ctx,[mensagem]);
+      const agora=new Date().toISOString();
+      await supabaseAdmin.from("agente_ia_conversa_estados").upsert({
+        empresa_id:pendencia.empresa_id,agente_id:agente.id,conversa_id:pendencia.conversa_id,
+        resumo:memoriaCompacta(estado).slice(0,1800),estado_json:estado,
+        ultima_mensagem_id:pendencia.mensagem_ids.at(-1)||null,ultima_interacao_at:agora,updated_at:agora,
+      },{onConflict:"agente_id,conversa_id"});
+      await supabaseAdmin.from("agente_ia_execucoes").update({
+        status:"concluido",resposta:mensagem,ferramentas_json:ctx.ferramentasExecutadas,
+        latencia_ms:Date.now()-inicio,finished_at:agora,updated_at:agora,
+        metadata_json:{runtime:"negocio",operacao_sgp:estado.operacao_sgp_tipo,aguardando_contrato:true},
+      }).eq("id",execucaoId);
+      await finalizarPendencia({pendencia,lockToken,status:"processado"});
+      return {tratado:true,resultado:{ok:true,processado:true,runtime:"negocio"}};
     }
 
     // Segunda via e desbloqueio são tratados exclusivamente pela máquina de
