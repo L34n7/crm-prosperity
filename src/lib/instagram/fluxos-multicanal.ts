@@ -337,8 +337,9 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
         proxima=arestaResultado(edges,r);
       } else if(no.tipo_no==="consultar_cliente"||no.tipo_no==="solicitar_cobranca"||no.tipo_no==="desbloqueio_confianca") {
         const documento=variaveisTexto(texto(config.documento)||"{{cpf_cnpj}}",vars,ctx.nomeContato);
+        const configOperacao={...config,contrato:variaveisTexto(texto(config.contrato)||"",vars,ctx.nomeContato)};
         const operacao=await executarClienteIntegracaoInstagram(
-          operador,no.tipo_no,config,documento,
+          operador,no.tipo_no,configOperacao,documento,
         );
         Object.assign(vars,await carregarVars(ctx));
         proxima=arestaResultado(edges,operacao.resultado);
