@@ -772,6 +772,9 @@ export async function processAutomationEngine(
     };
   }
 
+  if (options.fluxoForcadoId) {
+    return processAutomationEngineAgenda(input,{fluxoForcadoId:options.fluxoForcadoId});
+  }
   return processarDepoisDasRotinas(input);
 }
 
