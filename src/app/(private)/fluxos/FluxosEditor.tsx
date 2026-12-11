@@ -3519,7 +3519,7 @@ async function aplicarEdicaoNoInterno() {
 
       const configuracao_json: Record<string, any> =
         (tipoFinal === "consultar_cliente" || tipoFinal === "solicitar_cobranca" || tipoFinal === "desbloqueio_confianca")
-          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...((tipoFinal==="solicitar_cobranca"||tipoFinal==="desbloqueio_confianca")?{contrato:clienteContratoNode.trim(),mensagem_sem_resultado:clienteMensagemSemResultadoNode.trim()}:{}), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
+          ? { integracao_id: clienteIntegracaoIdNode, documento: clienteDocumentoNode.trim(), ...((tipoFinal==="solicitar_cobranca"||tipoFinal==="desbloqueio_confianca")?{contrato:clienteContratoNode.trim(),...(tipoFinal==="desbloqueio_confianca"?{mensagem_sem_resultado:clienteMensagemSemResultadoNode.trim()}:{})}:{}), ...(tipoFinal==="solicitar_cobranca"?{titulo_externo_id:clienteTituloExternoIdNode.trim()}:{}) }
           : tipoFinal === TIPO_NO_CONSULTAR_ESTOQUE
           ? {
               ...configEstoqueNode,
