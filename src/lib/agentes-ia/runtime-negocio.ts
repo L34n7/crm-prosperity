@@ -80,6 +80,7 @@ const FERRAMENTAS_EXECUTAVEIS = new Set<TipoFerramentaNegocio>([
   "realizar_venda",
   "consultar_cliente_integracao",
   "solicitar_cobranca_integracao",
+  "desbloqueio_confianca_integracao",
 ]);
 
 type PendenciaRow = {
