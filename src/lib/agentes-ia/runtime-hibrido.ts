@@ -6,6 +6,7 @@ import {
   resolverRespostaInterativa,
 } from "@/lib/automacoes/resposta-conexao-policy";
 import { gatilhoCombinaComMensagem } from "@/lib/automacoes/match-trigger";
+import { processAutomationEngine } from "@/lib/automacoes/process-automation-engine";
 import type { AutomacaoGatilho, AutomationEngineInput } from "@/lib/automacoes/types";
 import { interpretarConexaoComIA } from "@/lib/ia/interpretar-conexao";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
