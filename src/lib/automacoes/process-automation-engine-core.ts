@@ -3548,7 +3548,11 @@ export async function executarNo(params: {
     const config=no.configuracao_json||{};
     const documento=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.documento||"{{cpf_cnpj}}")})).replace(/\D/g,"");
     const integracaoId=String(config.integracao_id||"").trim();
-    const contrato=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.contrato||"")})).trim();
+    const contratoConfigurado=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:String(config.contrato||"")})).trim();
+    const contratoNaoResolvido=contratoConfigurado.startsWith("{{")&&contratoConfigurado.endsWith("}}");
+    const contratoSelecionado=(await substituirVariaveisMensagem({empresaId,execucaoId,texto:"{{contrato_selecionado}}"})).trim();
+    const contratoSelecionadoValido=contratoSelecionado.startsWith("{{")&&contratoSelecionado.endsWith("}}")?"":contratoSelecionado;
+    const contrato=contratoNaoResolvido||!contratoConfigurado?contratoSelecionadoValido:contratoConfigurado;
     const {data:execucao}=await supabaseAdmin.from("automacao_execucoes").select("*").eq("id",execucaoId).eq("empresa_id",empresaId).maybeSingle();
     if(!execucao)return;
     let resultado:any={ok:false,error:"Não foi possível executar a operação."};
