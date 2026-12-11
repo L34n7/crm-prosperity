@@ -522,6 +522,7 @@ export default function AgentesIaPage() {
   const [testeAberto, setTesteAberto] = useState(false);
   const [modalLeituraAberto, setModalLeituraAberto] = useState(false);
   const [modalMensagensTransferenciaAberto, setModalMensagensTransferenciaAberto] = useState(false);
+  const [modalEstiloAgendamentoAberto, setModalEstiloAgendamentoAberto] = useState(false);
 
   useEffect(() => {
     if (!conhecimentoParaExcluir) return;
@@ -2327,64 +2328,7 @@ export default function AgentesIaPage() {
                   <div className={styles.scopeHint}>
                     <strong>Consumo de contexto:</strong> ferramentas que a IA pode chamar adicionam uma definição curta somente quando forem relevantes para a mensagem. O registro de interesses é automático e não exige uma chamada extra da IA. Ative somente o necessário.
                   </div>
-                  {usaFerramentasAgenda && (
-                    <>
-                      <div className={styles.formGrid}>
-                        <label className={styles.field}>
-                          <span>Origem dos agendamentos</span>
-                          <select
-                            value={origemAgendaConfiguradaValor}
-                            onChange={(event) =>
-                              atualizarOrigemAgendaFerramentas(event.target.value)
-                            }
-                          >
-                            <option value="">
-                              Selecione uma agenda ou grupo de distribuição
-                            </option>
-                            {agendas.length ? (
-                              <optgroup label="Calendários">
-                                {agendas.map((agenda) => (
-                                  <option
-                                    key={agenda.id}
-                                    value={`agenda:${agenda.id}`}
-                                  >
-                                    {agenda.nome}
-                                    {agenda.duracao_minutos
-                                      ? ` · ${agenda.duracao_minutos} min`
-                                      : ""}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ) : null}
-                            {gruposDistribuicao.length ? (
-                              <optgroup label="Grupos de distribuição">
-                                {gruposDistribuicao.map((grupo) => (
-                                  <option
-                                    key={grupo.id}
-                                    value={`grupo:${grupo.id}`}
-                                  >
-                                    {grupo.nome} ·{" "}
-                                    {grupo.estrategia === "rodizio"
-                                      ? "Rodízio"
-                                      : grupo.estrategia === "menor_carga"
-                                        ? "Menor carga"
-                                        : "Primeiro disponível"}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ) : null}
-                          </select>
-                        </label>
-                      </div>
-
-                      {ferramentaAtiva("criar_agendamento") && (
-                        <>
-                          <div className={styles.scopeHint}>
-                            <strong>Estilo de agendamento:</strong> esta regra tem
-                            prioridade operacional sobre o prompt geral do agente.
-                          </div>
-
-                          <div className={styles.toolsGrid}>
+                  <div className={styles.toolsGrid}>
                             {(
                               [
                                 {
@@ -2576,8 +2520,8 @@ export default function AgentesIaPage() {
                           )}
                         </div>
                         {(ferramenta.tipo==="consultar_cliente_integracao"||ferramenta.tipo==="solicitar_cobranca_integracao"||ferramenta.tipo==="desbloqueio_confianca_integracao")&&ferramentaAtiva(ferramenta.tipo)&&(
-                          <label style={{marginTop:10,display:"grid",gap:5}}><small>{ferramenta.tipo==="consultar_cliente_integracao"?"Fonte da consulta":"Integração externa"}</small>
-                            <select value={String(configFerramenta(ferramenta.tipo).integracao_id||"")} onChange={(event)=>atualizarConfigFerramenta(ferramenta.tipo,"integracao_id",event.target.value)}>
+                          <label className={styles.toolConfigField}><small>{ferramenta.tipo==="consultar_cliente_integracao"?"Fonte da consulta":"Integração externa"}</small>
+                            <select className={styles.toolConfigControl} value={String(configFerramenta(ferramenta.tipo).integracao_id||"")} onChange={(event)=>atualizarConfigFerramenta(ferramenta.tipo,"integracao_id",event.target.value)}>
                               {ferramenta.tipo==="consultar_cliente_integracao"
                                 ?<option value="">Somente CRM</option>
                                 :<option value="">Selecione uma integração</option>}
@@ -2585,14 +2529,24 @@ export default function AgentesIaPage() {
                             </select>
                           </label>
                         )}
+                        {ferramenta.tipo === "consultar_agenda" &&
+                          (ferramentaAtiva("consultar_agenda") || ferramentaAtiva("remarcar_agendamento") || ferramentaAtiva("cancelar_agendamento")) && (
+                            <label className={styles.toolConfigField}><small>Origem dos agendamentos</small>
+                              <select className={styles.toolConfigControl} value={origemAgendaConfiguradaValor} onChange={(event)=>atualizarOrigemAgendaFerramentas(event.target.value)}>
+                                <option value="">Selecione uma agenda ou grupo de distribuição</option>
+                                {agendas.length?<optgroup label="Calendários">{agendas.map(a=><option key={a.id} value={`agenda:${a.id}`}>{a.nome}{a.duracao_minutos?` · ${a.duracao_minutos} min`:""}</option>)}</optgroup>:null}
+                                {gruposDistribuicao.length?<optgroup label="Grupos de distribuição">{gruposDistribuicao.map(g=><option key={g.id} value={`grupo:${g.id}`}>{g.nome}</option>)}</optgroup>:null}
+                              </select>
+                            </label>
+                          )}
                         {ferramenta.tipo === "palavra_comando" &&
                           ferramentaAtiva(ferramenta.tipo) && (
-                            <div style={{marginTop:10,display:"grid",gap:8}}>
-                              <label style={{display:"grid",gap:5}}><small>Palavra-chave</small>
-                                <input value={String(configFerramenta("palavra_comando").palavra_chave||"")} placeholder="#menu" onChange={(event)=>atualizarConfigFerramenta("palavra_comando","palavra_chave",event.target.value)} />
+                            <div className={styles.toolConfigStack}>
+                              <label className={styles.toolConfigField}><small>Palavra-chave</small>
+                                <input className={styles.toolConfigControl} value={String(configFerramenta("palavra_comando").palavra_chave||"")} placeholder="#menu" onChange={(event)=>atualizarConfigFerramenta("palavra_comando","palavra_chave",event.target.value)} />
                               </label>
-                              <label style={{display:"grid",gap:5}}><small>Fluxo que será iniciado</small>
-                                <select value={String(configFerramenta("palavra_comando").fluxo_id||"")} onChange={(event)=>atualizarConfigFerramenta("palavra_comando","fluxo_id",event.target.value)}>
+                              <label className={styles.toolConfigField}><small>Fluxo que será iniciado</small>
+                                <select className={styles.toolConfigControl} value={String(configFerramenta("palavra_comando").fluxo_id||"")} onChange={(event)=>atualizarConfigFerramenta("palavra_comando","fluxo_id",event.target.value)}>
                                   <option value="">Selecione um fluxo</option>
                                   {fluxos.map((fluxo)=><option key={fluxo.id} value={fluxo.id}>{fluxo.nome}</option>)}
                                 </select>
@@ -2609,16 +2563,19 @@ export default function AgentesIaPage() {
                           )}
                         {ferramenta.tipo === "criar_agendamento" &&
                           ferramentaAtiva(ferramenta.tipo) && (
-                            <TipoAgendamentoFerramentaSelect
-                              value={String(configFerramenta(ferramenta.tipo).tipo_id || "")}
-                              onChange={(tipoId) =>
-                                atualizarConfigFerramenta(
-                                  ferramenta.tipo,
-                                  "tipo_id",
-                                  tipoId
-                                )
-                              }
-                            />
+                            <div className={styles.toolConfigStack}>
+                              <label className={styles.toolConfigField}><small>Origem dos agendamentos</small>
+                                <select className={styles.toolConfigControl} value={origemAgendaConfiguradaValor} onChange={(event)=>atualizarOrigemAgendaFerramentas(event.target.value)}>
+                                  <option value="">Selecione uma agenda ou grupo de distribuição</option>
+                                  {agendas.length?<optgroup label="Calendários">{agendas.map(a=><option key={a.id} value={`agenda:${a.id}`}>{a.nome}{a.duracao_minutos?` · ${a.duracao_minutos} min`:""}</option>)}</optgroup>:null}
+                                  {gruposDistribuicao.length?<optgroup label="Grupos de distribuição">{gruposDistribuicao.map(g=><option key={g.id} value={`grupo:${g.id}`}>{g.nome}</option>)}</optgroup>:null}
+                                </select>
+                              </label>
+                              <TipoAgendamentoFerramentaSelect value={String(configFerramenta(ferramenta.tipo).tipo_id || "")}
+                                onChange={(tipoId)=>atualizarConfigFerramenta(ferramenta.tipo,"tipo_id",tipoId)} />
+                              <button type="button" className={styles.toolConfigButton} onClick={()=>setModalEstiloAgendamentoAberto(true)}>Estilo de agendamento</button>
+                              <small className={styles.toolConfigSummary}>{modoExecucaoAgendamento==="apos_confirmacao"?"Agendar após confirmação":modoExecucaoAgendamento==="manual"?"Agendamento manual":"Agendar imediatamente"}</small>
+                            </div>
                           )}
                         {ferramenta.tipo === "enviar_material" &&
                           ferramentaAtiva(ferramenta.tipo) && (
@@ -2842,6 +2799,29 @@ export default function AgentesIaPage() {
           </section>
         </div>
       </main>
+
+      {modalEstiloAgendamentoAberto && editor && (
+        <div className={styles.modalOverlay} role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setModalEstiloAgendamentoAberto(false);}}>
+          <div className={styles.mensagensModal} role="dialog" aria-modal="true" aria-labelledby="schedule-style-title">
+            <div className={styles.mensagensModalHeader}><div><h2 id="schedule-style-title">Estilo de agendamento</h2><p>Defina como o agente conclui um novo agendamento.</p></div>
+              <button type="button" className={styles.secondaryButton} aria-label="Fechar" onClick={()=>setModalEstiloAgendamentoAberto(false)}><X size={18}/></button></div>
+            <div className={styles.mensagensModalBody}>
+              <div className={styles.toolsGrid}>
+                {([{valor:"imediato",titulo:"Agendar imediatamente",descricao:"Cria o agendamento assim que o cliente escolher dia e horário."},{valor:"apos_confirmacao",titulo:"Agendar após confirmação",descricao:"Confirma os dados antes de criar o agendamento."},{valor:"manual",titulo:"Agendamento manual",descricao:"Coleta os dados e transfere para atendimento humano."}] as Array<{valor:ModoExecucaoAgendamento;titulo:string;descricao:string}>).map(opcao=>
+                  <label key={opcao.valor} className={`${styles.toolCard} ${modoExecucaoAgendamento===opcao.valor?styles.toolCardActive:""}`}>
+                    <input type="radio" name="modo_execucao_agendamento_modal" checked={modoExecucaoAgendamento===opcao.valor} onChange={()=>atualizarConfigFerramenta("criar_agendamento","modo_execucao",opcao.valor)}/>
+                    <div><strong>{opcao.titulo}</strong><p>{opcao.descricao}</p></div>
+                  </label>)}
+              </div>
+              {modoExecucaoAgendamento==="apos_confirmacao"?<label className={styles.field}><span>Condição antes da confirmação</span><textarea rows={4} maxLength={1800} value={String(configCriarAgendamento.condicao_confirmacao_prompt||"")} onChange={e=>atualizarConfigFerramenta("criar_agendamento","condicao_confirmacao_prompt",e.target.value)}/></label>:null}
+              {modoExecucaoAgendamento==="manual"?<label className={styles.field}><span>Condição para transferência · opcional</span><textarea rows={4} maxLength={1800} value={String(configCriarAgendamento.condicao_manual_prompt||"")} onChange={e=>atualizarConfigFerramenta("criar_agendamento","condicao_manual_prompt",e.target.value)}/></label>:null}
+              <div className={styles.formGrid}><label className={styles.field}><span>Assunto padrão · opcional</span><input value={String(configCriarAgendamento.assunto_padrao||"")} onChange={e=>atualizarConfigFerramenta("criar_agendamento","assunto_padrao",e.target.value)} /></label>
+                <label className={styles.field}><span>Responsável da agenda · opcional</span><select value={String(configCriarAgendamento.responsavel_id||"")} onChange={e=>atualizarConfigFerramenta("criar_agendamento","responsavel_id",e.target.value||null)}><option value="">Sem responsável</option>{atendentes.map(a=><option key={a.id} value={a.id}>{a.nome||a.email||"Usuário"}</option>)}</select></label></div>
+            </div>
+            <div className={styles.mensagensModalActions}><button type="button" className={styles.secondaryButton} onClick={()=>setModalEstiloAgendamentoAberto(false)}>Concluir edição</button></div>
+          </div>
+        </div>
+      )}
 
       {modalMensagensTransferenciaAberto && editor && (
         <div className={styles.modalOverlay} role="presentation"
