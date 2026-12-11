@@ -143,7 +143,7 @@ async function carregarContexto(evento:EventoInstagram):Promise<Contexto|null> {
     db.from("conversas").select("id,status,responsavel_id,aguardando_atendente")
       .eq("empresa_id",EMPRESA).eq("contato_id",vinculo.contato_id)
       .eq("integracao_instagram_id",evento.integracaoId)
-      .in("status",["fila","em_atendimento"])
+      .in("status",["fila","bot","em_atendimento"])
       .order("created_at",{ascending:false}).limit(1).maybeSingle(),
   ]);
   if(!contato||!conversa||contato.automacoes_desabilitadas||
