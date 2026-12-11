@@ -155,7 +155,7 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
             <div className={styles.trustUnlockRow}>
               <div className={styles.trustUnlockHeading}>
                 <KeyRound size={17}/>
-                <strong>Desbloquear confiança</strong>
+                <strong>Desbloqueio de confiança</strong>
               </div>
               <select className={styles.trustUnlockSelect} value={contratoDesbloqueio}
                 onChange={e=>setContratoDesbloqueio(e.target.value)}>
