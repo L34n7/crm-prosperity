@@ -1337,3 +1337,24 @@
 .financialCharge,.financialChargeResult{flex-wrap:nowrap}
 .financialCharge .subtleButton,.financialChargeLink{white-space:nowrap;flex:0 0 auto}
 @media(max-width:900px){.financialCharge{overflow-x:auto;align-items:center}.financialChargeResult{flex-direction:row;align-items:center}.financialCharge button,.financialChargeLink{width:auto}}
+
+.erpActionCard {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 10px 14px;
+  align-items: center;
+  border: 1px solid var(--crm-primary-border);
+  border-radius: 13px;
+  padding: 13px;
+  background: var(--crm-primary-soft);
+}
+.erpActionCard > div { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.erpActionCard strong { color:var(--crm-text-strong); font-size:13px; }
+.erpActionCard small { color:var(--crm-text-muted); overflow-wrap:anywhere; }
+.erpActionCard select { min-width:220px; }
+.erpActionCard > small { grid-column:1/-1; }
+@media (max-width:640px) {
+  .erpActionCard { grid-template-columns:minmax(0,1fr); }
+  .erpActionCard select,.erpActionCard button { width:100%; min-width:0; }
+}
