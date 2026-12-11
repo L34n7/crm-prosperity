@@ -296,6 +296,7 @@ export async function executarClienteIntegracaoInstagram(
     cobranca_protocolo:String(cobranca.protocolo||""),
     cobranca_titulo_id:String(titulo.id||cobranca.titulo_externo_id||""),
     cobranca_quantidade_vencidas:String(retorno.quantidade_vencidas||1),
+    contrato_selecionado:String(retorno.contrato_selecionado||cobranca.contrato||contrato||""),
     cobranca_resultado:"sucesso",cobranca_erro:"",
   };
   for(const [chave,valor] of Object.entries(valores))await salvarVariavelInstagram(ctx,chave,valor);
