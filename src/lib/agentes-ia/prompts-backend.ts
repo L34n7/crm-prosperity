@@ -66,6 +66,17 @@ export function regrasPorFerramentaNegocio(
       "- Imóveis: utilize apenas imóveis e condições retornados pelo backend, sem inventar características.",
     );
   }
+  if(ferramentas.has("solicitar_cobranca_integracao")){
+    regras.push(
+      "- Cobrança integrada: nunca pergunte se o cliente prefere PIX ou boleto quando o backend puder gerar a segunda via; a resposta de sucesso deve entregar juntos os meios realmente retornados pelo backend.",
+      "- Nunca escreva placeholders como [PIX], [PIX não informado], [boleto] ou dados financeiros vindos apenas da memória. Só afirme que PIX/boleto foi gerado quando solicitar_cobranca_integracao tiver retornado sucesso na execução atual.",
+    );
+  }
+  if(ferramentas.has("desbloqueio_confianca_integracao")){
+    regras.push(
+      "- Desbloqueio de confiança: só afirme sucesso quando desbloqueio_confianca_integracao retornar ok=true na execução atual.",
+    );
+  }
   if(ferramentas.has("realizar_venda")){
     regras.push(
       "- Só execute realizar_venda após confirmação explícita do cliente; o backend revalida produto, preço, saldo e quantidade.",
