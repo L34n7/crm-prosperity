@@ -535,14 +535,21 @@ export async function retomarFluxoInstagram(evento:EventoInstagram):Promise<bool
   try{
     if(tipo==="opcao"){
       const op=opcaoDaRespostaInstagram(opcoesResposta(no),atual,evento.payload);
-      if(!op) {
-        await invalidarResposta(ctx,exec,no,estado,
-          "Não identifiquei essa opção. Responda com o número ou o nome de uma opção.");
-        return true;
+      if(op) {
+        escolhido=arestaResultado(edges,op.valor) ||
+          arestaResultado(edges,op.titulo);
+        estado.variaveis!.ultima_opcao=op.valor;
+      } else {
+        // Mesmo mecanismo do fluxo WhatsApp: quando as conexões da pergunta
+        // possuem interpretação por IA, texto livre também pode selecionar
+        // uma saída sem exigir que o contato digite o número da opção.
+        escolhido=await conexaoPelaIA(ctx,exec,no,edges,atual);
+        if(!escolhido) {
+          await invalidarResposta(ctx,exec,no,estado,
+            "Não identifiquei essa opção. Responda com o número, o nome ou descreva o que precisa.");
+          return true;
+        }
       }
-      escolhido=arestaResultado(edges,op.valor) ||
-        arestaResultado(edges,op.titulo);
-      estado.variaveis!.ultima_opcao=op.valor;
     }else if(tipo==="ia"||tipo==="ramo"){
       escolhido=arestaResultado(edges,evento.payload||atual);
       // Priorizar decisão IA quando as conexões estiverem configuradas para ela.
@@ -766,7 +773,6 @@ export async function executarFluxoCompartilhadoInstagram(
       .in("status",["aguardando","executando"]);
     if(erroInterrupcao)throw erroInterrupcao;
   }
-  await db.from("conversas").update({status:"bot",bot_ativo:true,aguardando_atendente:false,origem_atendimento:"bot",responsavel_id:null,closed_at:null,updated_at:new Date().toISOString()}).eq("id",ctx.conversaId).eq("empresa_id",EMPRESA);
   await db.from("conversas").update({status:"bot",bot_ativo:true,aguardando_atendente:false,origem_atendimento:"bot",responsavel_id:null,closed_at:null,updated_at:new Date().toISOString()}).eq("id",ctx.conversaId).eq("empresa_id",EMPRESA);
   const {data:registro,error:claimError}=await db.from("instagram_fluxo_execucoes")
     .insert({
