@@ -838,8 +838,15 @@ async function preflight(pendenciaId: string) {
     && await conversaPossuiCotacaoVeicular({
       empresaId:pendencia.empresa_id,conversaId:pendencia.conversa_id,
     });
+  const operacaoSgpPendente=
+    (estado.operacao_sgp_tipo==="cobranca"&&
+      ferramentas.has("consultar_cliente_integracao")&&
+      ferramentas.has("solicitar_cobranca_integracao"))||
+    (estado.operacao_sgp_tipo==="desbloqueio"&&
+      ferramentas.has("consultar_cliente_integracao")&&
+      ferramentas.has("desbloqueio_confianca_integracao"));
   return {
-    relevante: preconsulta.relevante||aceiteCotacao||desejaComparacao||
+    relevante: preconsulta.relevante||operacaoSgpPendente||aceiteCotacao||desejaComparacao||
       modeloNovoDepoisDeCotacao||ajusteAtivo||
       (ferramentas.has("gerar_cotacao_veicular")&&
         (estado.aguardando_escolha_plano||estado.cotacao_pendente)),
@@ -1646,69 +1653,8 @@ export async function processarPendenciaNegocio(
       }
     }
 
-    // Segunda via financeira é determinística: após o CPF/CNPJ, o backend
-    // seleciona a cobrança vencida mais antiga e devolve todas as formas de
-    // pagamento disponíveis. A IA não escolhe título nem pergunta PIX/boleto.
-    const documentoFinanceiro=String(pendencia.conteudo_agregado||"").match(
-      /(?:\\d[.\\s-]?){10,13}\\d/
-    )?.[0]||"";
-    const contextoSegundaVia=historico.slice(-8).some((item)=>
-      /\\b(segunda via|2.? via|boleto|pix|fatura|cobranca|pagamento)\\b/i.test(item.content)
-    );
-    if(documentoFinanceiro && contextoSegundaVia &&
-       ferramentas.has("solicitar_cobranca_integracao")){
-      const config=ferramentas.get("solicitar_cobranca_integracao")||{};
-      const resultado:any=await solicitarCobrancaVencidaMaisAntigaAgente(
-        pendencia.empresa_id,String(config.integracao_id||""),documentoFinanceiro,
-      );
-      ctx.ferramentasExecutadas.push({
-        nome:"solicitar_cobranca_integracao",
-        argumentos:{selecao:"vencida_mais_antiga_automatica"},
-        resultado,
-      });
-      let mensagem:string;
-      if(resultado?.ok===true && resultado?.cobranca){
-        const cobranca=resultado.cobranca;
-        const titulo=resultado.titulo_selecionado||{};
-        const vencimento=String(titulo.vencimento||cobranca.vencimento||"");
-        const [ano,mes,dia]=vencimento.split("-");
-        const vencimentoBr=ano&&mes&&dia?`${dia}/${mes}/${ano}`:vencimento;
-        const valorNumero=Number(titulo.valor_corrigido||cobranca.valor||titulo.valor||0);
-        const valor=Number.isFinite(valorNumero)&&valorNumero>0
-          ?valorNumero.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})
-          :"";
-        const partes=[
-          `${resultado.tipo_selecao==="futura_mais_proxima"?"Encontrei sua próxima cobrança em aberto":"Encontrei sua cobrança vencida mais antiga"}${vencimentoBr?`, com vencimento em *${vencimentoBr}*`:""}${valor?`, no valor de *${valor}*`:""}.`,
-        ];
-        if(Number(resultado.quantidade_vencidas||0)>1){
-          partes.push("Existem outras pendências vencidas, mas esta é a mais antiga e deve ser quitada primeiro.");
-        }
-        if(cobranca.pix_copia_cola)partes.push(`*PIX Copia e Cola:*\\n${cobranca.pix_copia_cola}`);
-        if(cobranca.linha_digitavel)partes.push(`*Linha digitável do boleto:*\\n${cobranca.linha_digitavel}`);
-        else if(cobranca.codigo_barras)partes.push(`*Código de barras:*\\n${cobranca.codigo_barras}`);
-        if(cobranca.link)partes.push(`*Boleto / PDF:*\\n${cobranca.link}`);
-        mensagem=partes.join("\\n\\n");
-        ctx.acaoCriticaExecutada=true;
-      }else if(resultado?.code==="CONTRATO_OBRIGATORIO"){
-        const contratos=Array.isArray(resultado?.contratos)?resultado.contratos:[];
-        const opcoes=contratos.map((contrato:any)=>{const detalhes=[contrato.plano?"Plano: "+contrato.plano:"",contrato.endereco?"Endereço: "+contrato.endereco:"",contrato.valor!==null&&contrato.valor!==undefined?Number(contrato.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):""].filter(Boolean);return "Contrato "+String(contrato.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");}).join("\n\n");
-        mensagem="Encontrei mais de um contrato no seu cadastro. Informe o número do contrato que deseja consultar."+(opcoes?"\n\n"+opcoes:"");
-      }else{
-        mensagem="Não consegui gerar a segunda via automaticamente neste momento. Vou encaminhar para nossa equipe verificar.";
-      }
-      await enviarMensagens(ctx,[mensagem]);
-      const agora=new Date().toISOString();
-      await supabaseAdmin.from("agente_ia_execucoes").update({
-        status:"concluido",resposta:mensagem,
-        ferramentas_json:ctx.ferramentasExecutadas,
-        latencia_ms:Date.now()-inicio,finished_at:agora,updated_at:agora,
-        metadata_json:{runtime:"negocio",segunda_via_automatica:true,
-          titulo_mais_antigo:true,formas_pagamento_conjuntas:resultado?.ok===true},
-      }).eq("id",execucaoId);
-      await finalizarPendencia({pendencia,lockToken,status:"processado"});
-      return {tratado:true,resultado:{ok:resultado?.ok===true,processado:true,
-        runtime:"negocio",segundaViaAutomatica:true}};
-    }
+    // Segunda via e desbloqueio são tratados exclusivamente pela máquina de
+    // estados SGP acima. Não manter um segundo caminho financeiro em paralelo.
 
     // Ações determinísticas não dependem de decisão de linguagem do modelo.
     // A transferência deve ocorrer tanto DURANTE a escolha FIPE quanto
