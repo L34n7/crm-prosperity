@@ -325,6 +325,31 @@ async function cancelarAutomacoesAtivasDaConversa(params: {
   };
 }
 
+async function cancelarFluxosInstagramAtivosDaConversa(params: {
+  empresaId: string;
+  conversaId: string;
+  canceladoEm: string;
+}) {
+  const { empresaId, conversaId, canceladoEm } = params;
+  const { data, error } = await supabaseAdmin
+    .from("instagram_fluxo_execucoes")
+    .update({
+      status: "parcial",
+      observacao: "Conversa encerrada manualmente no CRM.",
+      updated_at: canceladoEm,
+    })
+    .eq("empresa_id", empresaId)
+    .eq("conversa_id", conversaId)
+    .in("status", ["aguardando", "executando"])
+    .select("id");
+
+  if (error) {
+    throw new Error(`Erro ao cancelar fluxo ativo do Instagram: ${error.message}`);
+  }
+
+  return data?.length || 0;
+}
+
 async function existeProtocoloAtivo(conversaId: string) {
   const { data, error } = await supabaseAdmin
     .from("conversa_protocolos")
@@ -1061,15 +1086,24 @@ export async function PUT(
 
   let automacoesCanceladas = 0;
 
-  if (parandoAutomacaoEEncerrando) {
-    const resultadoCancelamento = await cancelarAutomacoesAtivasDaConversa({
-      empresaId: empresa_id,
-      conversaId: id,
-      usuarioId: usuario.id,
-      canceladoEm: dataFechamento || new Date().toISOString(),
-    });
-
-    automacoesCanceladas = resultadoCancelamento.execucoesCanceladas;
+  if (parandoAutomacaoEEncerrando || estaEncerrando) {
+    const canceladoEm = dataFechamento || new Date().toISOString();
+    if (parandoAutomacaoEEncerrando) {
+      const resultadoCancelamento = await cancelarAutomacoesAtivasDaConversa({
+        empresaId: empresa_id,
+        conversaId: id,
+        usuarioId: usuario.id,
+        canceladoEm,
+      });
+      automacoesCanceladas = resultadoCancelamento.execucoesCanceladas;
+    }
+    if (conversaAtual.canal === "instagram") {
+      automacoesCanceladas += await cancelarFluxosInstagramAtivosDaConversa({
+        empresaId: empresa_id,
+        conversaId: id,
+        canceladoEm,
+      });
+    }
   }
 
   const { data, error } = await supabaseAdmin
