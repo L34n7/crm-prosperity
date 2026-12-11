@@ -10,6 +10,8 @@ export type ConexaoClienteOpcao = { id:string; nome:string; padrao?:boolean; sta
 type VariavelAjuda={chave:string;descricao:string};
 
 const VARIAVEIS_CLIENTE:VariavelAjuda[]=[
+  {chave:"contratos_opcoes",descricao:"Lista formatada dos contratos ativos quando é necessário o cliente escolher."},
+  {chave:"contrato_selecionado",descricao:"Contrato identificado automaticamente quando existe somente um contrato ativo."},
   {chave:"cliente_nome",descricao:"Nome do cliente retornado pela consulta."},
   {chave:"cliente_documento",descricao:"CPF ou CNPJ do cliente consultado."},
   {chave:"cliente_status",descricao:"Situação atual do cliente na integração."},
@@ -24,8 +26,6 @@ const VARIAVEIS_CLIENTE:VariavelAjuda[]=[
 ];
 
 const VARIAVEIS_DESBLOQUEIO:VariavelAjuda[]=[
-  {chave:"contratos_opcoes",descricao:"Lista formatada dos contratos quando é necessário o cliente escolher."},
-  {chave:"contrato_selecionado",descricao:"Contrato usado na operação, quando definido."},
   {chave:"desbloqueio_liberado",descricao:"true quando o SGP autorizou a liberação."},{chave:"desbloqueio_cliente",descricao:"Nome do cliente localizado no SGP."},{chave:"desbloqueio_contrato",descricao:"Contrato que recebeu a promessa de pagamento."},{chave:"desbloqueio_protocolo",descricao:"Protocolo retornado pelo SGP."},{chave:"desbloqueio_dias",descricao:"Quantidade de dias de liberação definida pelo SGP."},{chave:"desbloqueio_mensagem",descricao:"Mensagem operacional retornada pelo SGP."},{chave:"desbloqueio_resultado",descricao:"Resultado: sucesso ou falha."},{chave:"desbloqueio_erro",descricao:"Motivo da recusa ou erro técnico."},
 ];
 const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
@@ -40,8 +40,6 @@ const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
   {chave:"cobranca_quantidade_vencidas",descricao:"Quantidade de cobranças vencidas encontradas."},
   {chave:"cobranca_resultado",descricao:"Resultado da operação: sucesso ou falha."},
   {chave:"cobranca_erro",descricao:"Mensagem de erro quando a cobrança falhar."},
-  {chave:"contratos_opcoes",descricao:"Lista formatada dos contratos quando é necessário o cliente escolher."},
-  {chave:"contrato_selecionado",descricao:"Contrato usado na operação, quando definido."},
 ];
 
 function token(chave:string){return `{{${chave}}}`;}
@@ -57,7 +55,7 @@ function VariaveisDisponiveis({tipo}:{tipo:"consultar_cliente"|"solicitar_cobran
         <strong>{cobranca?"Exemplo de mensagem após a saída Sucesso":"Exemplo de mensagem após a saída Sucesso"}</strong>
         <code>{desbloqueio?"Desbloqueio realizado. Protocolo: {{desbloqueio_protocolo}}.":cobranca?"Sua cobrança de {{cobranca_valor}} foi gerada. PIX: {{cobranca_pix}}\nBoleto: {{cobranca_boleto}}":"Olá {{cliente_nome}}. Seu plano é {{cliente_plano}} e seu contrato é {{cliente_contrato}}."}</code>
       </div>
-      {!cobranca&&!desbloqueio&&<div className={helpStyles.variableNotice}>Para solicitar uma segunda via, conecte a saída <strong>Sucesso</strong> ao nó Solicitar cobrança. O sistema seleciona automaticamente a cobrança vencida mais antiga.</div>}
+      {!cobranca&&!desbloqueio&&<div className={helpStyles.variableNotice}>Se houver mais de um contrato ativo, o bloco segue pela saída <strong>Selecionar contrato</strong> e preenche <strong>{"{{contratos_opcoes}}"}</strong>. Capture o número escolhido em uma variável antes de seguir para a operação.</div>}
       {cobranca&&<div className={helpStyles.variableNotice}>Na saída <strong>Falha</strong>, os dados da cobrança podem ficar vazios. Use <strong>{"{{cobranca_erro}}"}</strong> para tratamento ou encaminhamento.</div>}
       <div className={helpStyles.variableGroups}>
         <section className={helpStyles.variableGroup}>
@@ -108,14 +106,14 @@ export default function ClienteIntegracaoConfig({
         <input className={styles.input} value={contrato} onChange={e=>onContratoChange(e.target.value)} placeholder="{{contrato}}" />
         <span className={styles.help}>Deixe vazio quando houver apenas um contrato. Se houver vários, use a saída Selecionar contrato, capture o número informado pelo cliente e retorne a este bloco com a variável.</span>
       </label>}
-      {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga do contrato selecionado é usada automaticamente. Se houver vários contratos e o campo Contrato estiver vazio, o bloco segue pela saída Selecionar contrato e preenche {"{{contratos_opcoes}}"}.</div>}
-      {desbloqueio&&<div className={helpStyles.variableNotice}>Solicita a Promessa de Pagamento oficial do SGP para o contrato selecionado. Se houver vários contratos e o campo Contrato estiver vazio, o bloco segue pela saída Selecionar contrato e preenche {"{{contratos_opcoes}}"}.</div>}
+      {cobranca&&<div className={helpStyles.variableNotice}>A cobrança vencida mais antiga do contrato informado é usada automaticamente. Em clientes com vários contratos, faça a seleção previamente no bloco Consultar cliente.</div>}
+      {desbloqueio&&<div className={helpStyles.variableNotice}>Solicita a Promessa de Pagamento oficial do SGP para o contrato informado. Em clientes com vários contratos, faça a seleção previamente no bloco Consultar cliente.</div>}
       <div className={estoqueStyles.outputs}>
         <strong>Conexões necessárias</strong>
         <small>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente pela própria saída e não precisa ser digitado.</small>
         <div className={estoqueStyles.outputGrid}>
           <span><strong>Sucesso</strong><br/><code>sucesso</code></span>
-          {(cobranca||desbloqueio)&&<span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>}
+          {!cobranca&&!desbloqueio&&<span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>}
           <span><strong>Falha</strong><br/><code>falha</code></span>
         </div>
         <small>{cobranca
