@@ -255,7 +255,8 @@ const FERRAMENTAS = [
     descricao: "Salva automaticamente uma observação curta em OBSERVAÇÕES CAPTURADAS do contato quando identificar uma nova preferência.",
   },
   { tipo:"consultar_cliente_integracao", titulo:"Consultar cliente", descricao:"Consulta o cadastro no CRM. Se uma integração externa for selecionada, consulta e sincroniza também os dados do sistema conectado." },
-  { tipo:"solicitar_cobranca_integracao", titulo:"Solicitar cobrança", descricao:"Atualiza o cliente e solicita a segunda via da fatura selecionada, incluindo boleto e PIX quando disponíveis." },
+  { tipo:"solicitar_cobranca_integracao", titulo:"Solicitar cobrança", descricao:"Gera a segunda via automaticamente: vencida mais antiga ou, sem vencidas, a próxima futura em aberto. Permite selecionar contrato quando houver mais de um." },
+  { tipo:"desbloqueio_confianca_integracao", titulo:"Desbloqueio de confiança", descricao:"Solicita a Promessa de Pagamento do SGP para o contrato escolhido pelo cliente." },
   {
     tipo: "consultar_produtos_estoque",
     titulo: "Consultar produtos e estoque",
