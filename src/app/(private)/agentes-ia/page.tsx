@@ -2560,7 +2560,7 @@ export default function AgentesIaPage() {
                           <span className={styles.toggleVisual} />
                         </label>
                         <div>
-                          <strong>{ferramenta.titulo}{ferramenta.tipo==="solicitar_cobranca_integracao"&&<span style={{marginLeft:8,fontSize:11,fontWeight:700,padding:"3px 7px",borderRadius:999,background:"var(--surface-soft, #eef2ff)",border:"1px solid var(--border-color, #dbe2ea)",whiteSpace:"nowrap"}}>Integração externa</span>}</strong>
+                          <strong>{ferramenta.titulo}{(ferramenta.tipo==="solicitar_cobranca_integracao"||ferramenta.tipo==="desbloqueio_confianca_integracao")&&<span style={{marginLeft:8,fontSize:11,fontWeight:700,padding:"3px 7px",borderRadius:999,background:"var(--surface-soft, #eef2ff)",border:"1px solid var(--border-color, #dbe2ea)",whiteSpace:"nowrap"}}>Integração externa</span>}</strong>
                           <p>{ferramenta.descricao}</p>
                           {ferramenta.tipo==="gerar_cotacao_veicular" && !cotacaoConfigurada&&(
                             <p style={{marginTop:8,fontSize:12,lineHeight:1.5}}>
@@ -2570,7 +2570,7 @@ export default function AgentesIaPage() {
                             </p>
                           )}
                         </div>
-                        {(ferramenta.tipo==="consultar_cliente_integracao"||ferramenta.tipo==="solicitar_cobranca_integracao")&&ferramentaAtiva(ferramenta.tipo)&&(
+                        {(ferramenta.tipo==="consultar_cliente_integracao"||ferramenta.tipo==="solicitar_cobranca_integracao"||ferramenta.tipo==="desbloqueio_confianca_integracao")&&ferramentaAtiva(ferramenta.tipo)&&(
                           <label style={{marginTop:10,display:"grid",gap:5}}><small>{ferramenta.tipo==="consultar_cliente_integracao"?"Fonte da consulta":"Integração externa"}</small>
                             <select value={String(configFerramenta(ferramenta.tipo).integracao_id||"")} onChange={(event)=>atualizarConfigFerramenta(ferramenta.tipo,"integracao_id",event.target.value)}>
                               {ferramenta.tipo==="consultar_cliente_integracao"

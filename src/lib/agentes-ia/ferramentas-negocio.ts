@@ -397,6 +397,7 @@ export async function solicitarCobrancaVencidaMaisAntigaAgente(
   );
   return {
     ...resultado,
+    cliente_nome:String((consulta.cliente as any)?.nome||""),
     titulo_selecionado:{
       id:String(titulo.id),vencimento:titulo.vencimento,
       valor:titulo.valor,valor_corrigido:titulo.valor_corrigido,

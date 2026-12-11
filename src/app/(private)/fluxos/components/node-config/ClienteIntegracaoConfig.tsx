@@ -29,6 +29,7 @@ const VARIAVEIS_DESBLOQUEIO:VariavelAjuda[]=[
   {chave:"desbloqueio_liberado",descricao:"true quando o SGP autorizou a liberação."},{chave:"desbloqueio_cliente",descricao:"Nome do cliente localizado no SGP."},{chave:"desbloqueio_contrato",descricao:"Contrato que recebeu a promessa de pagamento."},{chave:"desbloqueio_protocolo",descricao:"Protocolo retornado pelo SGP."},{chave:"desbloqueio_dias",descricao:"Quantidade de dias de liberação definida pelo SGP."},{chave:"desbloqueio_mensagem",descricao:"Mensagem operacional retornada pelo SGP."},{chave:"desbloqueio_resultado",descricao:"Resultado: sucesso ou falha."},{chave:"desbloqueio_erro",descricao:"Motivo da recusa ou erro técnico."},
 ];
 const VARIAVEIS_COBRANCA:VariavelAjuda[]=[
+  {chave:"cobranca_cliente",descricao:"Nome do cliente localizado para a cobrança."},
   {chave:"cobranca_pix",descricao:"Código PIX copia e cola retornado pela integração."},
   {chave:"cobranca_boleto",descricao:"Link do boleto ou da fatura."},
   {chave:"cobranca_linha_digitavel",descricao:"Linha digitável do boleto."},
