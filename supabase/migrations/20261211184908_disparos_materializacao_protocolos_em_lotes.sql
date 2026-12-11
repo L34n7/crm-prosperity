@@ -13,13 +13,10 @@ declare
 begin
   loop
     exit when v_processados >= v_limite;
-
     v_processou := public.materializar_proximo_protocolo_disparo();
     exit when not coalesce(v_processou,false);
-
     v_processados := v_processados + 1;
   end loop;
-
   return v_processados;
 end
 $function$;
