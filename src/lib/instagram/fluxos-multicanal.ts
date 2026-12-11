@@ -1,5 +1,6 @@
 import "server-only";
 import { variaveisHorarioInstagram } from "@/lib/instagram/agenda-texto";
+import { despacharMensagemParaAgente } from "@/lib/agentes-ia/dispatch";
 
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { EMPRESA_PILOTO_INSTAGRAM_ID } from "@/lib/instagram/config";
@@ -305,6 +306,26 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
         await aguardar(ctx,exec,estado,no.id,"arquivo",enviadas);return;
       } else if(no.tipo_no==="transferir_setor") {
         if(textoNo){await enviarTextoFluxoInstagram(enviador,textoNo);enviadas++}
+        if(texto(config.destino_tipo)==="agente_ia"&&texto(config.agente_ia_id)){
+          const agenteId=texto(config.agente_ia_id);
+          const {data:agente,error:agenteError}=await getSupabaseAdmin().from("agentes_ia")
+            .select("id,status,modo_atendimento,debounce_ms").eq("empresa_id",EMPRESA)
+            .eq("id",agenteId).eq("status","ativo").maybeSingle();
+          if(agenteError)throw agenteError;
+          if(!agente)throw new Error("O agente de IA selecionado no fluxo não está ativo.");
+          await finalizar(ctx,exec,estado,enviadas);
+          const mensagemId="fluxo-instagram:"+exec.id+":"+no.id+":"+Date.now();
+          const resultado=await despacharMensagemParaAgente({
+            agente:{id:agente.id,debounce_ms:agente.debounce_ms},
+            contatoId:ctx.contatoId,
+            ignorarHorario:true,
+            input:{empresaId:EMPRESA,conversaId:ctx.conversaId,contatoId:ctx.contatoId,
+              numeroDestino:ctx.senderId,mensagemTexto:"Atendimento transferido pelo fluxo do Instagram.",
+              mensagemId,mensagemTipo:"texto"},
+          });
+          if(!resultado?.ok)throw new Error("Não foi possível transferir o atendimento para o agente de IA.");
+          return;
+        }
         await transferirConversaInstagram(operador,config);
         await finalizar(ctx,exec,estado,enviadas);return;
       } else if(no.tipo_no==="encerrar") {
@@ -752,7 +773,7 @@ export async function executarFluxoCompartilhadoInstagram(
       empresa_id:EMPRESA,integracao_instagram_id:evento.integracaoId,
       conversa_id:ctx.conversaId,fluxo_id:fluxo.id,
       mensagem_externa_id:evento.mid,status:"executando",
-      estado_json:{variaveis:await carregarVars(ctx),visitas:{}},
+      estado_json:{variaveis:{},visitas:{}},
     }).select("id,conversa_id,fluxo_id,no_atual_id,status,estado_json,quantidade_mensagens").single();
   if(claimError?.code==="23505")return true;
   if(claimError||!registro)throw claimError||new Error("Falha ao iniciar fluxo Instagram.");
@@ -785,7 +806,7 @@ export async function executarFluxoPorIdInstagram(
     empresa_id:EMPRESA,integracao_instagram_id:evento.integracaoId,
     conversa_id:ctx.conversaId,fluxo_id:fluxo.id,
     mensagem_externa_id:evento.mid,status:"executando",
-    estado_json:{variaveis:await carregarVars(ctx),visitas:{}},
+    estado_json:{variaveis:{},visitas:{}},
   }).select("id,conversa_id,fluxo_id,no_atual_id,status,estado_json,quantidade_mensagens").single();
   if(claimError?.code==="23505")return true;
   if(claimError||!registro)throw claimError||new Error("Falha ao iniciar contingência Instagram.");
