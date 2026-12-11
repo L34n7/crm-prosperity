@@ -1547,7 +1547,7 @@ export async function processarPendenciaNegocio(
           ?valorNumero.toLocaleString("pt-BR",{style:"currency",currency:"BRL"})
           :"";
         const partes=[
-          `Encontrei sua cobrança vencida mais antiga${vencimentoBr?`, com vencimento em *${vencimentoBr}*`:""}${valor?`, no valor de *${valor}*`:""}.`,
+          `${resultado.tipo_selecao==="futura_mais_proxima"?"Encontrei sua próxima cobrança em aberto":"Encontrei sua cobrança vencida mais antiga"}${vencimentoBr?`, com vencimento em *${vencimentoBr}*`:""}${valor?`, no valor de *${valor}*`:""}.`,
         ];
         if(Number(resultado.quantidade_vencidas||0)>1){
           partes.push("Existem outras pendências vencidas, mas esta é a mais antiga e deve ser quitada primeiro.");
@@ -1558,8 +1558,10 @@ export async function processarPendenciaNegocio(
         if(cobranca.link)partes.push(`*Boleto / PDF:*\\n${cobranca.link}`);
         mensagem=partes.join("\\n\\n");
         ctx.acaoCriticaExecutada=true;
-      }else if(resultado?.code==="SEM_COBRANCA_VENCIDA"){
-        mensagem="Não encontrei nenhuma cobrança vencida em aberto para emitir segunda via.";
+      }else if(resultado?.code==="CONTRATO_OBRIGATORIO"){
+        const contratos=Array.isArray(resultado?.contratos)?resultado.contratos:[];
+        const opcoes=contratos.map((contrato:any)=>{const detalhes=[contrato.plano?"Plano: "+contrato.plano:"",contrato.endereco?"Endereço: "+contrato.endereco:"",contrato.valor!==null&&contrato.valor!==undefined?Number(contrato.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):""].filter(Boolean);return "Contrato "+String(contrato.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");}).join("\n\n");
+        mensagem="Encontrei mais de um contrato no seu cadastro. Informe o número do contrato que deseja consultar."+(opcoes?"\n\n"+opcoes:"");
       }else{
         mensagem="Não consegui gerar a segunda via automaticamente neste momento. Vou encaminhar para nossa equipe verificar.";
       }
