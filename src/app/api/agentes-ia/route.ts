@@ -48,6 +48,8 @@ const FERRAMENTAS_VALIDAS = new Set([
   "interpretar_arquivo",
   "consultar_cliente_integracao",
   "solicitar_cobranca_integracao",
+  "desbloqueio_confianca_integracao",
+  "palavra_comando",
 ]);
 const FERRAMENTAS_AGENDA = new Set([
   "consultar_agenda",
