@@ -3593,20 +3593,6 @@ export async function executarNo(params: {
       const opcoes=contratos.map((c:any)=>{const detalhes=[c.plano?"Plano: "+c.plano:"",c.endereco?"Endereço: "+c.endereco:"",c.valor!==null&&c.valor!==undefined&&Number.isFinite(Number(c.valor))?"Valor: "+Number(c.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",c.status?"Status: "+c.status:""].filter(Boolean);return "Contrato "+String(c.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");}).join("\n\n");
       await salvarVariaveisAutomacao({empresaId,execucao,valores:{contratos_opcoes:opcoes,contrato_selecionado:""},origem:"solicitar_cobranca"});
     }
-    const semResultadoEsperado =
-      no.tipo_no==="desbloqueio_confianca" && resultado?.code==="LIBERACAO_RECUSADA";
-    if(semResultadoEsperado){
-      const mensagemPadrao=no.tipo_no==="desbloqueio_confianca"
-        ?"Não foi possível realizar o desbloqueio, pois o contrato não possui nenhum bloqueio ativo."
-        :"Não foi possível gerar a 2° via pois não tem contas vencidas";
-      const mensagemTerminal=String(config.mensagem_sem_resultado||mensagemPadrao).trim()||mensagemPadrao;
-      const envio=await enviarMensagemAutomacao({empresaId,conversaId,numeroDestino,conteudo:mensagemTerminal,execucaoId,noId:no.id});
-      if(await interromperNoPorFalhaEnvioAutomacao({empresaId,conversaId,execucaoId,fluxoId,no,numeroDestino,resultado:envio,tipoEnvio:no.tipo_no+"_sem_resultado",mensagemTexto}))return;
-      const dataEncerramento=new Date().toISOString();
-      await supabaseAdmin.from("automacao_execucoes").update({status:"finalizado",finished_at:dataEncerramento,updated_at:dataEncerramento}).eq("id",execucaoId).eq("empresa_id",empresaId);
-      await registrarLog({empresaId,execucaoId,fluxoId,noId:no.id,tipoEvento:no.tipo_no+"_sem_resultado",descricao:"Operação encerrada por resultado esperado sem ação disponível.",entrada:{integracao_id:integracaoId||null,documento,contrato:contrato||null},saida:{code:resultado?.code||null,mensagem:mensagemTerminal}});
-      return;
-    }
     const saida=(resultado?.code==="SELECIONAR_CONTRATO"||resultado?.code==="CONTRATO_OBRIGATORIO")?"selecionar_contrato":resultado?.ok===true?"sucesso":"falha";
     const chaveResultado=no.tipo_no==="consultar_cliente"?"cliente_consulta_resultado":no.tipo_no==="solicitar_cobranca"?"cobranca_resultado":"desbloqueio_resultado"; const chaveErro=no.tipo_no==="consultar_cliente"?"cliente_consulta_erro":no.tipo_no==="solicitar_cobranca"?"cobranca_erro":"desbloqueio_erro"; await salvarVariaveisAutomacao({empresaId,execucao,valores:{[chaveResultado]:saida,[chaveErro]:resultado?.ok?"":String(resultado?.error||resultado?.message||"Falha na operação.")},origem:no.tipo_no});
     await registrarLog({empresaId,execucaoId,fluxoId,noId:no.id,tipoEvento:no.tipo_no+"_executado",descricao:no.tipo_no==="consultar_cliente"?"Consulta de cliente executada.":no.tipo_no==="solicitar_cobranca"?"Solicitação de cobrança executada.":"Desbloqueio de confiança executado.",entrada:{integracao_id:integracaoId||null,documento,contrato:contrato||null},saida:{resultado:saida,code:resultado?.code||null,error:resultado?.error||null}});

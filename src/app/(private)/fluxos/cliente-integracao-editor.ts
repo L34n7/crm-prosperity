@@ -17,7 +17,7 @@ export function ehNoClienteIntegracao(tipo:unknown){
   return tipo===TIPO_NO_CONSULTAR_CLIENTE||tipo===TIPO_NO_SOLICITAR_COBRANCA||tipo===TIPO_NO_DESBLOQUEIO_CONFIANCA;
 }
 export function saidasClienteIntegracao(tipo:unknown){
-  return ehNoClienteIntegracao(tipo)?SAIDAS_CONSULTAR_CLIENTE:SAIDAS_CLIENTE_INTEGRACAO;
+  return tipo===TIPO_NO_CONSULTAR_CLIENTE?SAIDAS_CONSULTAR_CLIENTE:SAIDAS_CLIENTE_INTEGRACAO;
 }
 export function saidaClienteIntegracaoPorValor(valor:unknown,tipo?:unknown){
   return saidasClienteIntegracao(tipo).find(s=>s.valor===String(valor||"").trim())||null;

@@ -107,14 +107,14 @@ export default function ClienteIntegracaoConfig({
         <input className={styles.input} value={contrato} onChange={e=>onContratoChange(e.target.value)} placeholder="{{contrato}}" />
         <span className={styles.help}>Deixe vazio quando houver apenas um contrato. Se houver vários, use a saída Selecionar contrato, capture o número informado pelo cliente e retorne a este bloco com a variável.</span>
       </label>}
-      {cobranca&&<div className={helpStyles.variableNotice}>Prioriza a cobrança vencida mais antiga. Se não houver vencida, gera a próxima cobrança futura em aberto. Em vários contratos, use a saída Selecionar contrato.</div>}
+      {cobranca&&<div className={helpStyles.variableNotice}>Prioriza a cobrança vencida mais antiga. Se não houver vencida, gera a próxima cobrança futura em aberto. Para clientes com vários contratos, selecione o contrato previamente no bloco Consultar cliente.</div>}
       {desbloqueio&&<div className={helpStyles.variableNotice}>Solicita a Promessa de Pagamento oficial do SGP para o contrato informado. Em clientes com vários contratos, faça a seleção previamente no bloco Consultar cliente.</div>}
       <div className={estoqueStyles.outputs}>
         <strong>Conexões necessárias</strong>
         <small>Arraste cada saída do bloco até o próximo passo. O ID da resposta é configurado automaticamente pela própria saída e não precisa ser digitado.</small>
         <div className={estoqueStyles.outputGrid}>
           <span><strong>Sucesso</strong><br/><code>sucesso</code></span>
-          <span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>
+          {!cobranca&&!desbloqueio&&<span><strong>Selecionar contrato</strong><br/><code>selecionar_contrato</code></span>}
           <span><strong>Falha</strong><br/><code>falha</code></span>
         </div>
         <small>{cobranca

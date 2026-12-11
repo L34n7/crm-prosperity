@@ -376,11 +376,6 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           operador,no.tipo_no,configOperacao,documento,
         );
         Object.assign(vars,await carregarVars(ctx,exec.id));
-        if(operacao.resultado==="sem_resultado"&&no.tipo_no==="desbloqueio_confianca"){
-          const mensagemPadrao="Não foi possível realizar o desbloqueio, pois o SGP não autorizou a Promessa de Pagamento.";
-          const mensagemTerminal=variaveisTexto(texto(config.mensagem_sem_resultado)||mensagemPadrao,vars,ctx.nomeContato);
-          await enviarTextoFluxoInstagram(enviador,mensagemTerminal);enviadas++;await finalizar(ctx,exec,estado,enviadas);return;
-        }
         proxima=arestaResultado(edges,operacao.resultado);
       } else if(no.tipo_no==="agenda_buscar_agendamento") {
         const agendamentos=await listarAgendamentosContatoInstagram(operador);
