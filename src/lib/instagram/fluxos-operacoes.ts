@@ -230,7 +230,8 @@ export async function executarClienteIntegracaoInstagram(
 ) {
   const integracaoId=String(config.integracao_id||"").trim();
   const doc=documento.replace(/\D/g,"");
-  const contrato=String(config.contrato||"").trim();
+  const contratoRaw=String(config.contrato||"").trim();
+  const contrato=/^{{[^{}]+}}$/.test(contratoRaw)?"":contratoRaw;
   if(!doc)return {resultado:"falha" as const,error:"CPF/CNPJ não informado."};
   if(tipo==="consultar_cliente"){
     const retorno:any=await consultarClienteIntegracaoAgente(
@@ -242,6 +243,23 @@ export async function executarClienteIntegracaoInstagram(
       return {resultado:"falha" as const,error:retorno?.error||"Cliente não encontrado."};
     }
     const cliente=retorno.cliente;
+    const contratos=(Array.isArray(cliente.contratos)?cliente.contratos:[]).filter((c:any)=>String(c?.id||"").trim()&&!/cancelad|inativ|encerrad|rescind|desativ/i.test(String(c?.status||"")));
+    if(contratos.length>1){
+      const contratosOpcoes=contratos.map((c:any)=>{
+        const detalhes=[c.plano?"Plano: "+c.plano:"",c.endereco?"Endereço: "+c.endereco:"",c.valor!==null&&c.valor!==undefined&&Number.isFinite(Number(c.valor))?"Valor: "+Number(c.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",c.status?"Status: "+c.status:""].filter(Boolean);
+        return "Contrato "+String(c.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");
+      }).join("\n\n");
+      await salvarVariavelInstagram(ctx,"contratos_opcoes",contratosOpcoes);
+      await salvarVariavelInstagram(ctx,"contrato_selecionado","");
+      await salvarVariavelInstagram(ctx,"cliente_contrato","");
+      await salvarVariavelInstagram(ctx,"cliente_consulta_resultado","selecionar_contrato");
+      await salvarVariavelInstagram(ctx,"cliente_consulta_erro","");
+      return {resultado:"selecionar_contrato" as const,cliente};
+    }
+    if(contratos.length===1){
+      await salvarVariavelInstagram(ctx,"contrato_selecionado",String(contratos[0].id||""));
+      await salvarVariavelInstagram(ctx,"cliente_contrato",String(contratos[0].id||""));
+    }
     const titulos=Array.isArray(cliente.titulos)?cliente.titulos:[];
     const hoje=new Date().toISOString().slice(0,10);
     const vencidos=titulos.filter((t:any)=>{
