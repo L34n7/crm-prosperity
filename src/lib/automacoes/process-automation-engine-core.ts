@@ -5535,7 +5535,7 @@ async function registrarCapturaRespostaAutomacao(params: {
 
   const config = no.configuracao_json || {};
   const tipoCaptura = String(config.tipo_captura || "texto");
-  const chave = String(config.variavel || "resposta").trim().toLowerCase();
+  const chave = normalizarNomeVariavelFluxo(config.variavel || "resposta") || "resposta";
   const maxTentativas = Math.max(1, Number(config.max_tentativas_invalidas || 3));
   const mensagemErro =
     String(config.mensagem_erro || "").trim() ||
