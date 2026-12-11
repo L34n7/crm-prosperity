@@ -62,10 +62,10 @@ export function opcoesInstagramDoNo(
     .slice(0, 50);
 }
 
-export function formatarOpcoesTexto(texto: string, opcoes: OpcaoInstagram[]) {
+export function formatarOpcoesTexto(texto: string, opcoes: OpcaoInstagram[], rodape = "") {
   if (!opcoes.length) return texto;
   const linhas = opcoes.map((opcao) => opcao.valor + " - " + opcao.titulo);
-  return [texto, "", ...linhas, "", "Responda com o número ou o texto da opção."].filter(Boolean).join("\n");
+  return [texto, "", ...linhas, ...(rodape.trim()?["",rodape.trim()]:[]), "", "Responda com o número ou o texto da opção."].join("\n");
 }
 
 export function opcaoDaRespostaInstagram(
@@ -219,6 +219,7 @@ export async function enviarTextoFluxoInstagram(
   ctx: ContextoEnvioInstagram,
   texto: string,
   opcoes?: OpcaoInstagram[],
+  rodape = "",
 ) {
   const textoEnviar = texto.trim();
   if (!textoEnviar) return "";
@@ -236,7 +237,7 @@ export async function enviarTextoFluxoInstagram(
         payload: opcao.valor,
       })),
     }
-    : { text: opcoes?.length ? formatarOpcoesTexto(textoEnviar,opcoes) : textoEnviar };
+    : { text: opcoes?.length ? formatarOpcoesTexto(textoEnviar,opcoes,rodape) : textoEnviar };
 
   let textoFinal = "text" in corpo ? corpo.text : textoEnviar;
   let mid: string;
@@ -246,7 +247,7 @@ export async function enviarTextoFluxoInstagram(
     if (!quickReplies) throw error;
     // Meta pode limitar quick replies por perfil ou dispositivo. O fallback
     // preserva todas as opções, com números e títulos para resposta digitada.
-    textoFinal = formatarOpcoesTexto(textoEnviar, quickReplies);
+    textoFinal = formatarOpcoesTexto(textoEnviar, quickReplies,rodape);
     mid = await chamarSendApi(ctx, { text: textoFinal });
     console.info("[INSTAGRAM FLUXO] Quick replies indisponíveis; opções enviadas em texto.", {
       fluxoId: ctx.fluxoId, noId: ctx.noId,
@@ -258,15 +259,15 @@ export async function enviarTextoFluxoInstagram(
 
 // Nó Pergunta: respostas rápidas nativas, com payload de cada saída.
 export async function enviarPerguntaFluxoInstagram(
-  ctx: ContextoEnvioInstagram, pergunta: string, opcoes: OpcaoInstagram[],
+  ctx: ContextoEnvioInstagram, pergunta: string, opcoes: OpcaoInstagram[], rodape = "",
 ) {
   validarInterativoInstagram(pergunta, opcoes, 13, 1000, 30);
   const quickRepliesNativos = opcoes.every((opcao) => opcao.titulo.trim().length <= 20);
   if (!quickRepliesNativos) {
-    return enviarTextoFluxoInstagram(ctx, pergunta, opcoes);
+    return enviarTextoFluxoInstagram(ctx, pergunta, opcoes, rodape);
   }
   const corpo = {
-    text: pergunta.trim(),
+    text: rodape.trim()?[pergunta.trim(),rodape.trim()].join("\n\n"):pergunta.trim(),
     quick_replies: opcoes.map((opcao) => ({
       content_type: "text", title: opcao.titulo.trim(), payload: opcao.valor.trim(),
     })),

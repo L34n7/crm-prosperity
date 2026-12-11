@@ -1144,6 +1144,7 @@ function FluxosPageContent() {
     onSuccess: setSucesso,
   });
 
+  const [rodapePerguntaNode,setRodapePerguntaNode]=useState("");
   const [opcoesNode, setOpcoesNode] = useState<
     { valor: string; titulo: string }[]
   >([]);
@@ -3021,6 +3022,7 @@ function offsetLabelConexao(edgeId: string) {
         : ""
     );
 
+    setRodapePerguntaNode(String(configuracaoJson?.mensagem_rodape || ""));
     if (Array.isArray(configuracaoJson?.opcoes)) {
       setOpcoesNode(configuracaoJson.opcoes);
     } else {
@@ -4686,6 +4688,7 @@ const nodesParaPreviaWhatsapp = useMemo(() => {
 
     if (tipoFinal === "pergunta_opcoes") {
       configuracao.opcoes = opcoesNode;
+      configuracao.mensagem_rodape = rodapePerguntaNode;
     }
 
     if (tipoFinal === "enviar_botoes") {
@@ -5523,6 +5526,8 @@ function abrirTooltipAlertaFluxo(elemento: HTMLElement) {
                               onAdicionar={adicionarOpcaoPergunta}
                               onAtualizar={atualizarOpcaoPergunta}
                               onRemover={removerOpcaoPergunta}
+                              rodape={rodapePerguntaNode}
+                              onRodapeChange={setRodapePerguntaNode}
                             />
                   )}
 

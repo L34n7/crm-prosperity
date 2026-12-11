@@ -8,6 +8,7 @@ import { interpretarDataHorarioAgenda } from "@/lib/agendas/agenda-service";
 import { opcoesInstagramDoNo, opcaoDaRespostaInstagram } from "@/lib/instagram/fluxos-mensagens";
 import { despacharMensagemParaAgente } from "@/lib/agentes-ia/dispatch";
 import { cancelarFollowupsPendentesAgenteIa } from "@/lib/agentes-ia/followup-inatividade";
+import { executarFluxoPorIdInstagram } from "@/lib/instagram/fluxos-multicanal";
 
 type Evento = {
   integracaoId:string;senderId:string;mid:string;
@@ -106,6 +107,24 @@ export async function rotearMensagemAgenteInstagram(evento:Evento):Promise<boole
   if(!candidatos.length)return false;
 
   const disponivel=candidatos.filter(a=>agentePermiteInstagram(a,evento.integracaoId));
+  if(conversa.agente_ia_id){
+    const {data:comandos}=await db.from("agente_ia_ferramentas").select("config_json")
+      .eq("empresa_id",EMPRESA).eq("agente_id",conversa.agente_ia_id)
+      .eq("tipo","palavra_comando").eq("ativo",true);
+    const normalizar=(v:unknown)=>String(v||"").trim().toLocaleLowerCase("pt-BR");
+    const comando=(comandos||[]).find((item:any)=>
+      normalizar(item?.config_json?.palavra_chave)===normalizar(evento.mensagem) &&
+      Boolean(item?.config_json?.fluxo_id)
+    ) as any;
+    if(comando){
+      await db.from("conversas").update({agente_ia_id:null,agente_ia_protocolo_id:null,
+        agente_ia_fallback_ativo:false,bot_ativo:true,status:"bot",
+        aguardando_atendente:false,responsavel_id:null})
+        .eq("empresa_id",EMPRESA).eq("id",conversa.id);
+      return executarFluxoPorIdInstagram(evento,String(comando.config_json.fluxo_id));
+    }
+  }
+
   const agenteAfinidade=conversa.agente_ia_id &&
     (!conversa.agente_ia_protocolo_id ||
       conversa.agente_ia_protocolo_id===protocolo?.id)

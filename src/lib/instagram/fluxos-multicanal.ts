@@ -279,7 +279,8 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
         if(no.tipo_no==="enviar_botoes") {
           await enviarBotoesFluxoInstagram(enviador,textoNo,opcoes);
         } else if(opcoes.length) {
-          await enviarPerguntaFluxoInstagram(enviador,textoNo,opcoes);
+          const rodape=variaveisTexto(texto(config.mensagem_rodape),vars,ctx.nomeContato);
+          await enviarPerguntaFluxoInstagram(enviador,textoNo,opcoes,rodape);
         } else {
           await enviarTextoFluxoInstagram(enviador,textoNo);
         }

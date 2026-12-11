@@ -16,6 +16,8 @@ type PerguntaOpcoesConfigProps = {
     valor: string
   ) => void;
   onRemover: (index: number) => void;
+  rodape: string;
+  onRodapeChange: (valor: string) => void;
 };
 
 export default function PerguntaOpcoesConfig({
@@ -23,6 +25,8 @@ export default function PerguntaOpcoesConfig({
   onAdicionar,
   onAtualizar,
   onRemover,
+  rodape,
+  onRodapeChange,
 }: PerguntaOpcoesConfigProps) {
   return (
     <div className={styles.optionsBox}>
@@ -36,6 +40,12 @@ export default function PerguntaOpcoesConfig({
           + Opção
         </button>
       </div>
+
+      <label className={styles.field}>
+        <span className={styles.label}>Rodapé após as opções (opcional)</span>
+        <textarea className={styles.textarea} value={rodape} onChange={(e)=>onRodapeChange(e.target.value)} placeholder="Ex.: Digite *#menu* a qualquer tempo para retornar ao *menu*." />
+        <span className={styles.help}>Este texto será exibido abaixo das opções da pergunta.</span>
+      </label>
 
       {opcoes.length === 0 ? (
         <p className={styles.help}>Nenhuma opção cadastrada.</p>

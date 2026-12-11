@@ -4143,7 +4143,8 @@ export async function executarNo(params: {
         .map((op: any) => `${op.valor} - ${op.titulo}`)
         .join("\n");
 
-      mensagem = `${mensagem}\n\n${textoOpcoes}`;
+      const rodape=String(no.configuracao_json?.mensagem_rodape||"").trim();
+      mensagem = [mensagem,textoOpcoes,rodape].filter(Boolean).join("\n\n");
     }
 
     const envio = await enviarMensagemAutomacao({
