@@ -195,11 +195,11 @@ async function obterGrafo(fluxoId:string):Promise<Grafo> {
   }
   return {nos:new Map(ns.map((n)=>[n.id,n])),conexoes,inicio:inicio.id};
 }
-async function carregarVars(ctx:Contexto) {
+async function carregarVars(ctx:Contexto,execucaoId:string) {
   const db=getSupabaseAdmin();
   const {data,error}=await db.from("instagram_fluxo_variaveis")
     .select("chave,valor").eq("empresa_id",EMPRESA)
-    .eq("contato_id",ctx.contatoId).limit(150);
+    .eq("contato_id",ctx.contatoId).eq("execucao_id",execucaoId).limit(150);
   if(error)throw error;
   return Object.fromEntries((data||[]).map((v)=>[v.chave,v.valor])) as Record<string,string>;
 }
@@ -375,7 +375,7 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
         const operacao=await executarClienteIntegracaoInstagram(
           operador,no.tipo_no,configOperacao,documento,
         );
-        Object.assign(vars,await carregarVars(ctx));
+        Object.assign(vars,await carregarVars(ctx,exec.id));
         if(operacao.resultado==="sem_resultado"&&no.tipo_no==="desbloqueio_confianca"){
           const mensagemPadrao="Não foi possível realizar o desbloqueio, pois o SGP não autorizou a Promessa de Pagamento.";
           const mensagemTerminal=variaveisTexto(texto(config.mensagem_sem_resultado)||mensagemPadrao,vars,ctx.nomeContato);
@@ -716,7 +716,24 @@ export async function executarFluxoCompartilhadoInstagram(
     .eq("empresa_id",EMPRESA).eq("conversa_id",ctx.conversaId)
     .in("status",["aguardando","executando"]);
   if(erroPendentes)throw erroPendentes;
-  if((pendentes||0)>0&&!opcoes.apenasStoryEspecifico)return true;
+  if((pendentes||0)>0&&!opcoes.apenasStoryEspecifico){
+    // A resposta pode chegar enquanto a execução que enviou a pergunta ainda
+    // está concluindo a transição "executando" -> "aguardando". Não descarte
+    // esse evento: aguarde a transição curta e entregue a mesma mensagem ao
+    // retomador, que mantém o claim por MID e garante consumo único.
+    for(let tentativa=0;tentativa<30;tentativa++){
+      const retomada=await retomarFluxoInstagram(evento);
+      if(retomada)return true;
+      const {data:ativa,error:erroAtiva}=await db.from("instagram_fluxo_execucoes")
+        .select("status").eq("empresa_id",EMPRESA).eq("conversa_id",ctx.conversaId)
+        .in("status",["aguardando","executando"])
+        .order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if(erroAtiva)throw erroAtiva;
+      if(!ativa||ativa.status!=="executando")break;
+      await new Promise((resolve)=>setTimeout(resolve,100));
+    }
+    return true;
+  }
   const {data:fluxos,error}=await db.from("automacao_fluxos")
     .select("id,nome,canal,status,fluxo_padrao,configuracao_json")
     .eq("empresa_id",EMPRESA).eq("status","ativo")
