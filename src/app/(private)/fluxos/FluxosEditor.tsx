@@ -2688,9 +2688,10 @@ function offsetLabelConexao(edgeId: string) {
     setClienteIntegracaoIdNode(String(configuracaoJson?.integracao_id||""));
     setClienteDocumentoNode(String(configuracaoJson?.documento||"{{cpf}}"));
     setClienteContratoNode(String(configuracaoJson?.contrato||""));
+    const tipoClienteIntegracao=String(node.data?.tipo_no||"");
     setClienteMensagemSemResultadoNode(String(configuracaoJson?.mensagem_sem_resultado||(
-      tipo==="desbloqueio_confianca"?"Não foi possível realizar o desbloqueio, pois o contrato não possui nenhum bloqueio ativo.":
-      tipo==="solicitar_cobranca"?"Não foi possível gerar a 2° via pois não tem contas vencidas":""
+      tipoClienteIntegracao==="desbloqueio_confianca"?"Não foi possível realizar o desbloqueio, pois o contrato não possui nenhum bloqueio ativo.":
+      tipoClienteIntegracao==="solicitar_cobranca"?"Não foi possível gerar a 2° via pois não tem contas vencidas":""
     )));
     setClienteTituloExternoIdNode(String(configuracaoJson?.titulo_externo_id||"{{cliente_titulo_id}}"));
     marcarNodeSelecionado(node.id);
