@@ -114,18 +114,19 @@ export async function processarPendenciaAgenteIa(
         agente_ia_id:null,agente_ia_protocolo_id:null,agente_ia_fallback_ativo:false,
         bot_ativo:true,status:"bot",aguardando_atendente:false,responsavel_id:null,
       }).eq("empresa_id",pendencia.empresa_id).eq("id",pendencia.conversa_id);
-      if(conversaAtual?.canal==="instagram"){
+      const {data:conversaComando}=await supabaseAdmin.from("conversas")
+        .select("canal,integracao_instagram_id").eq("empresa_id",pendencia.empresa_id)
+        .eq("id",pendencia.conversa_id).maybeSingle();
+      if(conversaComando?.canal==="instagram"){
         const {data:msg}=await supabaseAdmin.from("mensagens")
           .select("mensagem_externa_id").eq("empresa_id",pendencia.empresa_id)
           .eq("conversa_id",pendencia.conversa_id).in("id",pendencia.mensagem_ids||[])
           .order("created_at",{ascending:false}).limit(1).maybeSingle();
-        const {data:conv}=await supabaseAdmin.from("conversas")
-          .select("integracao_instagram_id").eq("id",pendencia.conversa_id).maybeSingle();
-        if(msg?.mensagem_externa_id&&conv?.integracao_instagram_id){
+        if(msg?.mensagem_externa_id&&conversaComando?.integracao_instagram_id){
           const {executarFluxoPorIdInstagram}=await import("@/lib/instagram/fluxos-multicanal");
           await executarFluxoPorIdInstagram({
-            integracaoId:String(conv.integracao_instagram_id),senderId:String(pendencia.numero_destino||""),
-            mid:String(msg.mensagem_externa_id),mensagem:texto,tipoMensagem:"texto",
+            integracaoId:String(conversaComando.integracao_instagram_id),senderId:String(pendencia.numero_destino||""),
+            mid:String(msg.mensagem_externa_id),mensagem:texto,
           },String(comando.config_json.fluxo_id));
         }
       }else{
