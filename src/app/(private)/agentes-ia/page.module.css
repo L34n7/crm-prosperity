@@ -394,15 +394,20 @@
 .toolsGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
 .toolCard {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   min-height: 126px;
   padding: 12px;
+  overflow: hidden;
   border: 1px solid var(--crm-border-soft);
   border-radius: 12px;
   background: var(--crm-surface-soft);
 }
 .toolCardActive { border-color: var(--crm-primary-border); background: var(--crm-primary-soft); }
 .toolCard strong { display: block; padding-right: 36px; color: var(--crm-text-strong); font-size: 14px; }
-.toolCard p { margin: 6px 0 0; color: var(--crm-text-muted); font-size: 12.5px; line-height: 1.45; }
+.toolCard p { margin: 6px 0 0; color: var(--crm-text-muted); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.toolCard > div, .toolCard label { min-width: 0; max-width: 100%; }
+.toolCard input, .toolCard select, .toolCard textarea { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
 .toolToggle { position: absolute; top: 11px; right: 11px; cursor: pointer; }
 .toolToggle input { position: absolute; opacity: 0; pointer-events: none; }
 .toggleVisual { display: block; width: 29px; height: 17px; border-radius: 99px; background: var(--crm-surface-muted); position: relative; transition: .16s ease; }

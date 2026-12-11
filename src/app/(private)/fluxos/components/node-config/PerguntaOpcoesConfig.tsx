@@ -41,12 +41,6 @@ export default function PerguntaOpcoesConfig({
         </button>
       </div>
 
-      <label className={styles.field}>
-        <span className={styles.label}>Rodapé após as opções (opcional)</span>
-        <textarea className={styles.textarea} value={rodape} onChange={(e)=>onRodapeChange(e.target.value)} placeholder="Ex.: Digite *#menu* a qualquer tempo para retornar ao *menu*." />
-        <span className={styles.help}>Este texto será exibido abaixo das opções da pergunta.</span>
-      </label>
-
       {opcoes.length === 0 ? (
         <p className={styles.help}>Nenhuma opção cadastrada.</p>
       ) : (
@@ -86,6 +80,12 @@ export default function PerguntaOpcoesConfig({
           </div>
         ))
       )}
+
+      <label className={styles.field}>
+        <span className={styles.label}>Rodapé após as opções (opcional)</span>
+        <textarea className={styles.textarea} value={rodape} onChange={(e)=>onRodapeChange(e.target.value)} placeholder="Ex.: Digite *#menu* a qualquer tempo para retornar ao *menu*." />
+        <span className={styles.help}>Este texto será exibido abaixo das opções da pergunta.</span>
+      </label>
     </div>
   );
 }
