@@ -17,7 +17,7 @@ import {formatarPropostaVeicular,dividirPropostaWhatsApp} from "@/lib/cotacoes-v
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { ferramentaPermitidaParaNicho } from "./ferramentas-por-nicho";
 import { carregarNichoEmpresa } from "./nicho-empresa";
-import { resolverConexaoClientes,buscarClientesIntegracao,importarClientes,solicitarSegundaViaSgp,type ClienteExterno } from "@/lib/integracoes/clientes-externos";
+import { resolverConexaoClientes,buscarClientesIntegracao,importarClientes,solicitarSegundaViaSgp,prepararSelecaoContratoSgp,solicitarLiberacaoConfiancaSgp,type ClienteExterno } from "@/lib/integracoes/clientes-externos";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -31,6 +31,7 @@ export const TIPOS_FERRAMENTAS_NEGOCIO = [
   "realizar_venda",
   "consultar_cliente_integracao",
   "solicitar_cobranca_integracao",
+  "desbloqueio_confianca_integracao",
 ] as const;
 
 export type TipoFerramentaNegocio = (typeof TIPOS_FERRAMENTAS_NEGOCIO)[number];
@@ -387,12 +388,10 @@ export async function solicitarCobrancaVencidaMaisAntigaAgente(
         !/pago|paga|quitad|liquidad|baixad|cancelad/.test(status);
     })
     .sort((a:any,b:any)=>String(a.vencimento||"").localeCompare(String(b.vencimento||"")));
-  const titulo=vencidos[0];
-  if(!titulo)return {
-    ok:false,code:"SEM_COBRANCA_VENCIDA",
-    error:"Não há cobrança vencida em aberto para emitir segunda via.",
-    cliente:consulta.cliente,
-  };
+  const abertos=titulos.filter((titulo:any)=>{const status=normalizarTextoNegocio(titulo?.status);return (!contratoEfetivo||String(titulo?.contrato||"")===contratoEfetivo)&&!titulo?.pagamento&&!titulo?.cancelamento&&!/pago|paga|quitad|liquidad|baixad|cancelad/.test(status);}).sort((a:any,b:any)=>String(a.vencimento||"").localeCompare(String(b.vencimento||"")));
+  const futuros=abertos.filter((titulo:any)=>String(titulo?.vencimento||"").slice(0,10)>=hoje);
+  const titulo=vencidos[0]||futuros[0];
+  if(!titulo)return {ok:false,code:"SEM_COBRANCA_ABERTA",error:"Não há cobrança em aberto para emitir segunda via.",cliente:consulta.cliente};
   const resultado=await solicitarCobrancaIntegracaoAgente(
     empresaId,integracaoId,documento,String(titulo.id),
   );
@@ -403,6 +402,7 @@ export async function solicitarCobrancaVencidaMaisAntigaAgente(
       valor:titulo.valor,valor_corrigido:titulo.valor_corrigido,
     },
     quantidade_vencidas:vencidos.length,
+    tipo_selecao:vencidos.length?"vencida_mais_antiga":"futura_mais_proxima",
     contrato_selecionado:contratoEfetivo||String(titulo.contrato||""),
   };
 }
@@ -505,7 +505,8 @@ export async function executarFerramentaNegocio(params: {
   mensagemIds: string[];
 }) {
   if(params.tipo==="consultar_cliente_integracao"){const config=(await carregarFerramentasNegocioAtivas(params.empresaId,params.agenteId)).get(params.tipo)||{};return consultarClienteIntegracaoAgente(params.empresaId,String(config.integracao_id||""),String(params.argumentos?.documento||""));}
-  if(params.tipo==="solicitar_cobranca_integracao"){const config=(await carregarFerramentasNegocioAtivas(params.empresaId,params.agenteId)).get(params.tipo)||{};return solicitarCobrancaIntegracaoAgente(params.empresaId,String(config.integracao_id||""),String(params.argumentos?.documento||""),String(params.argumentos?.titulo_externo_id||""));}
+  if(params.tipo==="solicitar_cobranca_integracao"){const config=(await carregarFerramentasNegocioAtivas(params.empresaId,params.agenteId)).get(params.tipo)||{};return solicitarCobrancaVencidaMaisAntigaAgente(params.empresaId,String(config.integracao_id||""),String(params.argumentos?.documento||""),String(params.argumentos?.contrato||""));}
+  if(params.tipo==="desbloqueio_confianca_integracao"){const config=(await carregarFerramentasNegocioAtivas(params.empresaId,params.agenteId)).get(params.tipo)||{};const conexao=await resolverConexaoClientes(params.empresaId,String(config.integracao_id||""));const selecao=await prepararSelecaoContratoSgp(conexao,String(params.argumentos?.documento||""),String(params.argumentos?.contrato||""));if(selecao.requerSelecao)return {ok:false,code:"CONTRATO_OBRIGATORIO",error:"O cliente possui mais de um contrato. Peça o número do contrato desejado.",contratos_opcoes:selecao.contratosOpcoes,contratos:selecao.cliente.contratosDetalhes};const liberacao=await solicitarLiberacaoConfiancaSgp(conexao,String(params.argumentos?.documento||""),selecao.contrato?.id||String(params.argumentos?.contrato||""));return liberacao.liberado?{ok:true,liberacao}:{ok:false,code:"LIBERACAO_RECUSADA",error:liberacao.mensagem,liberacao};}
   if (params.tipo === "gerar_cotacao_veicular") {
     // Esta autorização é lida do BD no momento da execução, e NÃO dos
     // argumentos enviados pelo modelo. Não permitir que a IA escolha
@@ -853,7 +854,8 @@ export function definicoesFerramentasNegocio(
 ) {
   const defs: any[] = [];
   if(ferramentas.has("consultar_cliente_integracao"))defs.push({type:"function",name:"consultar_cliente_integracao",description:"Consulta o cadastro do cliente. Sem integração configurada, consulta somente o CRM. Com integração externa selecionada, consulta e sincroniza cadastro, plano, contrato, situação e títulos. Não gera segunda via.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"}},required:["documento"],additionalProperties:false}});
-  if(ferramentas.has("solicitar_cobranca_integracao"))defs.push({type:"function",name:"solicitar_cobranca_integracao",description:"Atualiza o cliente e solicita boleto/PIX da fatura. Use somente com titulo_externo_id retornado por Consultar cliente.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"},titulo_externo_id:{type:"string"}},required:["documento","titulo_externo_id"],additionalProperties:false}});
+  if(ferramentas.has("solicitar_cobranca_integracao"))defs.push({type:"function",name:"solicitar_cobranca_integracao",description:"Gera boleto/PIX. Prioriza a vencida mais antiga; sem vencidas, usa a próxima futura em aberto. Em múltiplos contratos, informe o contrato escolhido pelo cliente.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"},contrato:{type:"string"}},required:["documento","contrato"],additionalProperties:false}});
+  if(ferramentas.has("desbloqueio_confianca_integracao"))defs.push({type:"function",name:"desbloqueio_confianca_integracao",description:"Solicita desbloqueio de confiança no SGP. Em múltiplos contratos, apresente as opções e peça o número do contrato.",strict:true,parameters:{type:"object",properties:{documento:{type:"string"},contrato:{type:"string"}},required:["documento","contrato"],additionalProperties:false}});
   if (ferramentas.has("consultar_produtos_estoque")) {
     defs.push({ type: "function", name: "consultar_produtos_estoque", description: "Consulta produtos e saldo disponível real. Não retorna preço. Use antes de afirmar disponibilidade ou vender.", strict: true, parameters: { type: "object", properties: { consulta: { type: "string", maxLength: 180 } }, required: ["consulta"], additionalProperties: false } });
   }
