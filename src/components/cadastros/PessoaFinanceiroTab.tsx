@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CreditCard, FileClock, ShieldCheck, Receipt, Loader2, Copy, Check, ExternalLink, RefreshCw } from "lucide-react";
+import { Building2, CreditCard, FileClock, ShieldCheck, Receipt, Loader2, Copy, Check, ExternalLink, RefreshCw, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PessoaCadastro } from "./PessoaCadastroModal";
 import styles from "@/app/(private)/cadastros/cadastros.module.css";
@@ -47,6 +47,9 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
   const [solicitando,setSolicitando]=useState<string>("");
   const [erroCobranca,setErroCobranca]=useState<string>("");
   const [copiado,setCopiado]=useState<string>("");
+  const [desbloqueando,setDesbloqueando]=useState(false);
+  const [contratoDesbloqueio,setContratoDesbloqueio]=useState("");
+  const [feedbackDesbloqueio,setFeedbackDesbloqueio]=useState("");
 
   async function solicitarCobranca(titulo:Titulo){
     setSolicitando(titulo.id);setErroCobranca("");
@@ -61,6 +64,22 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
       if(atualizado.ok)setFinanceiro(atualizado as Financeiro);
     }catch(e){setErroCobranca(e instanceof Error?e.message:"Falha ao solicitar cobrança.");}
     finally{setSolicitando("");}
+  }
+  async function desbloquearConfianca(){
+    if(desbloqueando||!contratoDesbloqueio)return;
+    const vinculo=vinculos[0];
+    if(!vinculo){setFeedbackDesbloqueio("Integração não encontrada para este cadastro.");return;}
+    setDesbloqueando(true);setFeedbackDesbloqueio("");
+    try{
+      const res=await fetch("/api/pessoas/"+encodeURIComponent(pessoa.id)+"/desbloqueio-confianca",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({integracao_id:vinculo.integracao_id,contrato:contratoDesbloqueio}),
+      });
+      const d=await res.json();
+      if(!res.ok||!d.ok)throw new Error(d.error||"Não foi possível realizar o desbloqueio.");
+      setFeedbackDesbloqueio(d.liberacao?.mensagem||"Solicitação processada pelo ERP.");
+    }catch(e){setFeedbackDesbloqueio(e instanceof Error?e.message:"Não foi possível realizar o desbloqueio.");}
+    finally{setDesbloqueando(false);}
   }
   async function copiar(valor:string,chave:string){
     try{
@@ -132,6 +151,27 @@ export default function PessoaFinanceiroTab({ pessoa, tituloSingular }: Props) {
               O ERP está conectado, mas ainda não enviou identificadores de contratos para este cadastro.
             </div>
           )}
+          {contratos.length ? (
+            <div className={styles.trustUnlockRow}>
+              <div className={styles.trustUnlockHeading}>
+                <KeyRound size={17}/>
+                <strong>Desbloquear confiança</strong>
+              </div>
+              <select className={styles.trustUnlockSelect} value={contratoDesbloqueio}
+                onChange={e=>setContratoDesbloqueio(e.target.value)}>
+                <option value="">Selecione o contrato</option>
+                {contratos.map((contrato,index)=><option key={contrato.contrato_externo_id+"-unlock-"+index} value={contrato.contrato_externo_id}>
+                  Contrato {contrato.contrato_externo_id}{contrato.plano_nome?" · "+contrato.plano_nome:""}
+                </option>)}
+              </select>
+              <button type="button" className={styles.secondaryButton}
+                disabled={desbloqueando||!contratoDesbloqueio} onClick={()=>void desbloquearConfianca()}>
+                {desbloqueando?<Loader2 size={15}/>:<KeyRound size={15}/>}
+                {desbloqueando?" Processando...":" Desbloquear"}
+              </button>
+              {feedbackDesbloqueio?<small className={styles.trustUnlockFeedback}>{feedbackDesbloqueio}</small>:null}
+            </div>
+          ) : null}
         </section>
       ) : (
         <section className={styles.financialQuiet}>
