@@ -343,6 +343,16 @@ async function executarCaminho(ctx:Contexto,exec:Execucao,
           operador,no.tipo_no,configOperacao,documento,
         );
         Object.assign(vars,await carregarVars(ctx));
+        if(operacao.resultado==="sem_resultado"){
+          const mensagemPadrao=no.tipo_no==="desbloqueio_confianca"
+            ?"Não foi possível realizar o desbloqueio, pois o contrato não possui nenhum bloqueio ativo."
+            :"Não foi possível gerar a 2° via pois não tem contas vencidas";
+          const mensagemTerminal=variaveisTexto(texto(config.mensagem_sem_resultado)||mensagemPadrao,vars,ctx.nomeContato);
+          await enviarTextoFluxoInstagram(enviador,mensagemTerminal);
+          enviadas++;
+          await finalizar(ctx,exec,estado,enviadas);
+          return;
+        }
         proxima=arestaResultado(edges,operacao.resultado);
       } else if(no.tipo_no==="agenda_buscar_agendamento") {
         const agendamentos=await listarAgendamentosContatoInstagram(operador);
