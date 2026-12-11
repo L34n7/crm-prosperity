@@ -6,7 +6,7 @@ import {
   resolverRespostaInterativa,
 } from "@/lib/automacoes/resposta-conexao-policy";
 import { gatilhoCombinaComMensagem } from "@/lib/automacoes/match-trigger";
-import { processAutomationEngine } from "@/lib/automacoes/process-automation-engine";
+import { processAutomationEngine as processAutomationEngineFluxo } from "@/lib/automacoes/process-automation-engine-agenda";
 import type { AutomacaoGatilho, AutomationEngineInput } from "@/lib/automacoes/types";
 import { interpretarConexaoComIA } from "@/lib/ia/interpretar-conexao";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -437,7 +437,7 @@ export async function interceptarMensagemAgenteIa(input: AutomationEngineInput) 
         agente_ia_id:null, agente_ia_protocolo_id:null, agente_ia_fallback_ativo:false,
         bot_ativo:true,status:"bot",aguardando_atendente:false,responsavel_id:null,
       }).eq("empresa_id",input.empresaId).eq("id",input.conversaId);
-      return processAutomationEngine(input,{fluxoForcadoId:String(comando.config_json.fluxo_id)});
+      return processAutomationEngineFluxo(input,{fluxoForcadoId:String(comando.config_json.fluxo_id)});
     }
   }
 
