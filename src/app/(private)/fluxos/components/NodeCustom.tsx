@@ -13,7 +13,7 @@ import {
   SAIDAS_CONSULTA_ESTOQUE,
   TIPO_NO_CONSULTAR_ESTOQUE,
 } from "../consultar-estoque-editor";
-import { SAIDAS_CLIENTE_INTEGRACAO, ehNoClienteIntegracao } from "../cliente-integracao-editor";
+import { ehNoClienteIntegracao, saidasClienteIntegracao } from "../cliente-integracao-editor";
 import {
   SAIDAS_CHECKOUT_PAGAMENTO,
   TIPO_NO_CHECKOUT_PAGAMENTO,
@@ -67,7 +67,7 @@ export default function NodeCustom({ data, dragging }: any) {
   const saidasFixas = consultaEstoque
     ? SAIDAS_CONSULTA_ESTOQUE
     : clienteIntegracao
-      ? SAIDAS_CLIENTE_INTEGRACAO
+      ? saidasClienteIntegracao(data?.tipo_no)
     : checkoutPagamento
       ? SAIDAS_CHECKOUT_PAGAMENTO
       : escolherHorarioAgenda
