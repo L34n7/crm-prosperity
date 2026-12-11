@@ -5,11 +5,11 @@ export const TIPO_NO_SOLICITAR_COBRANCA="solicitar_cobranca";
 export const TIPO_NO_DESBLOQUEIO_CONFIANCA="desbloqueio_confianca";
 export const SAIDAS_CLIENTE_INTEGRACAO=[
   {valor:"sucesso",titulo:"Sucesso"},
-  {valor:"selecionar_contrato",titulo:"Selecionar contrato"},
   {valor:"falha",titulo:"Falha"},
 ] as const;
 export const SAIDAS_CONSULTAR_CLIENTE=[
   {valor:"sucesso",titulo:"Sucesso"},
+  {valor:"selecionar_contrato",titulo:"Selecionar contrato"},
   {valor:"falha",titulo:"Falha"},
 ] as const;
 

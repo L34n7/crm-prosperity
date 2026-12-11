@@ -660,8 +660,13 @@ export async function prepararSelecaoContratoSgp(
   const clientes=await buscarClientesIntegracao(conexao,doc);
   if(!clientes.length)throw new Error("Cliente não encontrado no SGP.");
   if(clientes.length>1)throw new Error("O SGP retornou mais de um cliente para este documento.");
-  const cliente=clientes[0],contratos=cliente.contratosDetalhes.filter(c=>c.id);
-  if(!contratos.length)throw new Error("Nenhum contrato foi encontrado para este cliente.");
+  const cliente=clientes[0];
+  const contratos=cliente.contratosDetalhes.filter(c=>{
+    if(!c.id)return false;
+    const status=String(c.status||"").toLowerCase();
+    return !/cancelad|inativ|encerrad|rescind|desativ/.test(status);
+  });
+  if(!contratos.length)throw new Error("Nenhum contrato ativo foi encontrado para este cliente.");
   const informado=String(contratoInformado||"").trim();
   if(informado){
     const contrato=contratos.find(c=>c.id===informado);
