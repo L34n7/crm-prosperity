@@ -1622,8 +1622,13 @@ export async function processarPendenciaNegocio(
         if(estado.operacao_sgp_tipo==="cobranca"&&resultado?.ok&&resultado?.cobranca){
           const cb=resultado.cobranca,t=resultado.titulo_selecionado||{};
           const valor=Number(t.valor_corrigido||cb.valor||t.valor||0);
-          mensagem=[resultado.tipo_selecao==="futura_mais_proxima"?"Encontrei a próxima cobrança em aberto.":"Encontrei a cobrança vencida mais antiga.",
-            valor>0?"*Valor:* "+valor.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",
+          const vencimentoOriginal=String(t.vencimento||cb.vencimento||"");
+          const [anoVenc,mesVenc,diaVenc]=vencimentoOriginal.split("-");
+          const vencimentoOriginalBr=anoVenc&&mesVenc&&diaVenc
+            ?diaVenc+"/"+mesVenc+"/"+anoVenc:vencimentoOriginal;
+          mensagem=["Segue abaixo a segunda via atualizada!",
+            vencimentoOriginalBr?"Vencimento original: "+vencimentoOriginalBr:"",
+            valor>0?"Valor atualizado: "+valor.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",
             cb.pix_copia_cola?"*PIX Copia e Cola:*\n"+cb.pix_copia_cola:"",
             cb.linha_digitavel?"*Linha digitável:*\n"+cb.linha_digitavel:"",
             cb.link?"*Boleto / PDF:*\n"+cb.link:""].filter(Boolean).join("\n\n");
