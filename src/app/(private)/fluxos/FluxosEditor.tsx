@@ -3726,6 +3726,10 @@ async function aplicarEdicaoNoInterno() {
 
       if (tipoFinal === "pergunta_opcoes") {
         configuracao_json.opcoes = opcoesNode;
+        const rodape = rodapePerguntaNode.trim();
+        if (rodape) {
+          configuracao_json.mensagem_rodape = rodape;
+        }
       }
 
       if (tipoFinal === "enviar_botoes") {
