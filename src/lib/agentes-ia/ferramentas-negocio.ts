@@ -364,12 +364,23 @@ export async function solicitarCobrancaIntegracaoAgente(empresaId:string,integra
 }
 
 export async function solicitarCobrancaVencidaMaisAntigaAgente(
-  empresaId:string,integracaoId:string,documento:string,
+  empresaId:string,integracaoId:string,documento:string,contratoInformado:string="",
 ){
   if(!integracaoId)return {ok:false,code:"INTEGRACAO_OBRIGATORIA",error:"Selecione uma integração externa na configuração da ferramenta Solicitar cobrança."};
   const consulta=await consultarClienteIntegracaoAgente(empresaId,integracaoId,documento);
   if(!consulta.ok||!("cliente" in consulta))return consulta;
-  const clienteConsulta = consulta.cliente as { titulos?: any[] };
+  const clienteConsulta = consulta.cliente as { titulos?: any[]; contratos?: Array<{id?:string;plano?:string;status?:string;endereco?:string;valor?:number|null}> };
+  const contratos=Array.isArray(clienteConsulta.contratos)?clienteConsulta.contratos.filter(c=>String(c?.id||"").trim()):[];
+  const contratoSolicitado=String(contratoInformado||"").trim();
+  if(!contratoSolicitado&&contratos.length>1){
+    const contratosOpcoes=contratos.map((c:any)=>{
+      const detalhes=[c.plano?"Plano: "+c.plano:"",c.endereco?"Endereço: "+c.endereco:"",c.valor!==null&&c.valor!==undefined&&Number.isFinite(Number(c.valor))?"Valor: "+Number(c.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",c.status?"Status: "+c.status:""].filter(Boolean);
+      return "Contrato "+String(c.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");
+    }).join("\n\n");
+    return {ok:false,code:"SELECIONAR_CONTRATO",error:"Selecione um contrato para continuar.",contratos_opcoes:contratosOpcoes,contratos};
+  }
+  const contratoEfetivo=contratoSolicitado||(contratos.length===1?String(contratos[0].id||""):"");
+  if(contratoSolicitado&&!contratos.some(c=>String(c.id||"")===contratoSolicitado))return {ok:false,code:"CONTRATO_INVALIDO",error:"O contrato informado não pertence ao CPF/CNPJ consultado.",contratos};
   const titulos=Array.isArray(clienteConsulta.titulos)?clienteConsulta.titulos:[];
   const hoje=new Date().toISOString().slice(0,10);
   const vencidos=titulos
@@ -377,6 +388,7 @@ export async function solicitarCobrancaVencidaMaisAntigaAgente(
       const status=normalizarTextoNegocio(titulo?.status);
       const vencimento=String(titulo?.vencimento||"").slice(0,10);
       return Boolean(vencimento) && vencimento<hoje &&
+        (!contratoEfetivo || String(titulo?.contrato||"")===contratoEfetivo) &&
         !titulo?.pagamento &&
         !/pago|paga|quitad|liquidad|baixad|cancelad/.test(status);
     })
@@ -397,6 +409,7 @@ export async function solicitarCobrancaVencidaMaisAntigaAgente(
       valor:titulo.valor,valor_corrigido:titulo.valor_corrigido,
     },
     quantidade_vencidas:vencidos.length,
+    contrato_selecionado:contratoEfetivo||String(titulo.contrato||""),
   };
 }
 
