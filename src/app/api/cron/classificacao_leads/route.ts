@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respostaManutencaoAdiada, verificarManutencaoDuranteDisparos } from "@/lib/whatsapp/manutencao-load-aware";
 import { validarChamadaCron } from "@/lib/cron/auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
@@ -60,6 +61,9 @@ export async function GET(request: Request) {
   }
 
   try {
+    const estado = await verificarManutencaoDuranteDisparos();
+    if (!estado.permitido) return NextResponse.json(respostaManutencaoAdiada(estado));
+
     const { data, error } = await db.rpc("crmar_lead_reivindicar_pendencias", { p_limite: 30 });
     if (error) throw error;
     const pendencias = (data || []) as Pendencia[];

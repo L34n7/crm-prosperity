@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
+import { respostaManutencaoAdiada, verificarManutencaoDuranteDisparos } from "@/lib/whatsapp/manutencao-load-aware";
 import { validarChamadaCron } from "@/lib/cron/auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { MODO_CONTINGENCIA_SUPABASE_ATIVO, respostaContingenciaSupabase } from "@/lib/operacional/contingencia-supabase";
@@ -240,6 +241,9 @@ export async function GET(request: Request) {
   const agora = new Date();
   let agendadas = 0, executadas = 0, concluidas = 0, erros = 0;
   try {
+    const estado = await verificarManutencaoDuranteDisparos();
+    if (!estado.permitido) return NextResponse.json(respostaManutencaoAdiada(estado));
+
     agendadas = await enfileirarRotinas(agora);
     const { data: jobs, error } = await supabase.from("integracao_clientes_execucoes")
       .select("id,empresa_id,integracao_id,automacao_id,automacao_execucao_id,offset_atual,pagina_tamanho,total_previsto,total_recebidos,total_criados,total_atualizados,total_ignorados,cursor_assinatura")

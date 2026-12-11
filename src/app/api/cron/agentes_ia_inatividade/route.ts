@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respostaManutencaoAdiada, verificarManutencaoDuranteDisparos } from "@/lib/whatsapp/manutencao-load-aware";
 import { validarChamadaCron } from "@/lib/cron/auth";
 import { encerrarConversasInativasAgenteIa } from "@/lib/agentes-ia/encerramento-inatividade-runtime";
 
@@ -12,6 +13,9 @@ export async function GET(request: Request) {
   }
 
   try {
+    const estado = await verificarManutencaoDuranteDisparos();
+    if (!estado.permitido) return NextResponse.json(respostaManutencaoAdiada(estado));
+
     const resultado = await encerrarConversasInativasAgenteIa(250);
     return NextResponse.json({ ok: true, ...resultado });
   } catch (error) {

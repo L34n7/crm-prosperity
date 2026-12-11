@@ -6,7 +6,7 @@
   "crons": [
     {
       "path": "/api/cron/whatsapp_integracoes_desconexao",
-      "schedule": "*/5 * * * *"
+      "schedule": "2-57/5 * * * *"
     },
     {
       "path": "/api/cron/processar_webhooks_whatsapp",
@@ -14,7 +14,7 @@
     },
     {
       "path": "/api/cron/compactar_webhooks_whatsapp",
-      "schedule": "*/30 * * * *"
+      "schedule": "7,37 * * * *"
     },
     {
       "path": "/api/cron/google_calendar_sync",
@@ -22,11 +22,11 @@
     },
     {
       "path": "/api/cron/checkout-pagamentos",
-      "schedule": "*/30 * * * *"
+      "schedule": "11,41 * * * *"
     },
     {
       "path": "/api/cron/assinaturas",
-      "schedule": "*/30 * * * *"
+      "schedule": "17,47 * * * *"
     },
     {
       "path": "/api/cron/whatsapp_disparos_fila",
@@ -34,27 +34,27 @@
     },
     {
       "path": "/api/cron/rotinas_integracoes_eventos",
-      "schedule": "*/10 * * * *"
+      "schedule": "4-59/10 * * * *"
     },
     {
       "path": "/api/cron/empresas_encerramentos",
-      "schedule": "15 * * * *"
+      "schedule": "23 * * * *"
     },
     {
       "path": "/api/cron/classificacao_leads",
-      "schedule": "*/5 * * * *"
+      "schedule": "1-56/5 * * * *"
     },
     {
       "path": "/api/cron/instagram_webhook_saude",
-      "schedule": "*/5 * * * *"
+      "schedule": "3-58/5 * * * *"
     },
     {
       "path": "/api/cron/integracoes_clientes_sync",
-      "schedule": "*/5 * * * *"
+      "schedule": "6-56/5 * * * *"
     },
     {
       "path": "/api/cron/agentes_ia_inatividade",
-      "schedule": "*/5 * * * *"
+      "schedule": "8-58/5 * * * *"
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respostaManutencaoAdiada, verificarManutencaoDuranteDisparos } from "@/lib/whatsapp/manutencao-load-aware";
 
 import {
   MODO_CONTINGENCIA_SUPABASE_ATIVO,
@@ -28,6 +29,9 @@ export async function GET(request: Request) {
         "compactar_webhooks_whatsapp"
       );
     }
+
+    const estado = await verificarManutencaoDuranteDisparos();
+    if (!estado.permitido) return NextResponse.json(respostaManutencaoAdiada(estado));
 
     const resultado = await compactarWebhooksWhatsappProcessados({
       limite: 500,

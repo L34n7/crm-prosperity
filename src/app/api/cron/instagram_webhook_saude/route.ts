@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respostaManutencaoAdiada, verificarManutencaoDuranteDisparos } from "@/lib/whatsapp/manutencao-load-aware";
 import { validarChamadaCron } from "@/lib/cron/auth";
 import {
   MODO_CONTINGENCIA_SUPABASE_ATIVO,
@@ -18,6 +19,9 @@ export async function GET(request: Request) {
     return respostaContingenciaSupabase("instagram_webhook_saude");
   }
   try {
+    const estado = await verificarManutencaoDuranteDisparos();
+    if (!estado.permitido) return NextResponse.json(respostaManutencaoAdiada(estado));
+
     const resultado = await revisarAssinaturasInstagramPiloto();
     return NextResponse.json({ ok: true, ...resultado }, {
       headers: { "Cache-Control": "no-store" },
