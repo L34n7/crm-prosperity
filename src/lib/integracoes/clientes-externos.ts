@@ -647,9 +647,8 @@ export function formatarContratosOpcoes(contratos:ContratoExterno[]):string {
       contrato.plano ? "Plano: "+contrato.plano : "",
       contrato.endereco ? "Endereço: "+contrato.endereco : "",
       contrato.valor!==null ? "Valor: "+contrato.valor.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}) : "",
-      contrato.status ? "Status: "+contrato.status : "",
     ].filter(Boolean);
-    return "Contrato "+contrato.id+(detalhes.length?"\n"+detalhes.join(" · "):"");
+    return "*Contrato "+contrato.id+"*"+(detalhes.length?"\n"+detalhes.join(" · "):"");
   }).join("\n\n");
 }
 export async function prepararSelecaoContratoSgp(

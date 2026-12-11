@@ -68,7 +68,7 @@ import {
 } from "./resposta-conexao-policy";
 import { validarCaptura } from "./captura-normalizacao";
 import { consultarClienteIntegracaoAgente, solicitarCobrancaVencidaMaisAntigaAgente } from "@/lib/agentes-ia/ferramentas-negocio";
-import { resolverConexaoClientes, prepararSelecaoContratoSgp, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
+import { formatarContratosOpcoes,resolverConexaoClientes, prepararSelecaoContratoSgp, solicitarLiberacaoConfiancaSgp } from "@/lib/integracoes/clientes-externos";
 
 const supabaseAdmin = getSupabaseAdmin();
 
@@ -3563,10 +3563,7 @@ export async function executarNo(params: {
           const cliente=resultado.cliente;const titulos=Array.isArray(cliente.titulos)?cliente.titulos:[];
           const contratos=(Array.isArray(cliente.contratos)?cliente.contratos:[]).filter((c:any)=>String(c?.id||"").trim()&&!/cancelad|inativ|encerrad|rescind|desativ/i.test(String(c?.status||"")));
           if(contratos.length>1){
-            const contratosOpcoes=contratos.map((c:any)=>{
-              const detalhes=[c.plano?"Plano: "+c.plano:"",c.endereco?"Endereço: "+c.endereco:"",c.valor!==null&&c.valor!==undefined&&Number.isFinite(Number(c.valor))?"Valor: "+Number(c.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",c.status?"Status: "+c.status:""].filter(Boolean);
-              return "Contrato "+String(c.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");
-            }).join("\n\n");
+            const contratosOpcoes=formatarContratosOpcoes(contratos);
             resultado={...resultado,ok:false,code:"SELECIONAR_CONTRATO",error:"Selecione um contrato para continuar."};
             await salvarVariaveisAutomacao({empresaId,execucao,valores:{contratos_opcoes:contratosOpcoes,contrato_selecionado:"",cliente_contrato:""},origem:"consultar_cliente"});
           } else if(contratos.length===1){
@@ -3590,7 +3587,7 @@ export async function executarNo(params: {
     } catch(error:any){resultado={ok:false,error:error?.message||"Falha ao executar operação externa."};}
     if(resultado?.code==="CONTRATO_OBRIGATORIO"&&no.tipo_no==="solicitar_cobranca"){
       const contratos=Array.isArray(resultado?.contratos)?resultado.contratos:[];
-      const opcoes=contratos.map((c:any)=>{const detalhes=[c.plano?"Plano: "+c.plano:"",c.endereco?"Endereço: "+c.endereco:"",c.valor!==null&&c.valor!==undefined&&Number.isFinite(Number(c.valor))?"Valor: "+Number(c.valor).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"",c.status?"Status: "+c.status:""].filter(Boolean);return "Contrato "+String(c.id)+(detalhes.length?"\n"+detalhes.join(" · "):"");}).join("\n\n");
+      const opcoes=formatarContratosOpcoes(contratos);
       await salvarVariaveisAutomacao({empresaId,execucao,valores:{contratos_opcoes:opcoes,contrato_selecionado:""},origem:"solicitar_cobranca"});
     }
     const saida=(resultado?.code==="SELECIONAR_CONTRATO"||resultado?.code==="CONTRATO_OBRIGATORIO")?"selecionar_contrato":resultado?.ok===true?"sucesso":"falha";
