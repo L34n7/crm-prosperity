@@ -7,7 +7,9 @@ import { findOrCreateWhatsAppContact } from "@/lib/whatsapp/find-or-create-conta
 import { findOrCreateWhatsAppConversation } from "@/lib/whatsapp/find-or-create-conversation";
 import { saveIncomingWhatsAppMessage } from "@/lib/whatsapp/save-incoming-message";
 import { atribuirCampanhaPorMensagemWhatsApp } from "@/lib/rastreamento/atribuir-campanha-whatsapp";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
+const supabaseAdmin = getSupabaseAdmin();
 
 function perf(label: string, inicio: number, extra?: Record<string, any>) {
   console.log(`[PERF] ${label}`, {
