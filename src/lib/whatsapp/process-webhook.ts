@@ -141,19 +141,15 @@ async function atualizarUltimaMensagemRecebidaConversa(params: {
   timestamp?: string | number | null;
 }) {
   const dataMensagemRecebida = timestampWhatsappParaIso(params.timestamp);
-  const agora = new Date().toISOString();
-
-  const { data: conversaAtualizada, error } = await supabaseAdmin
-    .from("conversas")
-    .update({
-      last_message_at: dataMensagemRecebida,
-      last_inbound_message_at: dataMensagemRecebida,
-      updated_at: agora,
-    })
-    .eq("empresa_id", params.empresaId)
-    .eq("id", params.conversaId)
-    .select("status")
-    .single();
+  const { data: statusConversa, error } = await supabaseAdmin.rpc(
+    "atualizar_atividade_conversa_whatsapp",
+    {
+      p_empresa_id: params.empresaId,
+      p_conversa_id: params.conversaId,
+      p_last_message_at: dataMensagemRecebida,
+      p_last_inbound_message_at: dataMensagemRecebida,
+    }
+  );
 
   if (error) {
     throw new Error(
@@ -161,7 +157,7 @@ async function atualizarUltimaMensagemRecebidaConversa(params: {
     );
   }
 
-  return conversaAtualizada?.status || null;
+  return typeof statusConversa === "string" ? statusConversa : null;
 }
 
 async function buscarMensagemExistentePorExternaId(

@@ -240,12 +240,15 @@ export async function saveIncomingWhatsAppMessage({
     }
   }
 
-  const { error: updateConversationError } = await supabaseAdmin
-    .from("conversas")
-    .update({
-      last_message_at: createdAt,
-    })
-    .eq("id", conversaId);
+  const { error: updateConversationError } = await supabaseAdmin.rpc(
+    "atualizar_atividade_conversa_whatsapp",
+    {
+      p_empresa_id: empresaId,
+      p_conversa_id: conversaId,
+      p_last_message_at: createdAt,
+      p_last_inbound_message_at: null,
+    }
+  );
 
   if (updateConversationError) {
     throw new Error(

@@ -6,10 +6,8 @@ import { findWhatsAppIntegrationByPhoneNumberId } from "@/lib/whatsapp/find-inte
 import { findOrCreateWhatsAppContact } from "@/lib/whatsapp/find-or-create-contact";
 import { findOrCreateWhatsAppConversation } from "@/lib/whatsapp/find-or-create-conversation";
 import { saveIncomingWhatsAppMessage } from "@/lib/whatsapp/save-incoming-message";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { atribuirCampanhaPorMensagemWhatsApp } from "@/lib/rastreamento/atribuir-campanha-whatsapp";
 
-const supabaseAdmin = getSupabaseAdmin();
 
 function perf(label: string, inicio: number, extra?: Record<string, any>) {
   console.log(`[PERF] ${label}`, {
@@ -141,15 +139,6 @@ export async function salvarMensagensRecebidasRapido(
       } else {
         salvas += 1;
       }
-
-      await supabaseAdmin
-        .from("conversas")
-        .update({
-          last_message_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", conversation.id)
-        .eq("empresa_id", integration.empresa_id);
 
       perf("FAST_MESSAGE / mensagem salva no chat", inicioMensagem, {
         messageId: message.messageId,
