@@ -414,6 +414,31 @@ export async function interceptarMensagemAgenteIa(input: AutomationEngineInput) 
   }
 
   const ativos = (agentes || []) as AgenteRoteamento[];
+
+  // Comando opcional para devolver uma conversa sob responsabilidade da IA ao
+  // fluxo padrão. Só existe para agentes que ativarem metadata.comando_menu.
+  if (conversa.agente_ia_id && /^#menu$/i.test(texto)) {
+    const {data: agenteMenu}=await supabaseAdmin
+      .from("agentes_ia")
+      .select("metadata_json")
+      .eq("id",conversa.agente_ia_id)
+      .eq("empresa_id",input.empresaId)
+      .maybeSingle();
+    const comandoMenu=(agenteMenu?.metadata_json as any)?.comando_menu;
+    if(comandoMenu?.ativo===true){
+      await supabaseAdmin.from("conversas").update({
+        agente_ia_id:null,
+        agente_ia_protocolo_id:null,
+        agente_ia_fallback_ativo:false,
+        bot_ativo:true,
+        status:"bot",
+        aguardando_atendente:false,
+        responsavel_id:null,
+      }).eq("empresa_id",input.empresaId).eq("id",input.conversaId);
+      return null;
+    }
+  }
+
   const agenteAfinidade =
     conversa.agente_ia_id && conversa.agente_ia_protocolo_id === protocoloId
       ? ativos.find(
