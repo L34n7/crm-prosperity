@@ -41,11 +41,19 @@ export async function agendarProtocolosDisparo(continuacao = false) {
 export async function processarProtocolosDisparo() {
   const inicio = Date.now();
   let processados = 0;
+  const tamanhoLote = 5;
   while (processados < 10 && Date.now() - inicio < 20_000) {
-    const { data, error } = await getSupabaseAdmin().rpc("materializar_proximo_protocolo_disparo");
+    const limite = Math.min(tamanhoLote, 10 - processados);
+    const { data, error } = await getSupabaseAdmin().rpc("materializar_lote_protocolos_disparo", {
+      p_limite: limite,
+    });
     if (error) throw new Error(error.message);
-    if (!data) break;
-    processados++;
+
+    const processadosNoLote = Number(data ?? 0);
+    if (processadosNoLote <= 0) break;
+
+    processados += processadosNoLote;
+    if (processadosNoLote < limite) break;
   }
   if (processados >= 10 || Date.now() - inicio >= 20_000) await agendarProtocolosDisparo(true);
   return processados;
