@@ -485,6 +485,12 @@
   font-weight: 700;
 
   overflow: hidden;
+  white-space: nowrap;
+}
+
+.integrationMiniBadgeText {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
