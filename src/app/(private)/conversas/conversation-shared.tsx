@@ -1561,6 +1561,16 @@ export function normalizarJanela24hConversa(
 }
 
 export function montarUrlMidiaMensagem(msg: Mensagem) {
+  const mediaUrlPersistida = String(
+    msg.metadata_json?.media_url || msg.metadata_json?.midia_url || ""
+  ).trim();
+
+  // Materiais enviados pelo agente/CRM já possuem uma URL persistente no Storage.
+  // O media_id nesses casos é o UUID interno do material, não um media ID da Meta.
+  if (mediaUrlPersistida) {
+    return mediaUrlPersistida;
+  }
+
   const mediaId = String(msg.metadata_json?.media_id || "").trim();
 
   if (mediaId) {
