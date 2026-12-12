@@ -289,6 +289,7 @@ export type Mensagem = {
       details?: string | null;
     } | null;
     midia_url?: string | null;
+    media_url?: string | null;
     tipo_midia?: string | null;
     legenda?: string | null;
     erro?: unknown;
