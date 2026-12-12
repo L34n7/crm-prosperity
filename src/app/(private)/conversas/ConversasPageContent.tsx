@@ -8163,7 +8163,9 @@ const templateFooterTexto = useMemo(() => {
                               title={nomeIntegracao}
                             >
                               {ehInstagram && <IconeInstagram tamanho={13} />}
-                              {limitarTexto(nomeIntegracao, 20)}
+                              <span className={styles.integrationMiniBadgeText}>
+                                {nomeIntegracao}
+                              </span>
                             </span>
                           )}
                         </div>
