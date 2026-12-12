@@ -2372,8 +2372,8 @@ export default function AgentesIaPage() {
                             </select>
                           </label>
                         )}
-                        {ferramenta.tipo === "consultar_agenda" &&
-                          (ferramentaAtiva("consultar_agenda") || ferramentaAtiva("remarcar_agendamento") || ferramentaAtiva("cancelar_agendamento")) && (
+                        {FERRAMENTAS_AGENDA.has(ferramenta.tipo) && ferramenta.tipo !== "criar_agendamento" &&
+                          ferramentaAtiva(ferramenta.tipo) && (
                             <label className={styles.toolConfigField}><small>Origem dos agendamentos</small>
                               <select className={styles.inlineSelect} value={origemAgendaConfiguradaValor} onChange={(event)=>atualizarOrigemAgendaFerramentas(event.target.value)}>
                                 <option value="">Selecione uma agenda ou grupo de distribuição</option>
