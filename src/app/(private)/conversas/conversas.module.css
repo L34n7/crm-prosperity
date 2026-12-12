@@ -1321,12 +1321,16 @@
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
-  letter-spacing: normal;
+  letter-spacing: 0;
+  word-spacing: 0;
+  font-variant-numeric: normal;
   font-family:
+    -apple-system,
+    BlinkMacSystemFont,
     "Segoe UI",
-    "Segoe UI Emoji",
-    "Segoe UI Symbol",
+    system-ui,
     "Apple Color Emoji",
+    "Segoe UI Emoji",
     "Noto Color Emoji",
     sans-serif;
 }
@@ -1623,11 +1627,16 @@
   resize: none;
   border-radius: 20px;
   padding: 10px 14px;
+  letter-spacing: 0;
+  word-spacing: 0;
+  font-variant-numeric: normal;
   font-family:
+    -apple-system,
+    BlinkMacSystemFont,
     "Segoe UI",
-    "Segoe UI Emoji",
-    "Segoe UI Symbol",
+    system-ui,
     "Apple Color Emoji",
+    "Segoe UI Emoji",
     "Noto Color Emoji",
     sans-serif;
 }
